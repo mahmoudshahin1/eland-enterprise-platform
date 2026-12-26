@@ -54,7 +54,7 @@ export const OlderVersionBanner: React.FC<{
   return (
     <div className="space-y-1 border border-accent-500 bg-orange-50 px-4 py-3 text-[13px] text-brand-900" role="status" data-testid={testId}>
       <div className="flex flex-wrap items-center gap-3">
-        <Lock className="h-4 w-4 text-accent-500" aria-hidden />
+        <Lock className="h-4 w-4 text-accent-700" aria-hidden />
         <span className="font-semibold">
           You're viewing V{detail.versionNo}
           {newest ? `; V${newest.versionNo} is the newest.` : '.'}

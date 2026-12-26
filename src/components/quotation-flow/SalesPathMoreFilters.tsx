@@ -13,7 +13,7 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
   const { filters, updateFilter } = list;
   const anySet = Boolean(filters.dateFrom || filters.dateTo || filters.customer || filters.owner || filters.transactionType || filters.hasAttachments);
   return (
-    <div className="flex flex-wrap items-end gap-3 border-b border-[#ccdcec] bg-[#fafcfe] p-3" data-testid="sales-more-filters">
+    <div className="flex flex-wrap items-end gap-3 border-b border-line bg-brand-surface p-3" data-testid="sales-more-filters">
       <label className="text-[12px] text-slate-600">
         <span className="mb-1 block">Created from</span>
         <input
@@ -39,11 +39,11 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
       <div className="w-64 text-[12px] text-slate-600">
         <span className="mb-1 block">Customer</span>
         {filters.customer ? (
-          <span className="flex items-center gap-2 border border-[#0050a2] bg-[#f4f8fc] px-2 py-1.5 text-[13px] text-[#002f60]" data-testid="sales-filter-customer-chosen">
+          <span className="flex items-center gap-2 border border-brand-500 bg-brand-surface px-2 py-1.5 text-[13px] text-ink" data-testid="sales-filter-customer-chosen">
             <span className="min-w-0 flex-1 truncate font-semibold">{filters.customer}</span>
             <button
               type="button"
-              className="inline-flex items-center text-[#0050a2] hover:underline"
+              className="inline-flex items-center text-brand-500 hover:underline"
               aria-label={`Clear the customer filter ${filters.customer}`}
               onClick={() => updateFilter({ customer: undefined })}
             >
@@ -98,7 +98,7 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
           ))}
         </select>
       </label>
-      <label className="flex items-center gap-2 pb-2 text-[13px] text-[#002f60]">
+      <label className="flex items-center gap-2 pb-2 text-[13px] text-ink">
         <input
           type="checkbox"
           checked={Boolean(filters.hasAttachments)}
@@ -110,7 +110,7 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
       {anySet && (
         <button
           type="button"
-          className="pb-2 text-[13px] text-[#0050a2] hover:underline"
+          className="pb-2 text-[13px] text-brand-500 hover:underline"
           onClick={() => updateFilter({ dateFrom: undefined, dateTo: undefined, customer: undefined, owner: undefined, transactionType: undefined, hasAttachments: undefined })}
         >
           Clear these filters

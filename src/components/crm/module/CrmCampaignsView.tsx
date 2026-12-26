@@ -33,7 +33,7 @@ export function CrmCampaignsView() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white p-3">
+      <div className="flex flex-wrap items-center gap-2 border border-line bg-white p-3">
         <p className="text-sm">Leads created with a campaign are counted here, with the pipeline and won value of the opportunities they became.</p>
         <Btn className="ms-auto" onClick={() => setForm({ ...BLANK })}>+ New campaign</Btn>
       </div>

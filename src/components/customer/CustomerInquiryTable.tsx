@@ -32,7 +32,7 @@ export function CustomerInquiryTable({ list }: { list: CustomerInquiryListState 
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs min-w-[860px]">
-        <thead className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wide text-[11px]">
+        <thead className="bg-slate-50 text-slate-500 font-bold text-[11px]">
           <tr>
             <th className="px-3 py-3 w-10">
               <input

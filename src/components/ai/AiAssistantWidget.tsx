@@ -98,24 +98,24 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({ onSetCable
       )}
 
       {isOpen && (
-        <div className="w-[360px] sm:w-[420px] h-[520px] bg-brand-900 text-white rounded-none border border-slate-700 flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="w-[360px] sm:w-[420px] h-[520px] bg-brand-900 text-white rounded-panel border border-slate-700 flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
           {/* Header */}
           <div className="p-4 bg-brand-600 border-b border-brand-700 flex items-center justify-between">
             <div className="flex items-center space-x-2.5">
-              <div className="w-8 h-8 rounded-none bg-blue-600/30 border border-blue-400 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-field bg-blue-600/30 border border-blue-400 flex items-center justify-center">
                 <Bot className="h-4 w-4 text-blue-400" />
               </div>
               <div>
                 <h4 className="text-xs font-extrabold text-white">Energya AI Copilot</h4>
                 <p className="text-[10px] text-emerald-400 font-semibold flex items-center">
-                  <span className="w-1.5 h-1.5 rounded-none bg-emerald-400 mr-1 animate-ping" />
+                  <span className="w-1.5 h-1.5 rounded-chip bg-emerald-400 mr-1 animate-ping" />
                   Gemini AI Model Connected
                 </p>
               </div>
             </div>
             <button
               onClick={() => setIsOpen(false)}
-              className="p-1 rounded-none hover:bg-brand-900 text-slate-400 hover:text-white"
+              className="p-1 rounded-btn hover:bg-brand-900 text-slate-400 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -129,7 +129,7 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({ onSetCable
                 className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}
               >
                 <div
-                  className={`p-3 rounded-none max-w-[85%] ${
+                  className={`p-3 rounded-panel max-w-[85%] ${
                     m.sender === 'user'
                       ? 'bg-blue-600 text-white font-medium rounded-br-none'
                       : 'bg-brand-900 text-slate-200 border border-slate-700 rounded-bl-none'
@@ -138,16 +138,16 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({ onSetCable
                   <p>{m.text}</p>
                   {m.suggestedCableCode && m.sender === 'assistant' && (
                     <div className="mt-2.5 pt-2 border-t border-slate-700/80">
-                      <span className="text-[10px] text-slate-400 font-semibold uppercase block">
+                      <span className="text-[10px] text-slate-400 font-semibold block">
                         Recommended Cable Code:
                       </span>
-                      <div className="flex items-center justify-between mt-1 bg-brand-900 p-2 rounded-none border border-slate-800">
+                      <div className="flex items-center justify-between mt-1 bg-brand-900 p-2 rounded-field border border-slate-800">
                         <span className="font-mono text-[11px] font-bold text-amber-400 break-all">
                           {m.suggestedCableCode}
                         </span>
                         <button
                           onClick={() => handleApplyCableCode(m.suggestedCableCode!)}
-                          className="ml-2 px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold rounded-none"
+                          className="ml-2 px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold rounded-btn"
                         >
                           Apply Code
                         </button>
@@ -170,13 +170,13 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({ onSetCable
           <div className="px-3 py-2 bg-brand-900 border-t border-slate-800 flex items-center space-x-1.5 overflow-x-auto no-scrollbar">
             <button
               onClick={() => handleSendMessage('Recommend 33kV cable for substation')}
-              className="px-2.5 py-1 rounded-none bg-brand-900 hover:bg-slate-700 text-[10px] font-semibold text-slate-300 whitespace-nowrap"
+              className="px-2.5 py-1 rounded-btn bg-brand-900 hover:bg-slate-700 text-[10px] font-semibold text-slate-300 whitespace-nowrap"
             >
               Recommend 33kV Cable
             </button>
             <button
               onClick={() => handleSendMessage('What is current LME Copper rate?')}
-              className="px-2.5 py-1 rounded-none bg-brand-900 hover:bg-slate-700 text-[10px] font-semibold text-slate-300 whitespace-nowrap"
+              className="px-2.5 py-1 rounded-btn bg-brand-900 hover:bg-slate-700 text-[10px] font-semibold text-slate-300 whitespace-nowrap"
             >
               LME Copper Price
             </button>
@@ -190,12 +190,12 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({ onSetCable
               onChange={(e) => setInputMsg(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
               placeholder="Ask about cable specs, LME pricing..."
-              className="flex-1 bg-brand-900 border border-slate-800 rounded-none px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:ring-2 focus:ring-blue-500"
+              className="flex-1 bg-brand-900 border border-slate-800 rounded-field px-3 py-2 text-xs text-white placeholder-slate-500 outline-none focus:ring-2 focus:ring-blue-500"
             />
             <button
               onClick={() => handleSendMessage()}
               disabled={loading}
-              className="p-2.5 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold transition-all"
+              className="p-2.5 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold transition-all"
             >
               <Send className="h-3.5 w-3.5" />
             </button>

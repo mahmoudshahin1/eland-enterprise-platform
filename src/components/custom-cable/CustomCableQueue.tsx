@@ -253,7 +253,7 @@ export const CustomCableQueue: React.FC<{
   }
 
   return (
-    <section aria-label={STAGE_TITLE[stage]} className="space-y-3 rounded-none border border-slate-200 bg-white p-4 shadow-sm">
+    <section aria-label={STAGE_TITLE[stage]} className="space-y-3 rounded-panel border border-slate-200 bg-white p-4 shadow-sm">
       <header className="flex items-center justify-between gap-2">
         <h2 className="font-display text-sm font-bold text-slate-900">{STAGE_TITLE[stage]}</h2>
         <div className="flex items-center gap-2">
@@ -273,26 +273,26 @@ export const CustomCableQueue: React.FC<{
       )}
 
       {error && (
-        <p role="alert" className="flex items-start gap-1.5 rounded-none border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+        <p role="alert" className="flex items-start gap-1.5 rounded-panel border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           {error}
         </p>
       )}
       {identicalWith.length > 0 && (
-        <p role="status" className="flex items-start gap-1.5 rounded-none border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <p role="status" className="flex items-start gap-1.5 rounded-panel border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           This BOM is identical to cable {identicalWith.join(', ')}. Check that a separate cable is really needed; you can still continue.
         </p>
       )}
       {notice && (
-        <p role="status" className="flex items-start gap-1.5 rounded-none border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+        <p role="status" className="flex items-start gap-1.5 rounded-panel border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           {notice}
         </p>
       )}
 
       {focus.missing && (
-        <p role="status" className="flex items-start gap-1.5 rounded-none border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <p role="status" className="flex items-start gap-1.5 rounded-panel border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           The linked request is not in this list. It may have moved to another stage or is outside your scope.
         </p>
@@ -319,7 +319,7 @@ export const CustomCableQueue: React.FC<{
                 const target = e.target as HTMLElement;
                 if (target.closest('[data-drawer-trigger]') && !target.closest('button,select,input,textarea,a,label')) setDrawerId(request.id);
               }}
-              className={`space-y-2 rounded-none border p-3 text-xs transition-colors ${
+              className={`space-y-2 rounded-panel border p-3 text-xs transition-colors ${
                 highlighted ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500/40' : 'border-slate-200 bg-slate-50/50'
               }`}
             >
@@ -366,7 +366,7 @@ export const CustomCableQueue: React.FC<{
                 {stage === 'technical_office' && canAssign && canOfferTakeOrAssign(request.state, request.holderUserId, { canDistribute }) && (
                   <select
                     aria-label={`Assign ${request.requestNumber} to`}
-                    className="h-9 rounded-none border border-slate-300 bg-white px-2 text-[11px]"
+                    className="h-9 rounded-field border border-slate-300 bg-white px-2 text-[11px]"
                     value=""
                     disabled={busy}
                     onChange={(e) => {
@@ -512,7 +512,7 @@ export const CustomCableQueue: React.FC<{
                 )}
 
                 {stage === 'sales' && request.state === 'CUSTOMER_APPROVED' && (
-                  <span className="inline-flex items-center rounded-none border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+                  <span className="inline-flex items-center rounded-chip border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
                     Customer approved — create a Sales Order in ERP to fulfil this cable.
                   </span>
                 )}
@@ -545,14 +545,14 @@ export const CustomCableQueue: React.FC<{
               {commentsFor === request.id && <RequestCommentsPanel requestId={request.id} token={jwtToken} />}
 
               {reasonFor?.id === request.id && (
-                <div className="space-y-1.5 rounded-none border border-slate-200 bg-white p-2">
+                <div className="space-y-1.5 rounded-field border border-slate-200 bg-white p-2">
                   <label className="block text-[11px] font-semibold text-slate-700">
                     Reason (required)
                     <textarea
                       value={reasonFor.text}
                       onChange={(e) => setReasonFor({ ...reasonFor, text: e.target.value })}
                       rows={2}
-                      className="mt-1 w-full rounded-none border border-slate-300 p-1.5 text-xs"
+                      className="mt-1 w-full rounded-field border border-slate-300 p-1.5 text-xs"
                     />
                   </label>
                   <div className="flex gap-1.5">

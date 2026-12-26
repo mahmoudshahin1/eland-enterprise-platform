@@ -87,15 +87,15 @@ export const InquirySummaryBar: React.FC<InquirySummaryBarProps> = ({
       {cards.map((card) => (
         <div
           key={card.label}
-          className={`rounded-none border p-3.5 shadow-sm flex flex-col justify-between ${
+          className={`rounded-panel border p-3.5 shadow-sm flex flex-col justify-between ${
             card.isHighlight
-              ? 'bg-[#0050a2] border-[#0050a2]'
+              ? 'bg-brand-500 border-brand-500'
               : 'border-slate-200 bg-white'
           }`}
         >
           <p
-            className={`text-[11px] font-semibold uppercase tracking-wider leading-tight ${
-              card.isHighlight ? 'text-[#ccdcec] font-bold' : 'text-slate-500'
+            className={`text-[11px] font-semibold leading-tight ${
+              card.isHighlight ? 'text-line-strong font-bold' : 'text-slate-500'
             }`}
           >
             {card.label}
@@ -110,7 +110,7 @@ export const InquirySummaryBar: React.FC<InquirySummaryBarProps> = ({
           {card.helper && (
             <p
               className={`text-[10px] mt-1 break-words ${
-                card.isHighlight ? 'text-[#ccdcec] font-medium' : 'text-slate-400'
+                card.isHighlight ? 'text-line-strong font-medium' : 'text-slate-400'
               }`}
             >
               {card.helper}

@@ -36,9 +36,9 @@ export const PackingItemsSection: React.FC<{
   };
 
   return (
-    <section className="space-y-2 border border-[#ccdcec] bg-white p-3" data-testid="packing-items" aria-label="Spools and coils">
+    <section className="space-y-2 border border-line bg-white p-3" data-testid="packing-items" aria-label="Spools and coils">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-bold text-[#0050a2]">Spools and coils ({open.length})</h3>
+        <h3 className="text-[13px] font-bold text-brand-500">Spools and coils ({open.length})</h3>
         {canEdit && !adding && (
           <button type="button" className="eq-btn2" onClick={() => setAdding(true)} data-testid="packing-item-add">
             Add spool or coil
@@ -76,7 +76,7 @@ export const PackingItemsSection: React.FC<{
         </table>
       </div>
       {adding && canEdit && (
-        <div className="grid grid-cols-1 gap-2 border-t border-[#e2ebf5] pt-2 md:grid-cols-3" data-testid="packing-item-form">
+        <div className="grid grid-cols-1 gap-2 border-t border-line pt-2 md:grid-cols-3" data-testid="packing-item-form">
           <TextInput label="Code" value={f.code} onChange={set('code')} hint="Factory code, or AIR-<diameter>x<height> for an air coil" />
           <Field label="Type">
             <select className={inputClass} aria-label="Type" value={f.itemType} onChange={(e) => set('itemType')(e.target.value)}>

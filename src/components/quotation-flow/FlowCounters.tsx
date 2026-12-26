@@ -43,11 +43,11 @@ export const FlowCounters: React.FC<{
         <button
           key={c.key}
           type="button"
-          className="eq-card flex flex-col items-start p-3 text-left hover:border-[#0050a2]"
+          className="eq-card flex flex-col items-start p-3 text-left hover:border-brand-500"
           onClick={() => onOpen?.(c)}
           data-testid={`flow-counter-${c.key}`}
         >
-          <span className="text-[22px] font-semibold tabular-nums text-[#002f60]">{c.count}</span>
+          <span className="text-[22px] font-semibold tabular-nums text-ink">{c.count}</span>
           <span className="text-[12px] text-slate-600">{c.label}</span>
         </button>
       ))}
@@ -93,8 +93,8 @@ export const FlowCountersPanel: React.FC<{ token: string; audience: 'SALES' | 'T
       <FlowCounters token={token} audience={audience} reloadKey={reloadKey} onOpen={(c) => setOpen((cur) => (cur?.key === c.key ? null : c))} />
       {open && (
         <div className="eq-panel p-0" data-testid="flow-counter-list">
-          <div className="flex items-center justify-between border-b border-[#ccdcec] px-4 py-2">
-            <h3 className="font-bold text-[#002f60]">
+          <div className="flex items-center justify-between border-b border-line px-4 py-2">
+            <h3 className="font-bold text-ink">
               {open.label} <span className="tabular-nums text-slate-500">({rows ? total : '…'})</span>
             </h3>
             <button type="button" className="eq-btn2" onClick={() => setOpen(null)}>

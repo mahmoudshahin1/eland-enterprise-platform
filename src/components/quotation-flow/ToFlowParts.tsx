@@ -171,11 +171,11 @@ function cell(row: FlowListRow, column: ToFlowColumn, lateBesideNumber = false):
     case 'quotation':
       return (
         <span className="whitespace-nowrap">
-          <span className="font-semibold text-[#002f60]">{row.inquiryNumber}</span>
+          <span className="font-semibold text-ink">{row.inquiryNumber}</span>
           <span className="ml-1 text-slate-500">V{row.versionNo}</span>
           {/* A list with no status column (the Costing and Procurement boxes) shows the Late word beside the number. */}
           {lateBesideNumber && <LateBadge late={row.late} lateDepartment={row.lateDepartment} />}
-          {row.isUpdate && <span className="ml-1 border border-[#ccdcec] px-1 text-[10px] uppercase text-[#3373b5]">Update</span>}
+          {row.isUpdate && <span className="ml-1 border border-line px-1 text-[10px] text-muted">Update</span>}
           <span className="block text-[11px] text-slate-500">{row.lineCount} {row.lineCount === 1 ? 'line' : 'lines'}</span>
         </span>
       );
@@ -267,7 +267,7 @@ function cell(row: FlowListRow, column: ToFlowColumn, lateBesideNumber = false):
       const n = row.attachmentCount ?? 0;
       return n > 0 ? (
         <span className="inline-flex items-center gap-1 whitespace-nowrap text-slate-800" title={`${n} ${n === 1 ? 'file' : 'files'} attached`}>
-          <Paperclip className="h-3.5 w-3.5 text-[#3373b5]" aria-hidden />
+          <Paperclip className="h-3.5 w-3.5 text-muted" aria-hidden />
           <span className="tabular-nums">{n}</span>
           <span className="sr-only">{n === 1 ? 'file' : 'files'}</span>
         </span>
@@ -345,7 +345,7 @@ export const ToFlowTable: React.FC<{
                 key={row.inquiryId}
                 tabIndex={0}
                 aria-selected={selectedId === row.inquiryId || undefined}
-                className={`cursor-pointer hover:bg-[#f4f8fc] ${selectedId === row.inquiryId ? 'bg-[#eef4fa]' : lateRowClass(row)} ${row.priority === 'URGENT' ? 'border-l-4 border-l-[#f05335]' : ''}`}
+                className={`cursor-pointer hover:bg-brand-surface ${selectedId === row.inquiryId ? 'bg-brand-50' : lateRowClass(row)} ${row.priority === 'URGENT' ? 'border-l-4 border-l-accent-500' : ''}`}
                 data-late={row.late ? 'true' : undefined}
                 onClick={(e) => {
                   if ((e.target as HTMLElement).closest('[data-row-click="ignore"]')) return;
@@ -411,7 +411,7 @@ export const ToDonut: React.FC<{
             </circle>
           ))}
         </g>
-        <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" className="fill-[#002f60]" style={{ fontSize: size / 5, fontWeight: 700 }}>
+        <text x="50%" y="50%" textAnchor="middle" dominantBaseline="central" className="fill-brand-900" style={{ fontSize: size / 5, fontWeight: 700 }}>
           {center}
         </text>
       </svg>

@@ -58,7 +58,7 @@ function SurfaceShell({
   if (availability === 'N_A' || availability === 'PLANNED') {
     return (
       <div className="space-y-3">
-        <h1 className="text-xl font-semibold text-[#002f60]">
+        <h1 className="text-xl font-semibold text-ink">
           {contract.displayName} · {MODULE_SURFACE_LABELS[surface]}
         </h1>
         <p className="text-sm text-slate-600">
@@ -72,7 +72,7 @@ function SurfaceShell({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold text-[#002f60]">
+          <h1 className="text-xl font-semibold text-ink">
             {contract.displayName} · {MODULE_SURFACE_LABELS[surface]}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -151,7 +151,7 @@ function EngineeringMasterIndex() {
             id: 'label',
             header: 'Entity',
             accessor: (r) => (
-              <Link to={r.path} className="text-[#E10600] hover:underline font-medium">
+              <Link to={r.path} className="text-accent-700 hover:underline font-medium">
                 {r.label}
               </Link>
             ),
@@ -192,7 +192,7 @@ function EntityBridgePage({
   return (
     <SurfaceShell moduleId={moduleId} surface="master">
       <div className="border border-slate-200 bg-white p-4 space-y-3">
-        <h2 className="text-lg font-semibold text-[#002f60]">{title}</h2>
+        <h2 className="text-lg font-semibold text-ink">{title}</h2>
         <p className="text-sm text-slate-600">{boundaryNote}</p>
         <p className="text-xs text-slate-500 font-mono">
           /v2/modules/{moduleId.toLowerCase()}/master/{entitySlug}
@@ -213,7 +213,7 @@ export function V2ModuleWorkspacePage() {
     if (mod && !mod.navDefault) {
       return (
         <div className="space-y-2">
-          <h1 className="text-xl font-semibold text-[#002f60]">{mod.displayName}</h1>
+          <h1 className="text-xl font-semibold text-ink">{mod.displayName}</h1>
           <p className="text-sm text-slate-600">
             Module status {mod.status} — informational only; no fake operational workspace.
           </p>
@@ -388,7 +388,7 @@ export function V2ModuleSurfacePage() {
           </p>
           <div className="flex flex-wrap gap-2">
             <V1Bridge href="/internal/master-data" label="Open Master Data Hub V1" />
-            <Link to="/v2/master-data" className="px-3 py-2 text-sm text-[#E10600] hover:underline">
+            <Link to="/v2/master-data" className="px-3 py-2 text-sm text-accent-700 hover:underline">
               Ownership matrix
             </Link>
           </div>

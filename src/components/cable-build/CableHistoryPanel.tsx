@@ -17,7 +17,7 @@ export const CableHistoryPanel: React.FC<{ history: CableHistory; testId?: strin
   }
   return (
     <div className="space-y-2 text-[12px]" data-testid={testId}>
-      <p className="text-[#002f60]" data-testid="cable-history-summary">
+      <p className="text-ink" data-testid="cable-history-summary">
         <strong>{history.timesSeen}</strong> time{history.timesSeen === 1 ? '' : 's'} before: {history.quotationCount} quotation
         {history.quotationCount === 1 ? '' : 's'}, {history.vipRequestCount} VIP request{history.vipRequestCount === 1 ? '' : 's'}.{' '}
         {history.identicalCount} the same, {history.differentCount} with differences.

@@ -103,8 +103,8 @@ const HomeFold: React.FC<{ title: string; summary: string; testId: string; child
   const [open, setOpen] = useState(false);
   const Icon = open ? ChevronDown : ChevronRight;
   return (
-    <section className="space-y-3 border-t border-[#ccdcec] pt-4" aria-label={title} data-testid={testId}>
-      <button type="button" className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#002f60] hover:text-[#0050a2]" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+    <section className="space-y-3 border-t border-line pt-4" aria-label={title} data-testid={testId}>
+      <button type="button" className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-ink hover:text-brand-500" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <Icon className="h-4 w-4" aria-hidden /> {title}
       </button>
       {open ? children : <p className="text-[13px] text-slate-700">{summary}</p>}

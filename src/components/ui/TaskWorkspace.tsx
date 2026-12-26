@@ -46,16 +46,16 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
   }, [onClose]);
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={ariaLabel} data-testid={testId} className="fixed inset-0 z-40 flex flex-col bg-[#f4f7fb]">
-      <header className="shrink-0 bg-[#0050a2] text-white">
+    <div role="dialog" aria-modal="true" aria-label={ariaLabel} data-testid={testId} className="fixed inset-0 z-40 flex flex-col bg-brand-surface">
+      <header className="shrink-0 bg-brand-500 text-white">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-start justify-between gap-3 px-5 py-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-3 text-[12px] text-[#ccdcec]">
+            <div className="flex items-center gap-3 text-[12px] text-line-strong">
               <button type="button" onClick={onClose} className="font-semibold text-white hover:underline">
                 ← Back to queue
               </button>
               <span aria-hidden>·</span>
-              <span className="uppercase tracking-[0.12em]">{kicker}</span>
+              <span className=" ">{kicker}</span>
             </div>
             <h1 className="mt-1 truncate font-mono text-[22px] font-bold leading-tight">{title}</h1>
             {subtitle ? <p className="mt-0.5 truncate text-[13px] text-white/85">{subtitle}</p> : null}
@@ -70,7 +70,7 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
       </header>
 
       {actionBar ? (
-        <div className="shrink-0 border-b border-[#ccdcec] bg-white">
+        <div className="shrink-0 border-b border-line bg-white">
           <div className="mx-auto max-w-[1440px] px-5">{actionBar}</div>
         </div>
       ) : null}
@@ -87,7 +87,7 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
                     e.preventDefault();
                     document.getElementById(sectionId(s))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   }}
-                  className="border border-[#99b9da] bg-white px-2.5 py-1 text-[12px] font-semibold text-[#0050a2] hover:bg-[#eef4fa]"
+                  className="border border-line-strong bg-white px-2.5 py-1 text-[12px] font-semibold text-brand-500 hover:bg-brand-50"
                 >
                   {s}
                 </a>
@@ -102,7 +102,7 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
       </div>
 
       {footer ? (
-        <footer className="shrink-0 border-t border-[#ccdcec] bg-white">
+        <footer className="shrink-0 border-t border-line bg-white">
           <div className="mx-auto max-w-[1440px] px-5 py-3">{footer}</div>
         </footer>
       ) : null}
@@ -113,8 +113,8 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
 /** A card section of the task workspace (title bar + body), anchor target of the jump chips. */
 export function TaskSection({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
-    <section id={sectionId(title)} className="scroll-mt-4 border border-[#ccdcec] bg-white">
-      <header className="flex items-center justify-between gap-2 border-b border-[#ccdcec] px-4 py-2.5">
+    <section id={sectionId(title)} className="scroll-mt-4 border border-line bg-white">
+      <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
         <h2 className="eq-h2">{title}</h2>
         {aside}
       </header>

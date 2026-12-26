@@ -166,7 +166,7 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
   if (loadPhase === 'error') {
     if (tab !== 'costing') return null;
     return (
-      <div className="rounded-none border border-red-200 bg-red-50 p-3 text-xs text-red-800 flex items-start gap-2">
+      <div className="rounded-panel border border-red-200 bg-red-50 p-3 text-xs text-red-800 flex items-start gap-2">
         <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
         <span>{error}</span>
       </div>
@@ -182,9 +182,9 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
   const { showCutting, showDrums } = v2EngineSectionsForBridgeTab(tab);
 
   return (
-    <div data-testid="v2-bridge-content" className="space-y-3 rounded-none border border-brand-200 bg-brand-50/30 p-4">
+    <div data-testid="v2-bridge-content" className="space-y-3 rounded-panel border border-brand-200 bg-brand-50/30 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-brand-800">
+        <p className="text-[11px] font-bold text-brand-800">
           V2 Engine · Line {activeLine.lineNumber}
         </p>
         <button
@@ -203,7 +203,7 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
       )}
 
       {conflict && (
-        <div className="rounded-none border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 flex items-start gap-2">
+        <div className="rounded-field border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 flex items-start gap-2">
           <ShieldAlert className="h-4 w-4 shrink-0" />
           <span>{conflict} Conflicts are not auto-resolved.</span>
         </div>
@@ -219,21 +219,21 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
         <div className="space-y-3 text-xs">
           {costingRun ? (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div className="p-2.5 rounded-none bg-white border border-slate-200">
+              <div className="p-2.5 rounded-field bg-white border border-slate-200">
                 <p className="text-slate-500 text-[10px]">Status</p>
                 <p className="font-bold">{costingRun.status}</p>
               </div>
-              <div className="p-2.5 rounded-none bg-white border border-slate-200">
+              <div className="p-2.5 rounded-field bg-white border border-slate-200">
                 <p className="text-slate-500 text-[10px]">Material Cost</p>
                 <p className="font-bold text-brand-800">
                   {costingRun.materialCost} {costingRun.currency}
                 </p>
               </div>
-              <div className="p-2.5 rounded-none bg-white border border-slate-200">
+              <div className="p-2.5 rounded-field bg-white border border-slate-200">
                 <p className="text-slate-500 text-[10px]">Decision 5</p>
                 <p className="font-bold">{costingRun.decision5Status}</p>
               </div>
-              <div className="p-2.5 rounded-none bg-white border border-slate-200">
+              <div className="p-2.5 rounded-field bg-white border border-slate-200">
                 <p className="text-slate-500 text-[10px]">Lineage</p>
                 <p className="font-mono text-[10px] truncate">{costingRun.lineage.configurationSnapshotId}</p>
               </div>
@@ -255,7 +255,7 @@ export const InquiryV2TabBridge: React.FC<InquiryV2TabBridgeProps> = ({
             type="button"
             disabled={calculating}
             onClick={() => void runV2Costing()}
-            className="px-3 py-1.5 rounded-none bg-blue-600 text-white font-bold disabled:opacity-50"
+            className="px-3 py-1.5 rounded-btn bg-blue-600 text-white font-bold disabled:opacity-50"
           >
             {calculating ? 'Calculating…' : 'Run V2 Costing'}
           </button>

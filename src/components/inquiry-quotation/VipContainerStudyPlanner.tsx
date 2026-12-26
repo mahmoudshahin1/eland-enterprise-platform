@@ -353,7 +353,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
       {/* 2. Container cards: a click selects and saves the container type */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+          <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
             <Package className="h-4 w-4 text-blue-600" />
             <span>Container Type for Quotation & Shipping Plan</span>
           </h4>
@@ -398,7 +398,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
                 disabled={!isEditable}
                 aria-pressed={isSelected}
                 onClick={() => handleSelect(type)}
-                className={`text-start rounded-none border-2 p-3.5 transition-all space-y-3 relative ${isEditable ? 'cursor-pointer' : 'cursor-default'} ${
+                className={`text-start rounded-btn border-2 p-3.5 transition-all space-y-3 relative ${isEditable ? 'cursor-pointer' : 'cursor-default'} ${
                   isSelected
                     ? 'border-blue-600 bg-blue-50/50 ring-2 ring-blue-500/20'
                     : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50/80'
@@ -413,7 +413,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <div className={`p-2 rounded-none ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}`}>
+                    <div className={`p-2 rounded-field ${isSelected ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700'}`}>
                       <Package className="h-4 w-4" />
                     </div>
                     <div>
@@ -424,7 +424,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
                   {isSelected ? (
                     <CheckCircle2 className="h-5 w-5 text-blue-600" />
                   ) : (
-                    <div className="h-4 w-4 rounded-none border border-slate-300" />
+                    <div className="h-4 w-4 rounded-field border border-slate-300" />
                   )}
                 </div>
 
@@ -449,7 +449,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
                   )}
                 </div>
 
-                <div className="rounded-none bg-slate-50 p-2 text-[11px] text-slate-600 flex justify-between items-center">
+                <div className="rounded-field bg-slate-50 p-2 text-[11px] text-slate-600 flex justify-between items-center">
                   <span>Containers Needed:</span>
                   <span className="font-bold font-mono text-slate-800">
                     {containersRequired} &times; {type}
@@ -462,7 +462,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
       </div>
 
       {/* 3. Shipping plan summary of the selected container */}
-      <div className="rounded-none border border-blue-200 bg-white p-4 shadow-sm space-y-1">
+      <div className="rounded-panel border border-blue-200 bg-white p-4 shadow-sm space-y-1">
         <p className="font-bold text-xs text-slate-800">
           Shipping Plan: <span className="text-blue-700 font-mono">{currentDetails.spec.name}</span>
         </p>
@@ -499,15 +499,15 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
 
         {!hideFreight && (
           <div className="pt-2 mt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
-            <span className="px-2 py-0.5 rounded-none bg-slate-100 text-slate-700 font-mono text-[11px]">
+            <span className="px-2 py-0.5 rounded-chip bg-slate-100 text-slate-700 font-mono text-[11px]">
               Products Total: <strong>{productsKnown ? `$${money(productsTotal as number)}` : '—'}</strong>
             </span>
             <span className="text-slate-400 font-bold">+</span>
-            <span className="px-2 py-0.5 rounded-none bg-blue-50 text-blue-700 font-mono text-[11px] border border-blue-200">
+            <span className="px-2 py-0.5 rounded-chip bg-blue-50 text-blue-700 font-mono text-[11px] border border-blue-200">
               Sea Freight ({activeType}): <strong>{inquiryFreightLabel(chipFreight, (n) => `$${money(n)}`)}</strong>
             </span>
             <span className="text-slate-400 font-bold">=</span>
-            <span className="px-2.5 py-0.5 rounded-none bg-emerald-50 text-emerald-800 font-mono font-bold text-[11px] border border-emerald-200">
+            <span className="px-2.5 py-0.5 rounded-chip bg-emerald-50 text-emerald-800 font-mono font-bold text-[11px] border border-emerald-200">
               Grand Total ({incoterm || 'DAP'} {destination || '—'}):{' '}
               <strong>
                 {productsKnown ? `$${money((productsTotal as number) + chipFreight.freightTotal)} ${currency || 'USD'}` : '—'}

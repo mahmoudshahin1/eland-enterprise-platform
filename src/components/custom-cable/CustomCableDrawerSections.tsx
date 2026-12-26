@@ -58,14 +58,14 @@ export const CableSpecs: React.FC<{ cable: CustomCableDetailDto['cable'] }> = ({
         </div>
       </dl>
       {Object.keys(cable.parameters).length > 0 && (
-        <dl aria-label="Other imported parameters" className="grid grid-cols-3 gap-x-3 gap-y-1.5 rounded-none border border-slate-200 p-2">
+        <dl aria-label="Other imported parameters" className="grid grid-cols-3 gap-x-3 gap-y-1.5 rounded-field border border-slate-200 p-2">
           {Object.entries(cable.parameters).map(([label, value]) => (
             <Fact key={label} label={label} value={value} />
           ))}
         </dl>
       )}
       {attributes.length > 0 && (
-        <dl className="grid grid-cols-3 gap-x-3 gap-y-1.5 rounded-none bg-slate-50 p-2">
+        <dl className="grid grid-cols-3 gap-x-3 gap-y-1.5 rounded-field bg-slate-50 p-2">
           {attributes.map(([key, value]) => (
             <Fact key={key} label={key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase())} value={value} />
           ))}
@@ -90,7 +90,7 @@ export const BomTable: React.FC<{ bom: CustomCableDetailDto['bom']; version?: Cu
     <>
     {version && <p className="mb-1 text-[11px] text-slate-500" data-testid="bom-version-shown">{bomVersionText(version)}</p>}
     <table className="w-full text-left text-[11px]">
-      <thead className="text-[10px] uppercase text-slate-500">
+      <thead className="text-[10px] text-slate-500">
         <tr>
           <th className="py-1 pr-2">Code</th>
           <th className="py-1 pr-2">Name</th>
@@ -122,7 +122,7 @@ export const CommentsList: React.FC<{ comments: CustomCableDetailDto['comments']
   ) : (
     <ul className="space-y-1.5">
       {comments.map((c) => (
-        <li key={c.id} className="rounded-none bg-slate-50 p-2 text-xs">
+        <li key={c.id} className="rounded-field bg-slate-50 p-2 text-xs">
           <p className="text-[10px] text-slate-500">
             {c.authorName} · {new Date(c.createdAt).toLocaleString()}
           </p>
@@ -245,7 +245,7 @@ export const EngineerAndTimeline: React.FC<{ detail: CustomCableDetailDto }> = (
       <Fact label="Submitted for approval" value={when(detail.timestamps.submittedForApprovalAt)} />
       <Fact label="Approved" value={when(detail.timestamps.approvedAt)} />
     </dl>
-    <dl className="grid grid-cols-3 gap-2 rounded-none border border-slate-200 p-2">
+    <dl className="grid grid-cols-3 gap-2 rounded-field border border-slate-200 p-2">
       <Fact label="Total elapsed" value={formatDuration(detail.sla.totalMs)} />
       <Fact label="With engineer" value={formatDuration(detail.sla.withEngineerMs)} />
       <Fact label="Waiting for Tech Lead" value={formatDuration(detail.sla.waitingForLeadMs)} />

@@ -230,12 +230,12 @@ export const CurrenciesPanel: React.FC<CostingPanelProps> = ({
                   </CostingTd>
                   <CostingTd>
                     <div className="flex items-center gap-1">
-                      <button type="button" className="text-blue-700 p-1 rounded-none hover:bg-blue-50" onClick={() => openEdit(c)}>
+                      <button type="button" className="text-blue-700 p-1 rounded-btn hover:bg-blue-50" onClick={() => openEdit(c)}>
                         <Pencil className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
-                        className="text-red-600 p-1 rounded-none hover:bg-red-50 disabled:opacity-40"
+                        className="text-red-600 p-1 rounded-btn hover:bg-red-50 disabled:opacity-40"
                         disabled={busy || Boolean(c.isBaseCurrency)}
                         title={c.isBaseCurrency ? 'Base currency cannot be deleted' : 'Delete unused currency'}
                         onClick={() => void removeCurrency(c)}

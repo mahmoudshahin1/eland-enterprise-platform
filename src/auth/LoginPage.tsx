@@ -102,7 +102,7 @@ export default function LoginPage() {
 
   const showForgotPassword = activeAuthView === 'forgot_password';
   const fieldClass =
-    'w-full h-11 rounded-none border border-slate-200 bg-slate-50/60 ps-10 pe-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 disabled:bg-slate-50 transition-all';
+    'w-full h-11 rounded-field border border-slate-200 bg-slate-50/60 ps-10 pe-3 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-brand-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 disabled:bg-slate-50 transition-all';
 
   return (
     <div className="relative min-h-dvh overflow-x-hidden bg-white">
@@ -147,7 +147,7 @@ export default function LoginPage() {
             </div>
 
             {/* Bottom Line: Accent line + Slogan */}
-            <p className="mt-12 flex items-center gap-3 text-sm font-medium tracking-wide text-white">
+            <p className="mt-12 flex items-center gap-3 text-sm font-medium text-white">
               <span className="h-0.5 w-10 shrink-0 bg-accent-500" aria-hidden="true" />
               Building a Stronger, Safer World
             </p>
@@ -166,7 +166,7 @@ export default function LoginPage() {
           {/* Center Form: Placed directly on the white background without card container */}
           <div className="my-auto w-full max-w-[420px] mx-auto py-6">
             {showForgotPassword ? (
-              <div className="rounded-none bg-brand-900 p-5 text-white">
+              <div className="rounded-panel bg-brand-900 p-5 text-white">
                 <ForgotPasswordForm onSwitchToLogin={() => setActiveAuthView('login')} />
               </div>
             ) : (
@@ -181,7 +181,7 @@ export default function LoginPage() {
                 {error && (
                   <div
                     role="alert"
-                    className="mt-4 flex items-start gap-2 rounded-none border border-red-200 bg-red-50 p-3 text-xs sm:text-sm text-red-700"
+                    className="mt-4 flex items-start gap-2 rounded-panel border border-red-200 bg-red-50 p-3 text-xs sm:text-sm text-red-700"
                   >
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{error}</span>
@@ -235,7 +235,7 @@ export default function LoginPage() {
                         <button
                           type="button"
                           onClick={() => setShowPassword((v) => !v)}
-                          className="absolute end-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-none text-slate-400 hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
+                          className="absolute end-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-btn text-slate-400 hover:text-slate-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30"
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
                           aria-pressed={showPassword}
                         >
@@ -250,7 +250,7 @@ export default function LoginPage() {
                           type="checkbox"
                           checked={rememberMe}
                           onChange={(e) => setRememberMe(e.target.checked)}
-                          className="h-4 w-4 rounded-none border-slate-300 text-brand-600 focus:ring-brand-500/30"
+                          className="h-4 w-4 rounded-field border-slate-300 text-brand-600 focus:ring-brand-500/30"
                         />
                         <span>Remember me</span>
                       </label>
@@ -266,7 +266,7 @@ export default function LoginPage() {
                     <button
                       type="submit"
                       disabled={loading}
-                      className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-none bg-brand-600 py-3 text-sm font-semibold text-white transition-all hover:bg-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-btn bg-brand-600 py-3 text-sm font-semibold text-white transition-all hover:bg-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                       {loading ? 'Signing in…' : 'Sign In'}
@@ -321,7 +321,7 @@ function HeroFeature({
 }) {
   return (
     <li className="flex items-center gap-3 text-white">
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-none border border-white/35">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-chip border border-white/35">
         <Icon className="h-4 w-4" aria-hidden="true" />
       </span>
       <span className="text-sm font-medium">{label}</span>

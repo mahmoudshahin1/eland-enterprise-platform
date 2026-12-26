@@ -111,7 +111,7 @@ function FilterBar({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full pl-9 pr-3 py-2 text-xs rounded-none border border-slate-200 bg-white"
+        className="w-full pl-9 pr-3 py-2 text-xs rounded-field border border-slate-200 bg-white"
       />
     </div>
   );
@@ -273,19 +273,19 @@ export const MasterDataHub: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="bg-white border border-[#ccdcec] px-[22px] py-[18px]">
-        <span className="block text-[12px] tracking-[0.14em] uppercase text-[#3373b5]">
+      <div className="bg-white border border-line px-[22px] py-[18px]">
+        <span className="block text-[12px] text-muted">
           Administration · Master data
         </span>
         <h1 className="eq-h1 mt-1">Cable, BOM, Raw Material & Drum Masters</h1>
-        <p className="text-[15px] text-black mt-1.5 max-w-4xl">
+        <p className="text-[15px] text-ink mt-1.5 max-w-4xl">
           Official Energya master files are imported through the Import Center. Grids and data-quality figures read the
           database. <span className="eq-muted">Source: {dataSource}</span>
         </p>
         {actionError ? <p role="alert" className="mt-2 border border-red-200 bg-red-50 px-3 py-1.5 text-[13px] text-red-700">{actionError}</p> : null}
       </div>
 
-      <div className="flex flex-wrap bg-white border border-[#ccdcec]">
+      <div className="flex flex-wrap bg-white border border-line">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -297,7 +297,7 @@ export const MasterDataHub: React.FC = () => {
             role="tab"
             aria-selected={tab === t.id}
             className={`px-[14px] py-3 text-[14px] flex items-center gap-1.5 border-b-[3px] ${
-              tab === t.id ? 'border-[#f05335] text-[#0050a2] font-bold' : 'border-transparent text-black hover:text-[#0050a2]'
+              tab === t.id ? 'border-accent-500 text-brand-500 font-bold' : 'border-transparent text-ink hover:text-brand-500'
             }`}
           >
             <t.icon className="h-3.5 w-3.5" />
@@ -323,9 +323,9 @@ export const MasterDataHub: React.FC = () => {
               <MasterDataImport />
               {/* Moved from Technical Office in rc6: bulk Excel pre-import (Method B) of engineering cable rows. */}
               <section className="eq-card p-0" aria-label="Bulk Excel pre-import">
-                <header className="border-b border-[#ccdcec] px-4 py-3">
+                <header className="border-b border-line px-4 py-3">
                   <h2 className="eq-h2">Bulk Excel pre-import (Method B)</h2>
-                  <p className="text-[13px] text-[#3373b5]">Validate engineering cable rows from Excel before they are mapped and approved.</p>
+                  <p className="text-[13px] text-muted">Validate engineering cable rows from Excel before they are mapped and approved.</p>
                 </header>
                 <div className="p-4">
                   <TechnicalOfficeExcelPreImport />
@@ -345,7 +345,7 @@ export const MasterDataHub: React.FC = () => {
       {tab === 'bom-governance' && !governanceHidden && <TechnicalOfficeBomGovernanceQueue />}
 
       {tab === 'readiness' && (
-        <div className="bg-white rounded-none border border-slate-200 p-5">
+        <div className="bg-white rounded-panel border border-slate-200 p-5">
           <h3 className="text-sm font-bold mb-3">Increment 5 — data governance readiness</h3>
           <MasterDataReadinessPanel />
         </div>
@@ -363,7 +363,7 @@ export const MasterDataHub: React.FC = () => {
               />
             ))}
           </div>
-          <div className="bg-white rounded-none border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-panel border border-slate-200 overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 text-sm font-bold">
               Issues ({quality.issues.length} shown, first 200)
             </div>
@@ -382,7 +382,7 @@ export const MasterDataHub: React.FC = () => {
                     <tr key={idx} className="border-t border-slate-100">
                       <td className="p-2">
                         <span
-                          className={`px-1.5 py-0.5 rounded-none font-bold ${
+                          className={`px-1.5 py-0.5 rounded-chip font-bold ${
                             i.severity === 'ERROR'
                               ? 'bg-red-100 text-red-700'
                               : i.severity === 'WARNING'
@@ -409,7 +409,7 @@ export const MasterDataHub: React.FC = () => {
               </table>
             </div>
           </div>
-          <div className="bg-white rounded-none border border-slate-200 p-4">
+          <div className="bg-white rounded-panel border border-slate-200 p-4">
             <h3 className="text-sm font-bold mb-2">Recent import batches</h3>
             {batches.length === 0 ? (
               <p className="text-xs text-slate-500">No import batches yet. Use Import Center.</p>
@@ -449,7 +449,7 @@ export const MasterDataHub: React.FC = () => {
                       </td>
                       <td className="p-1">
                         {jwtToken ? (
-                          <button type="button" className="inline-flex items-center gap-1 text-[11px] text-[#0050a2] underline" onClick={() => void onDownloadImportReport(b)}>
+                          <button type="button" className="inline-flex items-center gap-1 text-[11px] text-brand-500 underline" onClick={() => void onDownloadImportReport(b)}>
                             <Download className="h-3 w-3" /> XLSX
                           </button>
                         ) : '—'}
@@ -501,14 +501,14 @@ function CableGrid({
       .includes(q.toLowerCase())
   );
   return (
-    <div className="bg-white rounded-none border border-slate-200 p-4 space-y-3">
+    <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h3 className="text-sm font-bold">Cable Master ({rows.length})</h3>
         <div className="flex items-center gap-2 flex-wrap">
           <FilterBar value={q} onChange={setQ} placeholder="Search material / item / spec / description" />
           <button
             type="button"
-            className="px-3 py-2 text-xs font-bold rounded-none border border-slate-200"
+            className="px-3 py-2 text-xs font-bold rounded-btn border border-slate-200"
             onClick={() => void downloadMasterExcel('cables', jwtToken || '', { q })}
           >
             Export Excel
@@ -582,14 +582,14 @@ export function BomGrid({
     `${b.cableMaterialNumber} ${b.rawMaterial} ${b.customerCode} ${b.itemCode}`.toLowerCase().includes(q.toLowerCase())
   );
   return (
-    <div className="bg-white rounded-none border border-slate-200 p-4 space-y-3">
+    <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h3 className="text-sm font-bold">Cable BOM ({rows.length})</h3>
         <div className="flex items-center gap-2 flex-wrap">
           <FilterBar value={q} onChange={setQ} placeholder="Search cable / RM / spec" />
           <button
             type="button"
-            className="px-3 py-2 text-xs font-bold rounded-none border border-slate-200"
+            className="px-3 py-2 text-xs font-bold rounded-btn border border-slate-200"
             onClick={() => void downloadMasterExcel('cable-boms', jwtToken || '', { q })}
           >
             Export Excel
@@ -648,14 +648,14 @@ function RawGrid({
     `${r.rawMaterialCode} ${r.description}`.toLowerCase().includes(q.toLowerCase())
   );
   return (
-    <div className="bg-white rounded-none border border-slate-200 p-4 space-y-3">
+    <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <h3 className="text-sm font-bold">Raw Materials ({rows.length})</h3>
         <div className="flex items-center gap-2 flex-wrap">
           <FilterBar value={q} onChange={setQ} placeholder="Search RM code / description" />
           <button
             type="button"
-            className="px-3 py-2 text-xs font-bold rounded-none border border-slate-200"
+            className="px-3 py-2 text-xs font-bold rounded-btn border border-slate-200"
             onClick={() => void downloadMasterExcel('raw-materials', jwtToken || '', { q })}
           >
             Export Excel

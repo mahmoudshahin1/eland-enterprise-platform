@@ -78,8 +78,8 @@ const WhereNowBar: React.FC<{
   const sendActions = whereNowBarSendActions(flow);
   return (
     <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white px-3 py-1.5 text-[13px]" data-testid="sales-technical-path-bar">
-        <span className="font-semibold text-[#002f60]">
+      <div className="flex flex-wrap items-center gap-2 border border-line bg-white px-3 py-1.5 text-[13px]" data-testid="sales-technical-path-bar">
+        <span className="font-semibold text-ink">
           Where now · {flow.inquiryNumber} V{flow.versionNo}:
         </span>
         <StatusText label={flow.whereNow} tone={toStatusTone(flow.toStatus)} />
@@ -97,7 +97,7 @@ const WhereNowBar: React.FC<{
         </button>
       </div>
       {flow.isCurrent && flow.stage === 'SALES' && flow.sendToTechnicalOfficeBlockedReason && (
-        <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-1.5 text-[13px] text-[#002f60]" role="note">
+        <p className="border border-line bg-brand-surface px-3 py-1.5 text-[13px] text-ink" role="note">
           {flow.sendToTechnicalOfficeBlockedReason}
         </p>
       )}
@@ -176,7 +176,7 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
         <SalesTechnicalPathWorkspace initialInquiryId={listInquiryId ?? undefined} initialFilters={salesFiltersFromSearch(search)} onOpenQuotation={onEdit} />
         <p className="text-[12px] text-slate-500">
           Looking for an older record that is not in this list?{' '}
-          <button type="button" className="text-[#0050a2] hover:underline" onClick={() => onEdit(null)} data-testid="sales-open-register">
+          <button type="button" className="text-brand-500 hover:underline" onClick={() => onEdit(null)} data-testid="sales-open-register">
             Search all records
           </button>
         </p>

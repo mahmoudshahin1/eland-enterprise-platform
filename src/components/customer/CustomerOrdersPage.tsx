@@ -197,17 +197,17 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
               setFilter(id);
               setTab('orders');
             }}
-            className={`eq-card flex items-center justify-between px-4 py-3 text-left ${filter === id ? 'bg-[#eef4fa]' : ''}`}
+            className={`eq-card flex items-center justify-between px-4 py-3 text-left ${filter === id ? 'bg-brand-50' : ''}`}
             style={{ borderLeft: `4px solid ${color}` }}
           >
-            <span className="text-[13px] text-[#003d7c]">{label}</span>
+            <span className="text-[13px] text-brand-700">{label}</span>
             <span className="text-[26px] font-semibold" style={{ color }}>{n}</span>
           </button>
         ))}
       </section>
 
       <section className="eq-card">
-        <nav className="eq-tabs flex flex-wrap border-b border-[#ccdcec] px-2" aria-label="Orders sections" role="tablist">
+        <nav className="eq-tabs flex flex-wrap border-b border-line px-2" aria-label="Orders sections" role="tablist">
           {TABS.map((t) => (
             <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
               {t.label}
@@ -216,7 +216,7 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
         </nav>
 
         <div className="p-4">
-          {error && <p className="mb-3 border border-[#f05335] bg-[#fcddd7] px-3 py-2 text-[13px]">{error}</p>}
+          {error && <p className="mb-3 border border-accent-500 bg-accent-50 px-3 py-2 text-[13px]">{error}</p>}
           {loading && <p className="eq-muted">Loading your orders…</p>}
 
           {!loading && tab === 'orders' && (
@@ -239,7 +239,7 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                 </button>
               </div>
               {visible.length === 0 ? (
-                <p className="border border-dashed border-[#ccdcec] px-4 py-6 text-center text-[13px] text-[#3373b5]">
+                <p className="border border-dashed border-line px-4 py-6 text-center text-[13px] text-muted">
                   No sales orders yet. An order appears here when you accept a quotation and Sales creates it.
                 </p>
               ) : (
@@ -262,33 +262,33 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                         const isSel = selected?.id === o.id;
                         const draft = String(o.status).toUpperCase() === 'DRAFT';
                         return (
-                          <tr key={o.id} className={isSel ? 'bg-[#eef4fa]' : ''}>
+                          <tr key={o.id} className={isSel ? 'bg-brand-50' : ''}>
                             <td>
-                              <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => setSelectedId(o.id)}>
+                              <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => setSelectedId(o.id)}>
                                 {o.salesOrderNumber}
                               </button>
                             </td>
                             <td>
                               {o.inquiryId ? (
-                                <Link className="text-[#0050a2] hover:underline" to={customerInquiryDetailPath(o.inquiryId)}>
+                                <Link className="text-brand-500 hover:underline" to={customerInquiryDetailPath(o.inquiryId)}>
                                   {o.inquiryNumber || 'Open inquiry'}
                                 </Link>
                               ) : (
                                 '—'
                               )}
-                              <div className="text-[12px] text-[#3373b5]">PO ref: {o.customerReference || '—'}</div>
+                              <div className="text-[12px] text-muted">PO ref: {o.customerReference || '—'}</div>
                             </td>
                             <td>
                               <code className="text-[12px]">{itemsSummary(o)}</code>
-                              <div className="text-[12px] text-[#3373b5]">{(o.lines || []).length} lines</div>
+                              <div className="text-[12px] text-muted">{(o.lines || []).length} lines</div>
                             </td>
                             <td className="text-right font-semibold tabular-nums">{money(o.grandTotal, o.currency || 'USD')}</td>
                             <td>
-                              <span className={`eq-chip ${draft ? 'bg-[#fcddd7] text-black' : 'bg-[#0050a2] text-white'}`}>{customerOrderStatusLabel(o)}</span>
+                              <span className={`eq-chip ${draft ? 'bg-accent-50 text-ink' : 'bg-brand-500 text-white'}`}>{customerOrderStatusLabel(o)}</span>
                             </td>
                             <td className="min-w-[110px]">
-                              <div className="h-2 bg-[#ccdcec]" aria-hidden>
-                                <div className="h-2 bg-[#0050a2]" style={{ width: `${pct}%` }} />
+                              <div className="h-2 bg-line" aria-hidden>
+                                <div className="h-2 bg-brand-500" style={{ width: `${pct}%` }} />
                               </div>
                               <div className="mt-1 text-[12px]">{pct}%</div>
                             </td>
@@ -326,19 +326,19 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                   {(selected.release?.workOrders || []).length > 0 ? (
                     <div className="space-y-2">
                       {(selected.release?.workOrders || []).map((w, i) => (
-                        <div key={i} className="border border-[#ccdcec] p-3">
+                        <div key={i} className="border border-line p-3">
                           <div className="flex flex-wrap justify-between gap-2 text-[13px]">
                             <strong>
                               {w.workOrder || `L${w.lineNumber ?? i + 1}`} · {w.description || 'Cable line'}
                             </strong>
-                            <span className="text-[#3373b5]">
+                            <span className="text-muted">
                               {w.quantityKm != null ? `${num(w.quantityKm).toLocaleString()} km` : ''}
                               {w.plannedFinish ? ` · planned finish ${day(w.plannedFinish)}` : ''}
                             </span>
                           </div>
                           <ol className="mt-2 grid grid-cols-7 gap-1" aria-label="Production stages">
                             {MES_STAGES.map((s) => (
-                              <li key={s} className="border-t-4 border-[#ccdcec] pt-1 text-center text-[11px] text-[#3373b5]">{s}</li>
+                              <li key={s} className="border-t-4 border-line pt-1 text-center text-[11px] text-muted">{s}</li>
                             ))}
                           </ol>
                         </div>
@@ -346,7 +346,7 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                       <p className="eq-muted">Stage-by-stage progress (drawing → packing) appears once the plant MES feed is connected.</p>
                     </div>
                   ) : (
-                    <p className="border border-dashed border-[#ccdcec] px-4 py-4 text-[13px] text-[#3373b5]">
+                    <p className="border border-dashed border-line px-4 py-4 text-[13px] text-muted">
                       Work orders are created when Energya releases this order to production.
                     </p>
                   )}
@@ -382,20 +382,20 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                           <td>{o.containerPlan ? `${o.containerPlan.containerTypes || o.containerPlan.containers}` : '—'}</td>
                           <td>{o.containerPlan ? `${o.containerPlan.drums} drums` : '—'}</td>
                           <td>{o.shipTo || '—'}</td>
-                          <td><span className={`eq-chip ${st.tone === 'done' ? 'bg-[#0050a2] text-white' : st.tone === 'now' ? 'bg-[#fcddd7] text-black' : 'bg-[#eef4fa] text-[#003d7c]'}`}>{st.label}</span></td>
+                          <td><span className={`eq-chip ${st.tone === 'done' ? 'bg-brand-500 text-white' : st.tone === 'now' ? 'bg-accent-50 text-ink' : 'bg-brand-50 text-brand-700'}`}>{st.label}</span></td>
                           <td>{day(o.requestedDeliveryDate)}</td>
                         </tr>
                       );
                     })}
                     {orders.length === 0 && (
-                      <tr><td colSpan={7} className="text-center text-[#3373b5]">No orders yet.</td></tr>
+                      <tr><td colSpan={7} className="text-center text-muted">No orders yet.</td></tr>
                     )}
                   </tbody>
                 </table>
               </div>
               <p className="eq-muted">
                 The loading plan is the container study of your inquiry. Packing list, bill of lading and certificates are added to{' '}
-                <Link className="text-[#0050a2] underline" to="/customer/documents">Documents</Link> when the shipment is booked.
+                <Link className="text-brand-500 underline" to="/customer/documents">Documents</Link> when the shipment is booked.
               </p>
             </div>
           )}
@@ -409,9 +409,9 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                   ['Overdue', latest?.overdueAmount],
                   ['Credit limit', latest?.creditLimit],
                 ].map(([label, value]) => (
-                  <div key={String(label)} className="border border-[#ccdcec] px-4 py-3">
-                    <div className="text-[12px] text-[#003d7c]">{label as string} ({latest?.currency || 'USD'})</div>
-                    <div className={`text-[22px] font-semibold ${label === 'Overdue' && num(value) > 0 ? 'text-[#f05335]' : 'text-[#0050a2]'}`}>
+                  <div key={String(label)} className="border border-line px-4 py-3">
+                    <div className="text-[12px] text-brand-700">{label as string} ({latest?.currency || 'USD'})</div>
+                    <div className={`text-[22px] font-semibold ${label === 'Overdue' && num(value) > 0 ? 'text-accent-700' : 'text-brand-500'}`}>
                       {value == null ? '—' : num(value).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </div>
                   </div>
@@ -444,7 +444,7 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                       </tr>
                     ))}
                     {statement.length === 0 && (
-                      <tr><td colSpan={6} className="text-center text-[#3373b5]">No statement entries yet.</td></tr>
+                      <tr><td colSpan={6} className="text-center text-muted">No statement entries yet.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -459,8 +459,8 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
         <section className="eq-card space-y-3 p-4" data-testid="customer-order-selected">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="text-[12px] text-[#3373b5]">Selected order</div>
-              <strong className="text-[18px] text-[#0050a2]">{selected.salesOrderNumber}</strong>
+              <div className="text-[12px] text-muted">Selected order</div>
+              <strong className="text-[18px] text-brand-500">{selected.salesOrderNumber}</strong>
               <div className="text-[13px]">
                 {selected.inquiryNumber || '—'} · PO ref {selected.customerReference || '—'} · {(selected.lines || []).length} lines ·{' '}
                 {money(selected.grandTotal, selected.currency || 'USD')}
@@ -496,7 +496,7 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                     <td>{l.lineNumber}</td>
                     <td>
                       <span className="font-mono text-[12px]">{l.materialNumber || '—'}</span>
-                      <div className="text-[12px] text-[#3373b5]">{l.itemDescription}</div>
+                      <div className="text-[12px] text-muted">{l.itemDescription}</div>
                     </td>
                     <td className="whitespace-nowrap">{formatSoLineLength(l as never)}</td>
                     <td className="whitespace-nowrap">
@@ -540,15 +540,15 @@ function ReleaseTrack({ order }: { order: CustomerOrderTrackingRow }) {
         return (
           <li
             key={step.title}
-            className={`p-3 text-[12px] ${st === 'done' ? 'border border-[#0050a2] bg-[#eef4fa]' : st === 'now' ? 'border-2 border-[#f05335] bg-white' : 'border border-[#ccdcec] bg-white'}`}
+            className={`p-3 text-[12px] ${st === 'done' ? 'border border-brand-500 bg-brand-50' : st === 'now' ? 'border-2 border-accent-500 bg-white' : 'border border-line bg-white'}`}
           >
             <div className="flex items-center justify-between gap-2">
               <strong className="text-[13px]">{i + 1}. {step.title}</strong>
-              <span className={`eq-chip ${st === 'done' ? 'bg-[#0050a2] text-white' : st === 'now' ? 'bg-[#fcddd7] text-black' : 'bg-[#eef4fa] text-black'}`}>
+              <span className={`eq-chip ${st === 'done' ? 'bg-brand-500 text-white' : st === 'now' ? 'bg-accent-50 text-ink' : 'bg-brand-50 text-ink'}`}>
                 {st === 'done' ? 'Done' : st === 'now' ? 'Now' : 'Upcoming'}
               </span>
             </div>
-            <p className="mt-1 text-[#3373b5]">{step.text}</p>
+            <p className="mt-1 text-muted">{step.text}</p>
           </li>
         );
       })}

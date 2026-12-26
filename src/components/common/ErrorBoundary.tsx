@@ -37,9 +37,9 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="p-6 my-4 rounded-none bg-rose-50 border border-rose-200 text-rose-950 shadow-sm max-w-3xl mx-auto space-y-4">
+        <div className="p-6 my-4 rounded-panel bg-rose-50 border border-rose-200 text-rose-950 shadow-sm max-w-3xl mx-auto space-y-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-none bg-rose-100 text-rose-600 flex items-center justify-center font-bold">
+            <div className="w-12 h-12 rounded-field bg-rose-100 text-rose-600 flex items-center justify-center font-bold">
               <AlertTriangle className="w-6 h-6" />
             </div>
             <div>

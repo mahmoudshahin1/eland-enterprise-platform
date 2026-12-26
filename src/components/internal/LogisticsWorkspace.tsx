@@ -50,20 +50,20 @@ type Overview = {
 };
 
 const STATUS_LABEL: Record<Overview['dispatch'][number]['dispatchStatus'], { label: string; cls: string }> = {
-  READY_TO_BOOK: { label: 'Ready to book', cls: 'bg-[#e6f4ea] text-[#0f5a24] border-[#c6e6c6]' },
-  CONTAINER_PLAN_MISSING: { label: 'Container plan missing', cls: 'bg-[#fef1ee] text-[#9e2e19] border-[#f69380]' },
-  AWAITING_PRODUCTION_RELEASE: { label: 'Awaiting production release', cls: 'bg-[#eef4fa] text-[#002f60] border-[#99b9da]' },
+  READY_TO_BOOK: { label: 'Ready to book', cls: 'bg-success-50 text-success-700 border-success-100' },
+  CONTAINER_PLAN_MISSING: { label: 'Container plan missing', cls: 'bg-accent-50 text-accent-700 border-accent-200' },
+  AWAITING_PRODUCTION_RELEASE: { label: 'Awaiting production release', cls: 'bg-brand-50 text-ink border-line-strong' },
 };
 
 type Tab = 'dispatch' | 'studies' | 'rates' | 'drums';
 
 const Kpi: React.FC<{ label: string; value: number | string; icon: React.ElementType; tone?: 'orange' }> = ({ label, value, icon: Icon, tone }) => (
-  <div className={`eq-card px-4 py-3 ${tone === 'orange' ? 'border-s-4 border-s-[#f05335]' : 'border-s-4 border-s-[#0050a2]'}`}>
+  <div className={`eq-card px-4 py-3 ${tone === 'orange' ? 'border-s-4 border-s-accent-500' : 'border-s-4 border-s-brand-500'}`}>
     <div className="flex items-center justify-between gap-2">
-      <span className="text-[12px] uppercase tracking-[0.1em] text-[#3373b5]">{label}</span>
-      <Icon className="h-4 w-4 text-[#0050a2]" aria-hidden />
+      <span className="text-[12px] text-muted">{label}</span>
+      <Icon className="h-4 w-4 text-brand-500" aria-hidden />
     </div>
-    <p className="mt-1 text-[26px] font-semibold tabular-nums text-[#002f60]">{value}</p>
+    <p className="mt-1 text-[26px] font-semibold tabular-nums text-ink">{value}</p>
   </div>
 );
 
@@ -114,7 +114,7 @@ export const LogisticsWorkspace: React.FC = () => {
         }
         className="mb-0"
       />
-      {error && <div role="alert" className="border border-[#f05335] bg-[#fef1ee] px-3 py-2 text-[14px] text-[#9e2e19]">{error}</div>}
+      {error && <div role="alert" className="border border-accent-500 bg-accent-50 px-3 py-2 text-[14px] text-accent-700">{error}</div>}
 
       {data && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -127,7 +127,7 @@ export const LogisticsWorkspace: React.FC = () => {
         </div>
       )}
 
-      <div role="tablist" aria-label="Logistics sections" className="eq-tabs flex flex-wrap bg-white border border-[#ccdcec]">
+      <div role="tablist" aria-label="Logistics sections" className="eq-tabs flex flex-wrap bg-white border border-line">
         {(
           [
             ['dispatch', 'Dispatch queue'],
@@ -239,7 +239,7 @@ export const LogisticsWorkspace: React.FC = () => {
                     <td className="tabular-nums">{s.loadedWeightKg ? `${Math.round(s.loadedWeightKg).toLocaleString()} kg` : '—'}</td>
                     <td className="tabular-nums">{s.avgWeightUtilizationPct != null ? `${s.avgWeightUtilizationPct}%` : '—'}</td>
                     <td>
-                      <span className="border border-[#99b9da] bg-[#eef4fa] px-2 py-0.5 text-[11px] font-bold text-[#002f60]">{s.status}</span>
+                      <span className="border border-line-strong bg-brand-50 px-2 py-0.5 text-[11px] font-bold text-ink">{s.status}</span>
                     </td>
                     <td>
                       <button type="button" className="eq-btn2 !min-h-[34px] !py-1 !text-[12px]" onClick={() => openInquiry(s.inquiryId)}>
@@ -256,7 +256,7 @@ export const LogisticsWorkspace: React.FC = () => {
 
       {data && tab === 'rates' && (
         <section className="eq-card p-0 overflow-x-auto" aria-label="Freight rates">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ccdcec] px-4 py-3">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
             <h2 className="eq-h2">Customer shipping cost rates</h2>
             <button type="button" className="eq-btn2" onClick={() => navigate('/internal/master-data?tab=shipping')}>
               Manage rates in Master Data
@@ -297,7 +297,7 @@ export const LogisticsWorkspace: React.FC = () => {
 
       {data && tab === 'drums' && (
         <section className="eq-card p-0" aria-label="Drum master">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ccdcec] px-4 py-3">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
             <h2 className="eq-h2">Drum master · {data.counts.drums} drums</h2>
             <button type="button" className="eq-btn2" onClick={() => navigate('/internal/master-data?tab=drums')}>
               Open drum master
@@ -324,7 +324,7 @@ export const LogisticsWorkspace: React.FC = () => {
 
       <section className="eq-card border-dashed px-4 py-3" aria-label="External integration">
         <h2 className="eq-h2">Carrier booking & shipping documents</h2>
-        <p className="mt-1 text-[13px] text-[#3373b5]">
+        <p className="mt-1 text-[13px] text-muted">
           External integration — not connected. Bookings, bills of lading and packing lists are issued in D365 F&amp;O / by the forwarder until the
           integration is live; this workspace does not show sample shipments.
         </p>

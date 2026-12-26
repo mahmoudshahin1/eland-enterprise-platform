@@ -22,15 +22,15 @@ interface CableResultPanelV2Props {
   queueLabels?: { add: string; anyway: string };
 }
 
-const panel = 'p-4 rounded-none border bg-white';
+const panel = 'p-4 rounded-panel border bg-white';
 
 const fmt = (value: number | null, digits = 0) =>
   value == null || !Number.isFinite(value) || value <= 0 ? '—' : value.toLocaleString('en-US', { maximumFractionDigits: digits });
 
 const ConstructionLine: React.FC<{ text: string }> = ({ text }) => (
   <div>
-    <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Generated engineering construction</p>
-    <p className="text-xs font-mono p-2.5 rounded-none bg-slate-50 border border-slate-200 text-slate-900">
+    <p className="mb-1 text-[11px] font-semibold text-slate-500">Generated engineering construction</p>
+    <p className="text-xs font-mono p-2.5 rounded-field bg-slate-50 border border-slate-200 text-slate-900">
       {text || '—'}
     </p>
   </div>
@@ -102,9 +102,9 @@ export const CableResultPanelV2: React.FC<CableResultPanelV2Props> = ({ state, o
             <p className="text-[12px] text-slate-500">Select one to use it at once — no Technical Office needed.</p>
           </div>
         </div>
-        <div className="overflow-x-auto rounded-none border border-slate-200">
+        <div className="overflow-x-auto rounded-panel border border-slate-200">
           <table className="w-full text-[13px]">
-            <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
+            <thead className="bg-slate-50 text-[11px] text-slate-500">
               <tr>
                 <th className="px-3 py-2 text-left font-semibold">Material No.</th>
                 <th className="px-3 py-2 text-left font-semibold">Description</th>
@@ -183,7 +183,7 @@ export const CableResultPanelV2: React.FC<CableResultPanelV2Props> = ({ state, o
           ['Screen & Armour', `${selections.screenType || 'None'} / ${selections.armour || 'None'}`],
           ['Sheathing & CPR', `${selections.sheathing || '—'}${selections.sheathingColor ? ` (${selections.sheathingColor})` : ''} · ${selections.cprClass || 'N/A'}`],
         ].map(([label, value]) => (
-          <div key={label} className="p-2.5 rounded-none bg-slate-50 border border-slate-200">
+          <div key={label} className="p-2.5 rounded-field bg-slate-50 border border-slate-200">
             <dt className="text-[11px] text-slate-500">{label}</dt>
             <dd className="font-semibold text-slate-900 tabular-nums">{value || '—'}</dd>
           </div>

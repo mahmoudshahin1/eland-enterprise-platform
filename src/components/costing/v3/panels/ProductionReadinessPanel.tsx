@@ -99,12 +99,12 @@ export const ProductionReadinessPanel: React.FC<CostingPanelProps> = ({ token, o
       />
       <CostingOptionBBanner className="mb-4" />
       <div
-        className={`mb-4 rounded-none border px-4 py-3 ${
+        className={`mb-4 rounded-panel border px-4 py-3 ${
           ready ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-300 bg-amber-50 text-amber-950'
         }`}
         role="status"
       >
-        <p className="text-xs font-semibold uppercase tracking-wide">
+        <p className="text-xs font-semibold">
           Business Decision 5: {data?.decision5?.signed ? 'Signed' : 'Pending'}
         </p>
         <p className="text-lg font-bold mt-0.5">
@@ -116,7 +116,7 @@ export const ProductionReadinessPanel: React.FC<CostingPanelProps> = ({ token, o
         </p>
       </div>
 
-      {error && <div className="mb-4 p-3 rounded-none bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
+      {error && <div className="mb-4 p-3 rounded-panel bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>}
 
       <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-4">
         <CostingKpiCard
@@ -218,7 +218,7 @@ export const ProductionReadinessPanel: React.FC<CostingPanelProps> = ({ token, o
       <CostingCard title="Eight area statuses" subtitle="Engineering, BOM, RM, prices, FX, scrap, golden set, Decision 5." className="mb-4">
         <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {(data?.areas || []).map((area) => (
-            <div key={area.id} className="border border-slate-200 rounded-none p-3 bg-slate-50/60">
+            <div key={area.id} className="border border-slate-200 rounded-panel p-3 bg-slate-50/60">
               <div className="flex items-start justify-between gap-2">
                 <p className="text-sm font-semibold text-slate-800">{area.label}</p>
                 {gateStatusBadge(area.status)}

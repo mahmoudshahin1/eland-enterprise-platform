@@ -173,12 +173,12 @@ export const CostingRequestDrawer: React.FC<Props> = ({ requestId, token, status
       main={
         <>
           {error && !detail && (
-            <p role="alert" className="flex items-start gap-1.5 border border-[#f05335] bg-[#fcddd7] px-3 py-2 text-xs">
+            <p role="alert" className="flex items-start gap-1.5 border border-accent-500 bg-accent-50 px-3 py-2 text-xs">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               {error}
             </p>
           )}
-          {!detail && !error && <p className="text-xs text-[#3373b5]">Loading request...</p>}
+          {!detail && !error && <p className="text-xs text-muted">Loading request...</p>}
           {detail && request && (
             <>
               <TaskSection title="Costing inputs">
@@ -191,10 +191,10 @@ export const CostingRequestDrawer: React.FC<Props> = ({ requestId, token, status
                     onCalculate={(overrides) => void costing.calculate(overrides)}
                   />
                 ) : (
-                  <p className="text-xs text-[#3373b5]">Costing inputs are not available for your role.</p>
+                  <p className="text-xs text-muted">Costing inputs are not available for your role.</p>
                 )}
                 {costing.error && (
-                  <p role="alert" className="flex items-start gap-1.5 border border-[#f05335] bg-[#fcddd7] px-3 py-2 text-xs">
+                  <p role="alert" className="flex items-start gap-1.5 border border-accent-500 bg-accent-50 px-3 py-2 text-xs">
                     <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     {costing.error}
                   </p>
@@ -205,7 +205,7 @@ export const CostingRequestDrawer: React.FC<Props> = ({ requestId, token, status
                 {costing.preview ? (
                   <>
                     {blocked.length > 0 && !costing.preview.costSheet?.result && (
-                      <ul className="list-disc space-y-0.5 pl-4 text-[12px] text-[#b93a22]">
+                      <ul className="list-disc space-y-0.5 pl-4 text-[12px] text-accent-700">
                         {blocked.map((b) => (
                           <li key={b}>{b}</li>
                         ))}
@@ -214,7 +214,7 @@ export const CostingRequestDrawer: React.FC<Props> = ({ requestId, token, status
                     <CostSheetBreakdownView preview={costing.preview} />
                   </>
                 ) : (
-                  <p className="text-xs text-[#3373b5]">{inCosting ? 'Calculate to see the CostSheet estimate and the gate status.' : 'No estimate in this state.'}</p>
+                  <p className="text-xs text-muted">{inCosting ? 'Calculate to see the CostSheet estimate and the gate status.' : 'No estimate in this state.'}</p>
                 )}
               </TaskSection>
             </>
@@ -226,7 +226,7 @@ export const CostingRequestDrawer: React.FC<Props> = ({ requestId, token, status
           <>
             <TaskSection title="Request">
               <RequestFacts detail={detail} statusLabel={statusLabel(request.state)} />
-              {request.lastReason && <p className="text-[12px] text-[#b93a22]">Note: {request.lastReason}</p>}
+              {request.lastReason && <p className="text-[12px] text-accent-700">Note: {request.lastReason}</p>}
             </TaskSection>
             <TaskSection title="Cable">
               <CableSpecs cable={detail.cable} />

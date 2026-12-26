@@ -20,16 +20,16 @@ export interface AttentionChip {
 }
 
 const TONE: Record<AttentionTone, { icon: React.ComponentType<{ className?: string }>; word: string; box: string; dot: string }> = {
-  critical: { icon: AlertOctagon, word: 'Critical', box: 'border-[#dc3c3d] bg-[#fdf1f1]', dot: 'text-[#b42324]' },
-  warning: { icon: AlertTriangle, word: 'Warning', box: 'border-[#f2a600] bg-[#fff8e6]', dot: 'text-[#8a5a00]' },
-  info: { icon: Info, word: 'For information', box: 'border-[#ccdcec] bg-[#f4f8fc]', dot: 'text-[#0050a2]' },
+  critical: { icon: AlertOctagon, word: 'Critical', box: 'border-late bg-late-tint', dot: 'text-late' },
+  warning: { icon: AlertTriangle, word: 'Warning', box: 'border-warning-500 bg-warning-50', dot: 'text-warning-700' },
+  info: { icon: Info, word: 'For information', box: 'border-line bg-brand-surface', dot: 'text-brand-500' },
 };
 
 /** Items that need someone now; each opens the list it counts. Nothing to show: a short "all clear" line. */
 export const NeedsAttentionStrip: React.FC<{ items: AttentionChip[]; testId?: string }> = ({ items, testId = 'needs-attention' }) => (
   <section aria-label="Needs attention" data-testid={testId}>
     {items.length === 0 ? (
-      <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#0050a2]">Nothing needs attention right now.</p>
+      <p className="border border-line bg-brand-surface px-3 py-2 text-[13px] text-brand-500">Nothing needs attention right now.</p>
     ) : (
       <ul className="flex flex-wrap gap-2">
         {items.map((item) => {
@@ -80,7 +80,7 @@ export const DashboardShell: React.FC<{
     <div className="flex flex-wrap items-center justify-between gap-3">
       <p className="text-[13px] text-slate-700" aria-live="polite">
         {generatedAt ? <>Updated {agoText(generatedAt, nowMs)}</> : loading ? 'Loading…' : 'Not loaded yet'}
-        {note && <span className="ml-2 text-[12px] text-[#3373b5]">{note}</span>}
+        {note && <span className="ml-2 text-[12px] text-muted">{note}</span>}
       </p>
       <div className="flex items-center gap-2">
         {actions}

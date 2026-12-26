@@ -34,10 +34,10 @@ export interface ActionBarAction {
 }
 
 const KIND_CLASS: Record<ActionKind, string> = {
-  primary: 'border-[#0050a2] bg-[#0050a2] text-white hover:bg-[#003d7c] hover:border-[#003d7c]',
-  secondary: 'border-[#0050a2] bg-white text-[#0050a2] hover:bg-[#eef4fa]',
-  danger: 'border-[#c93a20] bg-white text-[#c93a20] hover:bg-[#fef1ee]',
-  accent: 'border-[#f05335] bg-[#f05335] text-black hover:bg-[#f37058]',
+  primary: 'border-brand-500 bg-brand-500 text-white hover:bg-brand-700 hover:border-brand-700',
+  secondary: 'border-brand-500 bg-white text-brand-500 hover:bg-brand-50',
+  danger: 'border-accent-700 bg-white text-accent-700 hover:bg-accent-50',
+  accent: 'border-accent-500 bg-accent-500 text-black hover:bg-accent-500',
 };
 
 /** Item 16: which actions show on the bar and which sit in the "More actions" menu. */
@@ -114,22 +114,22 @@ export const ActionBar: React.FC<Props> = ({
 
   return (
     <div
-      className={`${sticky ? 'sticky top-0 z-10' : ''} border-b border-[#99b9da] bg-[#eef4fa] px-4 py-3`}
+      className={`${sticky ? 'sticky top-0 z-10' : ''} border-b border-line-strong bg-brand-50 px-4 py-3`}
       role="toolbar"
       aria-label={title}
       data-testid={testId || 'action-bar'}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.12em] text-[#003d7c]">
-          <Zap className="h-3.5 w-3.5 text-[#f05335]" aria-hidden /> {title}
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700">
+          <Zap className="h-3.5 w-3.5 text-accent-700" aria-hidden /> {title}
         </span>
-        {status && <span className="border border-[#0050a2] bg-white px-2 py-0.5 text-[11px] font-bold text-[#0050a2]">{status}</span>}
+        {status && <span className="border border-brand-500 bg-white px-2 py-0.5 text-[11px] font-bold text-brand-500">{status}</span>}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {inBar.length === 0 && inMenu.length === 0 && (
-          <span className="text-[12px] text-[#3373b5]">{emptyText || 'No action is waiting for you on this record.'}</span>
+          <span className="text-[12px] text-muted">{emptyText || 'No action is waiting for you on this record.'}</span>
         )}
-        {inBar.length === 0 && inMenu.length > 0 && emptyText && <span className="text-[12px] text-[#3373b5]">{emptyText}</span>}
+        {inBar.length === 0 && inMenu.length > 0 && emptyText && <span className="text-[12px] text-muted">{emptyText}</span>}
         {inBar.map((a) =>
           a.render ? (
             <React.Fragment key={a.id}>{a.render}</React.Fragment>
@@ -165,7 +165,7 @@ export const ActionBar: React.FC<Props> = ({
               <div
                 role="menu"
                 aria-label={menuLabel}
-                className="absolute left-0 z-20 mt-1 min-w-[220px] border border-[#99b9da] bg-white py-1 shadow-[var(--panel-shadow)]"
+                className="absolute left-0 z-20 mt-1 min-w-[220px] border border-line-strong bg-white py-1 shadow-[var(--panel-shadow)]"
               >
                 {inMenu.map((a) => (
                   <button
@@ -176,8 +176,8 @@ export const ActionBar: React.FC<Props> = ({
                     data-tour={a.tour}
                     disabled={busy || a.disabled}
                     title={a.disabled ? a.hint : undefined}
-                    className={`block w-full px-3 py-2 text-left text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-50 hover:bg-[#eef4fa] ${
-                      a.kind === 'danger' ? 'text-[#c93a20]' : 'text-[#0050a2]'
+                    className={`block w-full px-3 py-2 text-left text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-50 hover:bg-brand-50 ${
+                      a.kind === 'danger' ? 'text-accent-700' : 'text-brand-500'
                     }`}
                     onClick={() => run(a)}
                   >
@@ -191,8 +191,8 @@ export const ActionBar: React.FC<Props> = ({
         )}
       </div>
       {reasonFor && reasonAction?.reason && (
-        <div className="mt-2 border border-[#99b9da] bg-white p-2">
-          <label className="block text-[12px] font-semibold text-[#003d7c]">
+        <div className="mt-2 border border-line-strong bg-white p-2">
+          <label className="block text-[12px] font-semibold text-brand-700">
             {reasonAction.reason.label || 'Reason (required)'}
             <textarea
               value={reasonFor.text}
@@ -200,7 +200,7 @@ export const ActionBar: React.FC<Props> = ({
               rows={2}
               placeholder={reasonAction.reason.placeholder}
               onChange={(e) => setReasonFor({ ...reasonFor, text: e.target.value })}
-              className="mt-1 w-full border border-[#99b9da] p-2 text-[13px] focus:outline-2 focus:outline-[#0050a2]"
+              className="mt-1 w-full border border-line-strong p-2 text-[13px] focus:outline-2 focus:outline-brand-500"
             />
           </label>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -224,17 +224,17 @@ export const ActionBar: React.FC<Props> = ({
             <button type="button" className={actionButtonClass('secondary')} onClick={() => setReasonFor(null)}>
               Cancel
             </button>
-            {minLength > 1 && <span className="text-[11px] text-[#3373b5]">At least {minLength} characters.</span>}
+            {minLength > 1 && <span className="text-[11px] text-muted">At least {minLength} characters.</span>}
           </div>
         </div>
       )}
       {error && (
-        <p role="alert" className="mt-2 flex items-start gap-1.5 border border-[#f05335] bg-[#fef1ee] px-2 py-1.5 text-[12px] text-[#9e2e19]">
+        <p role="alert" className="mt-2 flex items-start gap-1.5 border border-accent-500 bg-accent-50 px-2 py-1.5 text-[12px] text-accent-700">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {error}
         </p>
       )}
       {notice && !error && (
-        <p role="status" className="mt-2 flex items-start gap-1.5 border border-[#c6e6c6] bg-[#e6f4ea] px-2 py-1.5 text-[12px] text-[#0f5a24]">
+        <p role="status" className="mt-2 flex items-start gap-1.5 border border-success-100 bg-success-50 px-2 py-1.5 text-[12px] text-success-700">
           <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {notice}
         </p>
       )}

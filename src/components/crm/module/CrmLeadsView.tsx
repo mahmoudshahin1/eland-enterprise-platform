@@ -113,17 +113,17 @@ export function CrmLeadsView({ nav }: { nav: CrmNav }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
-        <button type="button" onClick={() => setSource('')} aria-pressed={!source} className="border border-[#ccdcec] border-t-4 border-t-[#0050a2] bg-white p-2 text-left text-xs">
+        <button type="button" onClick={() => setSource('')} aria-pressed={!source} className="border border-line border-t-4 border-t-brand-500 bg-white p-2 text-left text-xs">
           All leads<span className="block text-xl">{sources.reduce((a, s) => a + s.count, 0)}</span>
         </button>
         {sources.map((s) => (
-          <button key={s.source} type="button" onClick={() => setSource(s.source)} aria-pressed={source === s.source} className={`border border-[#ccdcec] border-t-4 p-2 text-left text-xs ${source === s.source ? 'border-t-[#f05335] bg-[#eef4fa]' : 'border-t-[#99b9da] bg-white'}`}>
+          <button key={s.source} type="button" onClick={() => setSource(s.source)} aria-pressed={source === s.source} className={`border border-line border-t-4 p-2 text-left text-xs ${source === s.source ? 'border-t-accent-500 bg-brand-50' : 'border-t-line-strong bg-white'}`}>
             {s.source}<span className="block text-xl">{s.count}</span>
           </button>
         ))}
       </div>
 
-      <div className="flex flex-wrap items-end gap-2 border border-[#ccdcec] bg-white p-3">
+      <div className="flex flex-wrap items-end gap-2 border border-line bg-white p-3">
         <label className={`${lbl} flex-1 min-w-[200px]`}>Search<input className={field} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Company, contact, email, number" /></label>
         <label className={lbl}>Status<select className={field} value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option>{Object.keys(STATUS_CHIP).map((s) => <option key={s}>{s}</option>)}</select></label>
         <label className={lbl}>Owner<select className={field} value={owner} onChange={(e) => setOwner(e.target.value)}><option value="">Anyone</option><option value="unassigned">Unassigned</option></select></label>
@@ -149,7 +149,7 @@ export function CrmLeadsView({ nav }: { nav: CrmNav }) {
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.ownerName === ''} onChange={(e) => setForm({ ...form, ownerName: e.target.checked ? '' : 'unassigned' })} /> Assign to me (untick to leave it in the unassigned queue)</label>
             <p className="text-sm">Score preview: <strong>{previewScore}</strong> / 100</p>
             {dups ? (
-              <div className="border border-[#f05335] bg-[#fcddd7] p-3 text-sm">
+              <div className="border border-accent-500 bg-accent-50 p-3 text-sm">
                 <strong>Possible duplicate.</strong>{' '}
                 {dups.customers.map((c) => `account ${c.name} (${c.code})`).concat(dups.leads.map((l) => `lead ${l.number} ${l.company} (${l.status})`)).join('; ')}.
                 <div className="mt-2 flex gap-2"><Btn onClick={() => void save(true)} disabled={busy}>Save anyway</Btn><Btn kind="secondary" onClick={() => setForm(null)}>Cancel</Btn></div>
@@ -170,7 +170,7 @@ export function CrmLeadsView({ nav }: { nav: CrmNav }) {
                 <tbody>
                   {leads.map((l) => (
                     <tr key={l.id} style={{ background: l.id === selId ? '#eef4fa' : undefined }}>
-                      <td className={td}><button type="button" onClick={() => { setSelId(l.id); setConvert(null); }} className="text-left font-semibold text-[#0050a2] hover:underline">{l.contactName}</button><span className="block text-xs text-slate-500">{l.number}</span></td>
+                      <td className={td}><button type="button" onClick={() => { setSelId(l.id); setConvert(null); }} className="text-left font-semibold text-brand-500 hover:underline">{l.contactName}</button><span className="block text-xs text-slate-500">{l.number}</span></td>
                       <td className={td}>{l.company}<span className="block text-xs text-slate-500">{[l.segment, l.country].filter(Boolean).join(' · ')}</span></td>
                       <td className={td}>{l.source}</td>
                       <td className={td}><span className="flex items-center gap-2"><span className="w-12"><Bar pct={l.score} color={l.score > 70 ? '#0050a2' : l.score > 45 ? '#3373b5' : '#99b9da'} /></span>{l.score}</span></td>
@@ -191,15 +191,15 @@ export function CrmLeadsView({ nav }: { nav: CrmNav }) {
               <div className="space-y-3 p-4 text-sm">
                 <p>{sel.contactName}{sel.email ? ` · ${sel.email}` : ''}{sel.phone ? ` · ${sel.phone}` : ''}</p>
                 <p className="text-xs text-slate-600">{[sel.segment, sel.country, `source ${sel.source}`, sel.campaign ? `campaign ${sel.campaign.name}` : ''].filter(Boolean).join(' · ')}</p>
-                {sel.need ? <p className="bg-[#eef4fa] p-2">{sel.need}</p> : null}
+                {sel.need ? <p className="bg-brand-50 p-2">{sel.need}</p> : null}
                 <p>Estimated value {money(sel.estimatedValue, sel.currency)} · score <strong>{sel.score}</strong></p>
                 {sel.status === 'CONVERTED' ? (
                   <Btn onClick={() => sel.convertedOpportunityId && nav.openOpportunity(sel.convertedOpportunityId)}>Open opportunity</Btn>
                 ) : (
                   <>
-                    <h3 className="text-[13px] font-bold tracking-[0.1em] text-[#0050a2]">QUALIFICATION</h3>
+                    <h3 className="text-[13px] font-bold text-brand-500">QUALIFICATION</h3>
                     {QUAL.map(([k, label, question]) => (
-                      <label key={k} className="flex items-center justify-between gap-2 border-t border-[#eef4fa] pt-1">
+                      <label key={k} className="flex items-center justify-between gap-2 border-t border-brand-50 pt-1">
                         <span><strong>{label}</strong> · {question}</span>
                         <select className={field} value={sel.qualification?.[k] === true ? 'yes' : sel.qualification?.[k] === false ? 'no' : 'unknown'} onChange={(e) => void patch({ qualification: { ...sel.qualification, [k]: e.target.value === 'yes' ? true : e.target.value === 'no' ? false : null } })}>
                           <option value="unknown">Unknown</option><option value="yes">Yes</option><option value="no">No</option>
@@ -214,7 +214,7 @@ export function CrmLeadsView({ nav }: { nav: CrmNav }) {
                       {!sel.ownerName ? <Btn kind="secondary" disabled={busy} onClick={() => void patch({ ownerName: 'me' })}>Assign to me</Btn> : null}
                     </div>
                     {convert ? (
-                      <div className="space-y-2 border-2 border-[#0050a2] p-3">
+                      <div className="space-y-2 border-2 border-brand-500 p-3">
                         <strong>Convert {sel.company}</strong>
                         <label className="flex gap-2"><input type="radio" checked={convert.mode === 'new'} onChange={() => setConvert({ ...convert, mode: 'new' })} /> New account (created as an inactive prospect; Administration activates it before quoting)</label>
                         <label className="flex gap-2"><input type="radio" checked={convert.mode === 'existing'} onChange={() => setConvert({ ...convert, mode: 'existing' })} /> Existing account</label>
@@ -238,9 +238,9 @@ export function CrmLeadsView({ nav }: { nav: CrmNav }) {
                     <Btn kind="secondary" disabled={busy || !note.trim()} onClick={() => void patch({ logText: note.trim() }).then(() => setNote(''))}>Save note</Btn>
                   </>
                 )}
-                <h3 className="text-[13px] font-bold tracking-[0.1em] text-[#0050a2]">HISTORY</h3>
+                <h3 className="text-[13px] font-bold text-brand-500">HISTORY</h3>
                 <ol className="space-y-1">
-                  {(sel.log || []).map((e, i) => <li key={i} className="border-t border-[#eef4fa] pt-1"><span className="text-xs text-slate-500">{dayTime(e.at)} · {e.by}</span><span className="block">{e.text}</span></li>)}
+                  {(sel.log || []).map((e, i) => <li key={i} className="border-t border-brand-50 pt-1"><span className="text-xs text-slate-500">{dayTime(e.at)} · {e.by}</span><span className="block">{e.text}</span></li>)}
                 </ol>
               </div>
             </Card>

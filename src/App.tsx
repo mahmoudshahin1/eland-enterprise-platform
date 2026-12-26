@@ -44,6 +44,7 @@ import { CustomerTourHost } from './components/customer/tour/CustomerTourHost';
 import { Footer } from './components/layout/Footer';
 import { RouteFallback } from './components/common/RouteFallback';
 import { MobileBottomNav } from './components/ui/MobileBottomNav';
+import { startRowMotion } from './components/ui/rowMotion';
 import { LayoutDashboard, Calculator, Menu as MenuIcon } from 'lucide-react';
 
 const CustomerDashboard = lazy(() => import('./components/customer/CustomerDashboard').then((m) => ({ default: m.CustomerDashboard })));
@@ -332,6 +333,9 @@ function AuthenticatedShell() {
       customerBranding={customerBranding}
     />
   );
+  // The raised rows of every list lean after the pointer (ui/rowMotion.ts).
+  useEffect(() => startRowMotion(), []);
+
   const sidebar = (
     <Sidebar
       platformMode={shellMode}
@@ -343,12 +347,13 @@ function AuthenticatedShell() {
   );
   const main = (
     <main
+      id="main"
       className={`flex-1 min-w-0 ${
         shellMode === 'customer'
-          ? 'p-4 sm:p-6 lg:px-7 lg:py-6 space-y-6 bg-brand-surface pb-20 md:pb-6 overflow-x-hidden'
+          ? 'p-4 sm:p-6 lg:px-6 lg:py-5 space-y-6 bg-brand-surface pb-20 md:pb-6 overflow-x-clip'
           : internalTab === 'costing_pricing' && !onProfile
             ? 'p-0 bg-brand-surface'
-            : 'p-4 sm:p-5 lg:px-7 lg:py-6 space-y-5 bg-brand-surface'
+            : 'p-4 sm:p-5 lg:px-6 lg:py-5 space-y-5 bg-brand-surface'
       }`}
     >
       <div className={costingWorkspace ? '' : 'w-full mx-auto max-w-[1680px]'}>
@@ -382,35 +387,27 @@ function AuthenticatedShell() {
       className={`min-h-screen ${
         shellMode === 'customer'
           ? 'customer-portal bg-brand-surface text-brand-800'
-          : 'bg-brand-surface text-black'
-      } flex flex-row font-sans transition-colors duration-200 selection:bg-blue-500 selection:text-white`}
+          : 'bg-brand-surface text-ink'
+      } font-sans selection:bg-blue-500 selection:text-white`}
     >
-      {shellMode === 'customer' ? (
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[99] focus:rounded-btn focus:bg-white focus:px-4 focus:py-2 focus:shadow-overlay">
+        Skip to the page
+      </a>
+      {navbar}
+      <div className="flex items-start">
+        {sidebar}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {main}
+          {shellMode === 'customer' ? <Footer platformMode={shellMode} /> : !costingWorkspace && <Footer platformMode={shellMode} />}
+        </div>
+      </div>
+      {shellMode === 'customer' && (
         <>
-          {sidebar}
-          <div className="flex-1 flex flex-col min-w-0">
-            {navbar}
-            {main}
-            <CustomerTourHost />
-            {ENABLE_AI_QUOTATION_ASSISTANT && <AiAssistantWidget onSetCableCode={setSelectedCableCode} />}
-            <CustomerBottomNav
-              activeTab={customerTab}
-              onOpenMenu={() => setIsMobileSidebarOpen(true)}
-            />
-            <Footer platformMode={shellMode} />
-          </div>
-        </>
-      ) : (
-        <>
-          {sidebar}
-          <div className="flex-1 flex flex-col min-w-0">
-            {navbar}
-            {main}
-            {!costingWorkspace && <Footer platformMode={shellMode} />}
-          </div>
-          {ENABLE_AI_QUOTATION_ASSISTANT && <AiAssistantWidget onSetCableCode={setSelectedCableCode} />}
+          <CustomerTourHost />
+          <CustomerBottomNav activeTab={customerTab} onOpenMenu={() => setIsMobileSidebarOpen(true)} />
         </>
       )}
+      {ENABLE_AI_QUOTATION_ASSISTANT && <AiAssistantWidget onSetCableCode={setSelectedCableCode} />}
     </div>
   );
 }

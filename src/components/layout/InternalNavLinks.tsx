@@ -64,7 +64,7 @@ export const InternalNavLinks: React.FC<{
         return (
           <div key={item.key}>
             {showGroupHeader && (
-              <div className="px-[22px] pt-3.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#99b9da]">{group}</div>
+              <div className="eq-side-group">{group}</div>
             )}
             <Link
               to={item.path}
@@ -72,21 +72,11 @@ export const InternalNavLinks: React.FC<{
               title={item.label}
               aria-current={active ? 'page' : undefined}
               data-nav-key={item.key}
-              className={`group relative w-full flex items-center ${
-                collapsed ? 'justify-center px-2' : 'justify-between px-[22px]'
-              } py-2 text-[14px] transition-colors ${
-                active ? 'bg-[#0050a2] text-white font-semibold shadow-[inset_4px_0_0_#f05335]' : 'text-white hover:bg-[#003d7c]'
-              }`}
+              className="eq-side-item"
             >
-              <div className="flex items-center gap-3 truncate">
-                <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-white' : 'text-[#99b9da] group-hover:text-white'}`} />
-                {!collapsed && <span className="truncate">{item.label}</span>}
-              </div>
-              {!collapsed && badge && (
-                <span className={`text-[11px] font-semibold px-1.5 py-0.5 tabular-nums ${active ? 'bg-white text-[#0050a2]' : 'bg-[#f05335] text-black'}`}>
-                  {badge}
-                </span>
-              )}
+              <Icon />
+              {!collapsed && <span className="eq-side-text">{item.label}</span>}
+              {!collapsed && badge && <span className="eq-chip tabular-nums">{badge}</span>}
             </Link>
           </div>
         );

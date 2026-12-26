@@ -53,10 +53,10 @@ export const TechQuoteCableSearch: React.FC<{
 
   const lastPage = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
   return (
-    <section className="border border-[#ccdcec] bg-white p-3 space-y-3" aria-label="Search the cable library" data-testid="techquote-cable-search">
+    <section className="border border-line bg-white p-3 space-y-3" aria-label="Search the cable library" data-testid="techquote-cable-search">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h3 className="font-bold text-[#002f60]">Search the cable library</h3>
+          <h3 className="font-bold text-ink">Search the cable library</h3>
           <p className="text-[12px] text-slate-600">By material number, item code, customer code or description, and by parameters. Searching adds nothing: press Bind on the cable you want.</p>
         </div>
         <button type="button" className="eq-btn3" onClick={onClose}>
@@ -96,7 +96,7 @@ export const TechQuoteCableSearch: React.FC<{
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-[12px]">
                 <thead>
-                  <tr className="bg-[#eef4fa] text-left uppercase tracking-wide text-[#003d7c]">
+                  <tr className="bg-brand-50 text-left text-brand-700">
                     <th className="p-2">Material no.</th>
                     <th className="p-2">Description</th>
                     <th className="p-2">Cores × size</th>
@@ -107,7 +107,7 @@ export const TechQuoteCableSearch: React.FC<{
                 </thead>
                 <tbody>
                   {result.hits.map((h) => (
-                    <tr key={h.materialNumber} className="border-t border-[#ccdcec] align-top" data-testid="cable-search-hit" data-material={h.materialNumber}>
+                    <tr key={h.materialNumber} className="border-t border-line align-top" data-testid="cable-search-hit" data-material={h.materialNumber}>
                       <td className="p-2 font-semibold">{h.materialNumber}<div className="font-normal text-slate-500">{h.itemCode}</div></td>
                       <td className="p-2">{h.description}</td>
                       <td className="p-2">{h.params.cores && h.params.sizeMm2 ? `${h.params.cores} × ${formatParamValue('sizeMm2', h.params.sizeMm2)}` : '—'}</td>
@@ -117,7 +117,7 @@ export const TechQuoteCableSearch: React.FC<{
                         <td className="p-2">
                           <div className="flex items-center gap-1">
                             <input
-                              className="w-20 border border-[#99b9da] px-2 py-1"
+                              className="w-20 border border-line-strong px-2 py-1"
                               inputMode="decimal"
                               placeholder="metres"
                               aria-label={`Length in metres for ${h.materialNumber}`}

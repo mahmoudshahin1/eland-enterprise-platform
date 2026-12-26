@@ -61,7 +61,7 @@ export function FulfillmentExceptionAlert({
     <div
       role="alert"
       data-exception-kind={kind || 'generic'}
-      className="rounded-none border border-error-100 bg-error-50 px-3 py-2.5 text-xs text-error-600 space-y-0.5"
+      className="rounded-panel border border-error-100 bg-error-50 px-3 py-2.5 text-xs text-error-600 space-y-0.5"
     >
       <p className="font-bold">{title}</p>
       <p className="text-error-600/90">{message}</p>
@@ -72,7 +72,7 @@ export function FulfillmentExceptionAlert({
 export function TraceabilityRail({ steps, title = 'Traceability' }: { steps: TraceabilityStep[]; title?: string }) {
   if (!steps.length) return null;
   return (
-    <div className="rounded-none border border-slate-200 bg-slate-50/80 p-3.5 space-y-2">
+    <div className="rounded-field border border-slate-200 bg-slate-50/80 p-3.5 space-y-2">
       <p className="text-xs font-bold text-slate-800">{title}</p>
       <ol className="space-y-1.5">
         {steps.map((step) => (
@@ -82,7 +82,7 @@ export function TraceabilityRail({ steps, title = 'Traceability' }: { steps: Tra
               <a
                 href={step.href}
                 data-testid={`trace-link-${step.key}`}
-                className={`font-mono underline decoration-[#ccdcec] underline-offset-2 hover:text-[#003d7c] ${step.muted ? 'text-slate-400' : 'text-[#0050a2]'}`}
+                className={`font-mono underline decoration-line-strong underline-offset-2 hover:text-brand-700 ${step.muted ? 'text-slate-400' : 'text-brand-500'}`}
               >
                 {step.value}
               </a>
@@ -182,7 +182,7 @@ export function DrumCuttingSummary({
 /** Inline reason when an action is unavailable — never silently disable without this. */
 export function DisabledActionHint({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-none px-2.5 py-1.5">
+    <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-field px-2.5 py-1.5">
       {children}
     </p>
   );

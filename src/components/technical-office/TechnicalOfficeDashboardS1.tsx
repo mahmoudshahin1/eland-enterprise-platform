@@ -123,7 +123,7 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
     <div className="space-y-5">
       {feedbackError && <ErrorState title="The Technical Office dashboard could not be loaded or updated" message={feedbackError} next="Press Refresh to try again." />}
       {feedbackNotice && !feedbackError && (
-        <div role="status" className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">
+        <div role="status" className="border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-brand-500">
           {feedbackNotice}
         </div>
       )}
@@ -137,22 +137,22 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
       </div>
 
       <section className="eq-panel p-0 overflow-visible" aria-labelledby="to-inquiries-title">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ccdcec] px-4 py-3">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div>
             <h2 id="to-inquiries-title" className="eq-h2">
               Inquiries sent to the Technical Office
             </h2>
-            <p className="text-[12px] text-[#3373b5]">Newest first. Click a row to open it; assign from the row.</p>
+            <p className="text-[12px] text-muted">Newest first. Click a row to open it; assign from the row.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="Which inquiries" className="inline-flex border border-[#ccdcec]">
+            <div role="group" aria-label="Which inquiries" className="inline-flex border border-line">
               {(['all', 'open'] as Scope[]).map((s) => (
                 <button
                   key={s}
                   type="button"
                   aria-pressed={scope === s}
                   onClick={() => setScope(s)}
-                  className={`px-3 py-1.5 text-[12px] font-semibold ${scope === s ? 'bg-[#0050a2] text-white' : 'bg-white text-[#0050a2]'}`}
+                  className={`px-3 py-1.5 text-[12px] font-semibold ${scope === s ? 'bg-brand-500 text-white' : 'bg-white text-brand-500'}`}
                 >
                   {s === 'all' ? 'All sent to the office' : 'With the office now'}
                 </button>
@@ -173,7 +173,7 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
           emptyText={scope === 'all' ? 'No inquiry has been sent to the Technical Office yet.' : 'No requests are with the Technical Office now.'}
         />
         {scope === 'all' && (data?.requests?.length ?? 0) >= SECTION_HEAD_ALL_SCOPE_LIMIT && (
-          <p role="note" data-testid="to-list-limit-note" className="border-t border-[#ccdcec] px-4 py-2 text-[12px] text-[#3373b5]">
+          <p role="note" data-testid="to-list-limit-note" className="border-t border-line px-4 py-2 text-[12px] text-muted">
             Showing the newest {SECTION_HEAD_ALL_SCOPE_LIMIT} requests. Older ones are not listed here; “With the office now” shows what is still open.
           </p>
         )}
@@ -182,9 +182,9 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
       <TechnicalOfficeSection title="Engineer workload" subtitle="Open requests per engineer · Technical Office stage target: 24 hours" defaultOpen={false}>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {(data?.engineers || []).map((eng: any) => (
-            <div key={eng.id} className="border border-[#ccdcec] p-3 flex items-center justify-between gap-2">
+            <div key={eng.id} className="border border-line p-3 flex items-center justify-between gap-2">
               <UserIdentityText fullName={eng.fullName} role={eng.roleCode} jobTitle={eng.jobTitle} />
-              <span className="px-2 py-1 text-[12px] font-bold bg-[#f4f8fc] border border-[#ccdcec] text-[#0050a2] tabular-nums">
+              <span className="px-2 py-1 text-[12px] font-bold bg-brand-surface border border-line text-brand-500 tabular-nums">
                 {eng.activeLoad} active
               </span>
             </div>

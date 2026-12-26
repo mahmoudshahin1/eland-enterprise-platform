@@ -43,7 +43,7 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
 
   return (
     <div className="space-y-2" data-testid="cable-master-browser">
-      <label className="flex items-center gap-2 border border-[#ccdcec] px-2 py-1.5 focus-within:border-[#0050a2]">
+      <label className="flex items-center gap-2 border border-line px-2 py-1.5 focus-within:border-brand-500">
         <Search className="h-4 w-4 text-slate-400" aria-hidden />
         <input
           type="search"
@@ -58,7 +58,7 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
         />
       </label>
       {error && <p className="text-[12px] text-red-700" role="alert">{error}</p>}
-      <div className="max-h-72 overflow-auto border border-[#ccdcec]">
+      <div className="max-h-72 overflow-auto border border-line">
         <table className="eq-table w-full text-[12px]">
           <thead>
             <tr>
@@ -73,8 +73,8 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
             {(data?.cables ?? []).map((c) => {
               const isChosen = chosen === c.materialNumber;
               return (
-                <tr key={c.materialNumber} className={isChosen ? 'bg-[#f2f6fb]' : undefined} data-testid="cable-master-row">
-                  <td className="font-semibold text-[#002f60]">{c.materialNumber}</td>
+                <tr key={c.materialNumber} className={isChosen ? 'bg-brand-surface' : undefined} data-testid="cable-master-row">
+                  <td className="font-semibold text-ink">{c.materialNumber}</td>
                   <td>{c.itemCode}</td>
                   <td className="min-w-[200px]">{c.description}</td>
                   <td className="text-slate-600">{paramPairs(c.params).slice(0, 6).map(([k, v]) => `${k} ${v}`).join(' · ')}</td>

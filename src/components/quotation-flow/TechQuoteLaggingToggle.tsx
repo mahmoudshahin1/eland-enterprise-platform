@@ -28,11 +28,11 @@ export const TechQuoteLaggingToggle: React.FC<LaggingToggleProps> = ({ subject, 
     </label>
     {changedHere && (
       <>
-        <span className="border border-[#f05335] px-1 text-[10px] font-bold uppercase text-[#f05335]" data-testid={`${testId}-changed`} title="Set here; it differs from what it inherits">
+        <span className="border border-accent-500 px-1 text-[10px] font-bold text-accent-700" data-testid={`${testId}-changed`} title="Set here; it differs from what it inherits">
           changed here
         </span>
         {!disabled && (
-          <button type="button" className="text-[10px] text-[#0050a2] underline" onClick={onReset} aria-label={`Reset lagging for ${subject}`} data-testid={`${testId}-reset`}>
+          <button type="button" className="text-[10px] text-brand-500 underline" onClick={onReset} aria-label={`Reset lagging for ${subject}`} data-testid={`${testId}-reset`}>
             reset
           </button>
         )}

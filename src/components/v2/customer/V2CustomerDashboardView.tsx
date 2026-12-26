@@ -117,7 +117,7 @@ export function V2CustomerDashboardView(props: {
                       <div className="flex flex-wrap items-center gap-2">
                         <Link
                           to={v2CustomerInquiryDetailPath(inquiry.id)}
-                          className="font-mono text-xs font-semibold text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 rounded-none"
+                          className="font-mono text-xs font-semibold text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 rounded-btn"
                         >
                           {row.inquiryNumber}
                         </Link>

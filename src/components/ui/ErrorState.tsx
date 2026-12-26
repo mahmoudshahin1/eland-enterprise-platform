@@ -36,9 +36,9 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
 }) => (
   <div
     role="alert"
-    className={`rounded-none border px-4 py-4 text-sm text-slate-800 ${KIND_CLASS[kind]} ${className}`.trim()}
+    className={`rounded-panel border px-4 py-4 text-sm text-slate-800 ${KIND_CLASS[kind]} ${className}`.trim()}
   >
-    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{KIND_LABEL[kind]}</p>
+    <p className="text-xs font-semibold text-slate-500">{KIND_LABEL[kind]}</p>
     <h2 className="mt-1 font-display font-bold text-slate-900">{title}</h2>
     {message ? <p className="mt-1 text-xs text-slate-600">{message}</p> : null}
     {next ? (

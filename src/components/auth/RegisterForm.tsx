@@ -62,7 +62,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
 
   return (
     <div className="space-y-5 animate-fadeIn">
-      <div className="bg-blue-900/40 p-4 rounded-none border border-blue-500/20 text-blue-200">
+      <div className="bg-blue-900/40 p-4 rounded-panel border border-blue-500/20 text-blue-200">
         <h3 className="font-bold text-sm text-white flex items-center">
           <ShieldCheck className="h-4 w-4 mr-1.5 text-blue-400" />
           Create New .NET 9 Identity User Account
@@ -73,7 +73,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
       </div>
 
       {error && (
-        <div className="p-3 bg-red-500/10 border border-red-500/30 text-red-300 rounded-none text-xs flex items-center space-x-2">
+        <div className="p-3 bg-red-500/10 border border-red-500/30 text-red-300 rounded-panel text-xs flex items-center space-x-2">
           <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
           <span>{error}</span>
         </div>
@@ -81,14 +81,14 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
 
       <form onSubmit={handleSubmit} className="space-y-4 text-xs">
         {/* Account Type Selector */}
-        <div className="grid grid-cols-2 gap-2 bg-brand-900 p-1 rounded-none border border-slate-800">
+        <div className="grid grid-cols-2 gap-2 bg-brand-900 p-1 rounded-field border border-slate-800">
           <button
             type="button"
             onClick={() => {
               setUserType('customer');
               setRole('Key Account Client');
             }}
-            className={`py-2 px-3 rounded-none font-bold flex items-center justify-center space-x-1.5 transition-all ${
+            className={`py-2 px-3 rounded-btn font-bold flex items-center justify-center space-x-1.5 transition-all ${
               userType === 'customer'
                 ? 'bg-blue-600 text-white shadow'
                 : 'text-slate-400 hover:text-white'
@@ -103,7 +103,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
               setUserType('internal');
               setRole('Senior Sales Representative');
             }}
-            className={`py-2 px-3 rounded-none font-bold flex items-center justify-center space-x-1.5 transition-all ${
+            className={`py-2 px-3 rounded-btn font-bold flex items-center justify-center space-x-1.5 transition-all ${
               userType === 'internal'
                 ? 'bg-brand-500 text-white'
                 : 'text-slate-400 hover:text-white'
@@ -126,7 +126,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Eng. Mohamed Al-Otaibi"
-                className="w-full bg-brand-900 border border-slate-700 rounded-none py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full bg-brand-900 border border-slate-700 rounded-field py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
           </div>
@@ -142,7 +142,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="m.otaibi@company.com"
-                className="w-full bg-brand-900 border border-slate-700 rounded-none py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full bg-brand-900 border border-slate-700 rounded-field py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
           </div>
@@ -159,7 +159,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
                 value={companyName}
                 onChange={(e) => setCompanyName(e.target.value)}
                 placeholder="Saudi Electricity Co. / Energya"
-                className="w-full bg-brand-900 border border-slate-700 rounded-none py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full bg-brand-900 border border-slate-700 rounded-field py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
           </div>
@@ -170,7 +170,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
             <select
               value={role}
               onChange={(e) => setRole(e.target.value)}
-              className="w-full bg-brand-900 border border-slate-700 rounded-none py-2 px-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full bg-brand-900 border border-slate-700 rounded-field py-2 px-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
             >
               {rolesList.length > 0 ? (
                 rolesList.map((r) => (
@@ -202,7 +202,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-brand-900 border border-slate-700 rounded-none py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full bg-brand-900 border border-slate-700 rounded-field py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
           </div>
@@ -218,14 +218,14 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-brand-900 border border-slate-700 rounded-none py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full bg-brand-900 border border-slate-700 rounded-field py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
           </div>
         </div>
 
         {/* Password Strength Checklist */}
-        <div className="p-2.5 bg-brand-900/60 rounded-none border border-slate-800 space-y-1 text-[11px]">
+        <div className="p-2.5 bg-brand-900/60 rounded-field border border-slate-800 space-y-1 text-[11px]">
           <span className="text-slate-400 font-bold block">Password Requirements:</span>
           <div className="grid grid-cols-3 gap-1">
             <span className={`flex items-center space-x-1 ${hasMinLength ? 'text-emerald-400' : 'text-slate-500'}`}>
@@ -246,7 +246,7 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({ onSuccess, onSwitchT
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full py-3 rounded-none bg-blue-600 text-white font-bold transition-all flex items-center justify-center space-x-2 text-sm disabled:opacity-50"
+          className="w-full py-3 rounded-btn bg-blue-600 text-white font-bold transition-all flex items-center justify-center space-x-2 text-sm disabled:opacity-50"
         >
           <span>{isSubmitting ? 'Registering User in .NET 9...' : 'Complete Registration & Obtain JWT'}</span>
           <ArrowRight className="h-4 w-4" />

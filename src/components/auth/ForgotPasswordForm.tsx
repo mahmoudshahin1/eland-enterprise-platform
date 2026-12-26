@@ -75,7 +75,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
 
   return (
     <div className="space-y-5 animate-fadeIn">
-      <div className="bg-brand-500/10 p-4 rounded-none border border-brand-500/20 text-brand-100">
+      <div className="bg-brand-500/10 p-4 rounded-panel border border-brand-500/20 text-brand-100">
         <h3 className="font-bold text-sm text-white flex items-center">
           <KeyRound className="h-4 w-4 mr-1.5 text-accent-300" />
           .NET 9 JWT Password Recovery Protocol
@@ -86,14 +86,14 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
       </div>
 
       {errorMessage && (
-        <div className="p-3 bg-red-500/10 border border-red-500/30 text-red-300 rounded-none text-xs flex items-center space-x-2">
+        <div className="p-3 bg-red-500/10 border border-red-500/30 text-red-300 rounded-panel text-xs flex items-center space-x-2">
           <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
           <span>{errorMessage}</span>
         </div>
       )}
 
       {statusMessage && (
-        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 rounded-none text-xs flex items-center space-x-2">
+        <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 rounded-panel text-xs flex items-center space-x-2">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{statusMessage}</span>
         </div>
@@ -111,7 +111,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="e.g. admin@energya.com or david.smith@elandcables.com"
-                className="w-full bg-brand-900 border border-slate-700 rounded-none py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-brand-500 outline-none"
+                className="w-full bg-brand-900 border border-slate-700 rounded-field py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-brand-500 outline-none"
               />
             </div>
           </div>
@@ -119,7 +119,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full py-3 rounded-none bg-accent-500 text-white font-bold transition-all flex items-center justify-center space-x-2 text-sm disabled:opacity-50"
+            className="w-full py-3 rounded-btn bg-accent-500 text-white font-bold transition-all flex items-center justify-center space-x-2 text-sm disabled:opacity-50"
           >
             <span>{isSubmitting ? 'Generating Reset JWT...' : 'Generate Password Reset JWT Token'}</span>
             <ArrowRight className="h-4 w-4" />
@@ -130,7 +130,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
       {step === 'reset_confirm' && (
         <form onSubmit={handleConfirmReset} className="space-y-4 text-xs">
           {/* Token Box */}
-          <div className="p-3 bg-brand-900 border border-slate-800 rounded-none space-y-1.5 font-mono">
+          <div className="p-3 bg-brand-900 border border-slate-800 rounded-panel space-y-1.5 font-mono">
             <div className="flex items-center justify-between text-slate-400 text-[11px] font-sans">
               <span>Generated Reset Token (Expiring in 60 mins):</span>
               <button
@@ -146,7 +146,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
               type="text"
               readOnly
               value={resetToken}
-              className="w-full bg-brand-900 border border-slate-800 rounded-none p-2 text-accent-300 text-[11px] font-mono outline-none"
+              className="w-full bg-brand-900 border border-slate-800 rounded-field p-2 text-accent-300 text-[11px] font-mono outline-none"
             />
           </div>
 
@@ -161,7 +161,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-brand-900 border border-slate-700 rounded-none py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-brand-500 outline-none"
+                  className="w-full bg-brand-900 border border-slate-700 rounded-field py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-brand-500 outline-none"
                 />
               </div>
             </div>
@@ -176,7 +176,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
                   value={confirmNewPassword}
                   onChange={(e) => setConfirmNewPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-brand-900 border border-slate-700 rounded-none py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-brand-500 outline-none"
+                  className="w-full bg-brand-900 border border-slate-700 rounded-field py-2 pl-9 pr-3 text-white font-medium focus:ring-2 focus:ring-brand-500 outline-none"
                 />
               </div>
             </div>
@@ -185,7 +185,7 @@ export const ForgotPasswordForm: React.FC<ForgotPasswordFormProps> = ({ onSwitch
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full py-3 rounded-none bg-emerald-600 text-white font-bold transition-all flex items-center justify-center space-x-2 text-sm disabled:opacity-50"
+            className="w-full py-3 rounded-btn bg-emerald-600 text-white font-bold transition-all flex items-center justify-center space-x-2 text-sm disabled:opacity-50"
           >
             <span>{isSubmitting ? 'Updating SQL Database...' : 'Save New Password & Update Identity'}</span>
             <CheckCircle2 className="h-4 w-4" />

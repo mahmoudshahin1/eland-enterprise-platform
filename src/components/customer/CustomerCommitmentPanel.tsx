@@ -49,7 +49,7 @@ export const CustomerCommitmentPanel: React.FC<CustomerCommitmentPanelProps> = (
       </div>
 
       {commitment ? (
-        <div className="rounded-none border border-emerald-200 bg-emerald-50 p-4 text-sm space-y-2">
+        <div className="rounded-panel border border-emerald-200 bg-emerald-50 p-4 text-sm space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono font-semibold text-emerald-900">{commitment.commitmentNumber}</span>
             <Badge tone="success">{commitment.status}</Badge>
@@ -75,7 +75,7 @@ export const CustomerCommitmentPanel: React.FC<CustomerCommitmentPanelProps> = (
             <select
               value={fulfillmentType}
               onChange={(e) => setFulfillmentType(e.target.value as 'DIRECT_ORDER' | 'SALES_AGREEMENT')}
-              className="mt-1 w-full rounded-none border border-slate-200 px-3 py-2 text-sm"
+              className="mt-1 w-full rounded-field border border-slate-200 px-3 py-2 text-sm"
             >
               <option value="DIRECT_ORDER">Direct order (single purchase)</option>
               <option value="SALES_AGREEMENT">Sales agreement (call-off releases)</option>

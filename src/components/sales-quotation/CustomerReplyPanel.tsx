@@ -26,7 +26,7 @@ export const CustomerReplyPanel: React.FC<{ reply: CustomerReplyStateDto | null;
     // Why Sales has no reply step on this quotation: the customer decides on the portal, or no customer record is linked.
     const note = customerReplyNoteForSales(reply);
     return note ? (
-      <p className="border-l-4 border-[#99b9da] bg-[#f4f8fc] px-3 py-2 text-[13px] text-slate-700" data-testid="customer-reply-note">
+      <p className="border-l-4 border-line-strong bg-brand-surface px-3 py-2 text-[13px] text-slate-700" data-testid="customer-reply-note">
         {note}
       </p>
     ) : null;
@@ -100,7 +100,7 @@ export const CloseAsLostDialog: React.FC<{
       <p className="text-[13px] text-slate-600">The customer rejected the offer. The quotation is closed in Sales as lost, with this reason.</p>
       <label className="block text-[13px]">
         Reason
-        <textarea className="mt-1 w-full border border-[#ccdcec] px-2 py-1.5" rows={3} maxLength={MAX_LOST_REASON} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="close-lost-reason" />
+        <textarea className="mt-1 w-full border border-line px-2 py-1.5" rows={3} maxLength={MAX_LOST_REASON} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="close-lost-reason" />
       </label>
       {error && (
         <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">

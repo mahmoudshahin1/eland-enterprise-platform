@@ -24,17 +24,17 @@ export function MatchCandidateCard({
 }) {
   const mf = m.matchedFields;
   return (
-    <div className="border border-[#ccdcec] p-3 flex flex-col gap-2 bg-[#fafcff]">
+    <div className="border border-line p-3 flex flex-col gap-2 bg-brand-surface">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-semibold tabular-nums">{m.materialNumber || m.cableMasterMaterialNumber || '—'}</span>
           <span className="text-[13px] text-slate-700">{m.designation || 'No designation'}</span>
-          <span className="eq-chip bg-[#eef4fa] text-[#002f60]">{m.status}</span>
-          {m.designBomStatus ? <span className="eq-chip bg-[#f1f5f9] text-[#334155]">DBOM: {m.designBomStatus}</span> : null}
+          <span className="eq-chip bg-brand-50 text-ink">{m.status}</span>
+          {m.designBomStatus ? <span className="eq-chip bg-brand-surface text-ink">DBOM: {m.designBomStatus}</span> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {m.matchPercent != null && mf ? (
-            <span className="eq-chip bg-[#dcfce7] text-[#14532d] tabular-nums">
+            <span className="eq-chip bg-success-50 text-success-700 tabular-nums">
               {m.matchPercent}% match ({mf.agreedCount} agreed · {mf.differedCount} differed)
             </span>
           ) : null}
@@ -66,7 +66,7 @@ export function MatchCandidateCard({
                   <td>{row.design}</td>
                   <td>{row.nearest}</td>
                   <td>
-                    <span className={`eq-chip ${row.same ? 'bg-[#dcfce7] text-[#14532d]' : 'bg-[#fef3c7] text-[#78350f]'}`}>
+                    <span className={`eq-chip ${row.same ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>
                       {row.same ? 'Match' : 'Differs'}
                     </span>
                   </td>

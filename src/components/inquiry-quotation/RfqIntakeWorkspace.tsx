@@ -35,7 +35,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
   const actions = (
     <>
       {nq.lines.length > 0 && (
-        <span className="text-xs tabular-nums text-[#3373b5]" aria-live="polite">
+        <span className="text-xs tabular-nums text-muted" aria-live="polite">
           {chosen.length} line{chosen.length === 1 ? '' : 's'} chosen
         </span>
       )}
@@ -78,7 +78,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
   );
 
   return (
-    <div className="space-y-4 text-black" data-testid="new-quotation">
+    <div className="space-y-4 text-ink" data-testid="new-quotation">
       <PageHeader
         className="mb-0"
         breadcrumbs={[{ label: 'Sales quotations', onClick: onCancel }, { label: 'New quotation' }]}
@@ -88,7 +88,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
       />
 
       {askCosting && (
-        <section className="eq-card space-y-2 bg-[#f4f8fc] p-4" data-testid="intake-costing-question">
+        <section className="eq-card space-y-2 bg-brand-surface p-4" data-testid="intake-costing-question">
           <label className="eq-label">
             <span className="font-semibold">QUESTION FOR COSTING *</span>
             <textarea
@@ -112,7 +112,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
       )}
 
       {nq.error && (
-        <div role="alert" className="border border-[#f05335] bg-[#fcddd7] px-4 py-3 text-sm">
+        <div role="alert" className="border border-accent-500 bg-accent-50 px-4 py-3 text-sm">
           {nq.error}
         </div>
       )}

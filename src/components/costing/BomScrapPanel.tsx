@@ -298,7 +298,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-none border border-slate-200 bg-white p-4 space-y-3">
+      <div className="rounded-panel border border-slate-200 bg-white p-4 space-y-3">
         <h3 className="font-extrabold text-slate-800 flex items-center gap-2">
           <Upload className="h-5 w-5 text-red-600" />
           Bulk upload — Cable scrap by Metal & Family
@@ -309,7 +309,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
         <div className="grid md:grid-cols-4 gap-2">
           <div>
             <label className="text-xs font-bold text-slate-600 block mb-1">Metal</label>
-            <select className="w-full border rounded-none px-2 py-1.5 text-sm" value={templateMetal} onChange={(e) => setTemplateMetal(e.target.value)}>
+            <select className="w-full border rounded-field px-2 py-1.5 text-sm" value={templateMetal} onChange={(e) => setTemplateMetal(e.target.value)}>
               <option value="ALL">All metals</option>
               <option value="CU">CU</option>
               <option value="AL">AL</option>
@@ -317,7 +317,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
           </div>
           <div>
             <label className="text-xs font-bold text-slate-600 block mb-1">Family</label>
-            <select className="w-full border rounded-none px-2 py-1.5 text-sm" value={templateFamily} onChange={(e) => setTemplateFamily(e.target.value)}>
+            <select className="w-full border rounded-field px-2 py-1.5 text-sm" value={templateFamily} onChange={(e) => setTemplateFamily(e.target.value)}>
               <option value="ALL">All families</option>
               <option value="LV">LV</option>
               <option value="MV">MV</option>
@@ -328,7 +328,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
             <button
               type="button"
               onClick={() => void downloadTemplate()}
-              className="px-4 py-2 rounded-none border font-bold text-xs flex items-center gap-1.5"
+              className="px-4 py-2 rounded-btn border font-bold text-xs flex items-center gap-1.5"
             >
               <Download className="h-4 w-4" />
               Download template
@@ -337,7 +337,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={importBusy}
-              className="px-4 py-2 rounded-none bg-brand-900 text-white font-bold text-xs flex items-center gap-1.5 disabled:opacity-50"
+              className="px-4 py-2 rounded-btn bg-brand-900 text-white font-bold text-xs flex items-center gap-1.5 disabled:opacity-50"
             >
               <Upload className="h-4 w-4" />
               {importBusy ? 'Processing…' : 'Upload & apply'}
@@ -358,7 +358,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
                 type="button"
                 disabled={importBusy}
                 onClick={() => void commitImport()}
-                className="px-4 py-2 rounded-none border font-bold text-xs disabled:opacity-50"
+                className="px-4 py-2 rounded-btn border font-bold text-xs disabled:opacity-50"
               >
                 {`Re-apply ${importValidCount} row(s)`}
               </button>
@@ -366,7 +366,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
           </div>
         </div>
         {importPreview.length > 0 && (
-          <div className="rounded-none border overflow-x-auto max-h-48">
+          <div className="rounded-panel border overflow-x-auto max-h-48">
             <table className="min-w-full text-xs">
               <thead>
                 <tr className="text-left bg-brand-900 text-white">
@@ -408,7 +408,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
         )}
       </div>
 
-      <div className="rounded-none border border-amber-200 bg-amber-50 p-4">
+      <div className="rounded-panel border border-amber-200 bg-amber-50 p-4">
         <h3 className="font-extrabold text-amber-900 flex items-center gap-2">
           <Cable className="h-5 w-5" />
           Step 1 — Set standard scrap per BOM item
@@ -419,13 +419,13 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
       </div>
 
       {error && (
-        <div className="rounded-none border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm flex items-start gap-2">
+        <div className="rounded-panel border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm flex items-start gap-2">
           <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
           {error}
         </div>
       )}
       {success && (
-        <div className="rounded-none border border-emerald-200 bg-emerald-50 text-emerald-800 px-4 py-3 text-sm flex items-start gap-2">
+        <div className="rounded-panel border border-emerald-200 bg-emerald-50 text-emerald-800 px-4 py-3 text-sm flex items-start gap-2">
           <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
           {success}
         </div>
@@ -438,12 +438,12 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
           </label>
           <div className="flex gap-2">
             <input
-              className="flex-1 border rounded-none px-3 py-2 text-sm"
+              className="flex-1 border rounded-field px-3 py-2 text-sm"
               placeholder="Code or name…"
               value={cableSearch}
               onChange={(e) => setCableSearch(e.target.value)}
             />
-            <button type="button" onClick={() => void loadCables()} className="px-3 py-2 border rounded-none">
+            <button type="button" onClick={() => void loadCables()} className="px-3 py-2 border rounded-btn">
               <Search className="h-4 w-4" />
             </button>
           </div>
@@ -453,7 +453,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
             Cable
           </label>
           <select
-            className="w-full border rounded-none px-3 py-2 text-sm font-semibold"
+            className="w-full border rounded-field px-3 py-2 text-sm font-semibold"
             value={selectedCable}
             onChange={(e) => setSelectedCable(e.target.value)}
           >
@@ -475,7 +475,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
               {cableDescription && <p className="text-xs text-slate-500">{cableDescription}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 px-2 py-1 rounded-none border bg-white text-xs font-bold">
+              <label className="flex items-center gap-1.5 px-2 py-1 rounded-field border bg-white text-xs font-bold">
                 <span className="text-slate-600 whitespace-nowrap">Set all</span>
                 <input
                   type="number"
@@ -494,14 +494,14 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
               <button
                 type="button"
                 onClick={() => applyBulkScrap(bulkScrapPercent)}
-                className="px-3 py-1.5 rounded-none border text-xs font-bold"
+                className="px-3 py-1.5 rounded-btn border text-xs font-bold"
               >
                 Apply
               </button>
               <button
                 type="button"
                 onClick={() => void loadBom(selectedCable)}
-                className="px-3 py-1.5 rounded-none border text-xs font-bold flex items-center gap-1"
+                className="px-3 py-1.5 rounded-btn border text-xs font-bold flex items-center gap-1"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
                 Reload
@@ -510,7 +510,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
                 type="button"
                 disabled={saving || dirtyCount === 0}
                 onClick={() => void save()}
-                className="px-4 py-1.5 rounded-none bg-red-600 text-white text-xs font-bold flex items-center gap-1 disabled:opacity-50"
+                className="px-4 py-1.5 rounded-btn bg-red-600 text-white text-xs font-bold flex items-center gap-1 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
                 {saving ? 'Saving…' : 'Save scrap'}
@@ -518,7 +518,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
             </div>
           </div>
 
-          <div className="rounded-none border bg-white overflow-x-auto">
+          <div className="rounded-panel border bg-white overflow-x-auto">
             <table className="min-w-full text-xs">
               <thead>
                 <tr className="text-left text-slate-500 border-b bg-slate-50">
@@ -556,7 +556,7 @@ export const BomScrapPanel: React.FC<Props> = ({ token }) => {
                             min={0}
                             max={99.99}
                             step={0.01}
-                            className="w-full border rounded-none px-2 py-1.5 font-bold"
+                            className="w-full border rounded-field px-2 py-1.5 font-bold"
                             placeholder="0"
                             value={draftScrap[line.id] ?? ''}
                             onChange={(e) =>

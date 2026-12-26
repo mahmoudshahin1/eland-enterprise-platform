@@ -63,7 +63,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
     {onTogglePacking && <TechQuotePackingButton line={line} disabled={busy} onToggle={onTogglePacking} />}
     {laggingToggle}
     {onTogglePacking && packingError && (
-      <p className="w-full text-[11px] font-semibold text-[#f05335]" role="alert" data-testid="techquote-packing-button-error">
+      <p className="w-full text-[11px] font-semibold text-accent-700" role="alert" data-testid="techquote-packing-button-error">
         {packingError}
       </p>
     )}
@@ -100,7 +100,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
     {line.technicalSheet && onDownloadTechSheet && (
       <button
         type="button"
-        className="eq-btn2 inline-flex items-center gap-1 border-[#0050a2] text-[#0050a2]"
+        className="eq-btn2 inline-flex items-center gap-1 border-brand-500 text-brand-500"
         title="Download Technical Sheet / BOM (Costing only)"
         aria-label={`Download Technical Sheet of line ${line.lineNumber}`}
         data-testid="techquote-download-tech-sheet"
@@ -111,7 +111,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
     )}
     {canEdit && onUploadTechSheet && (
       <label
-        className={`eq-btn2 inline-flex cursor-pointer items-center gap-1 border-[#0050a2] text-[#0050a2] ${busy ? 'pointer-events-none opacity-55' : ''}`}
+        className={`eq-btn2 inline-flex cursor-pointer items-center gap-1 border-brand-500 text-brand-500 ${busy ? 'pointer-events-none opacity-55' : ''}`}
         title="Upload Technical Sheet / BOM for Costing only (hidden from Sales)"
       >
         <Upload className="h-3.5 w-3.5" />

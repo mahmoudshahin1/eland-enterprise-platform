@@ -38,10 +38,10 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
         {rows.map((r) => (
           <tr key={r.drumNo} data-testid="techquote-drum-row">
             <td className="tabular-nums">{r.drumNo}</td>
-            <td className="font-semibold text-[#002f60]">
+            <td className="font-semibold text-ink">
               {r.drumCode}
               {r.lagged && (
-                <span className="ml-1 border border-[#0050a2] px-1 text-[10px] font-bold uppercase text-[#0050a2]" data-testid="techquote-drum-lagged" title="This drum is lagged">
+                <span className="ml-1 border border-brand-500 px-1 text-[10px] font-bold text-brand-500" data-testid="techquote-drum-lagged" title="This drum is lagged">
                   lagged
                 </span>
               )}
@@ -64,7 +64,7 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
             <td colSpan={7} className="text-center text-slate-500">{drumTotal - rows.length} more drums not listed.</td>
           </tr>
         )}
-        <tr className="bg-[#f2f6fb] font-semibold">
+        <tr className="bg-brand-surface font-semibold">
           <td colSpan={4} className="text-right">
             {drumTotal} drum{drumTotal === 1 ? '' : 's'} {line.drumSchedule?.source === 'AUTO' ? '(suggested)' : '(set by hand)'}
           </td>

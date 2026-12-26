@@ -22,7 +22,7 @@ export const PlanningFilters: React.FC<{ value: PlanningFilterValue; onChange: (
   <div className="flex flex-wrap items-center gap-2 text-[12px]" data-testid="planning-filters">
     <label className="flex items-center gap-1">
       Status
-      <select className="border border-[#ccdcec] bg-white px-1.5 py-1" value={value.status} onChange={(e) => onChange({ ...value, status: e.target.value })} aria-label="Status" data-testid="planning-filter-status">
+      <select className="border border-line bg-white px-1.5 py-1" value={value.status} onChange={(e) => onChange({ ...value, status: e.target.value })} aria-label="Status" data-testid="planning-filter-status">
         <option value="">All</option>
         {STATUS.map(([code, label]) => (
           <option key={code} value={code}>
@@ -34,7 +34,7 @@ export const PlanningFilters: React.FC<{ value: PlanningFilterValue; onChange: (
     <label className="flex items-center gap-1">
       Owning department
       <select
-        className="border border-[#ccdcec] bg-white px-1.5 py-1"
+        className="border border-line bg-white px-1.5 py-1"
         value={value.owningDepartment}
         onChange={(e) => onChange({ ...value, owningDepartment: e.target.value as PlanningFilterValue['owningDepartment'] })}
         aria-label="Owning department"
@@ -50,7 +50,7 @@ export const PlanningFilters: React.FC<{ value: PlanningFilterValue; onChange: (
     <label className="flex items-center gap-1">
       Sales Order
       <select
-        className="border border-[#ccdcec] bg-white px-1.5 py-1"
+        className="border border-line bg-white px-1.5 py-1"
         value={value.hasSalesOrder}
         onChange={(e) => onChange({ ...value, hasSalesOrder: e.target.value as PlanningFilterValue['hasSalesOrder'] })}
         aria-label="Has a Sales Order"

@@ -61,14 +61,14 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
         </h2>
         {!ownPage && (
           <nav className="ml-auto flex flex-wrap gap-1" aria-label="Follow-up of">
-            <button type="button" className={`px-2 py-1 text-[12px] ${at.scope === 'office' ? 'bg-[#0050a2] text-white' : 'border border-[#ccdcec] text-[#0050a2]'}`} onClick={() => go('office', null)}>
+            <button type="button" className={`px-2 py-1 text-[12px] ${at.scope === 'office' ? 'bg-brand-500 text-white' : 'border border-line text-brand-500'}`} onClick={() => go('office', null)}>
               Whole office
             </button>
             {MARKET_REGIONS.map((r) => (
               <button
                 key={r.value}
                 type="button"
-                className={`px-2 py-1 text-[12px] ${at.scope === 'team' && at.id === r.value ? 'bg-[#0050a2] text-white' : 'border border-[#ccdcec] text-[#0050a2]'}`}
+                className={`px-2 py-1 text-[12px] ${at.scope === 'team' && at.id === r.value ? 'bg-brand-500 text-white' : 'border border-line text-brand-500'}`}
                 onClick={() => go('team', r.value)}
               >
                 {r.label}

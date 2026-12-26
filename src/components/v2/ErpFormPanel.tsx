@@ -72,7 +72,7 @@ export function ErpFormPanel({
   return (
     <div className="space-y-4 max-w-3xl">
       <div>
-        <h2 className="text-lg font-semibold text-[#002f60]">{title}</h2>
+        <h2 className="text-lg font-semibold text-ink">{title}</h2>
         {subtitle && <p className="text-sm text-slate-600 mt-0.5">{subtitle}</p>}
         <p className="text-[11px] text-slate-450 mt-1 text-slate-500">
           Metadata source: PlatformFieldDefinition overlays code manifests — not EAV storage.
@@ -88,7 +88,7 @@ export function ErpFormPanel({
       >
         {sections.map(([section, sectionFields]) => (
           <fieldset key={section} className="border border-slate-200 p-4 space-y-3">
-            <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <legend className="px-1 text-xs font-semibold text-slate-500">
               {section}
             </legend>
             <div className="grid gap-3 sm:grid-cols-2">

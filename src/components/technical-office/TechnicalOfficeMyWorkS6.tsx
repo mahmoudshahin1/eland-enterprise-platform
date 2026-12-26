@@ -58,7 +58,7 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
     return (
       <div className="flex flex-wrap items-center gap-1.5" data-row-click="ignore">
         {item.isDelegated && (
-          <span className="border border-[#f05335] bg-[#fff4eb] px-2 py-0.5 text-[11px] font-semibold text-[#f05335]">Delegated</span>
+          <span className="border border-accent-500 bg-accent-50 px-2 py-0.5 text-[11px] font-semibold text-accent-700">Delegated</span>
         )}
         {/* Item 10.2: no primary on a list; the next step is a row action. */}
         <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" data-action="next-step" onClick={() => open(item)}>
@@ -80,12 +80,12 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
       {error && <ErrorState title="Your assigned work could not be loaded" message={error} next="Press Refresh to try again." />}
 
       <section className="eq-panel p-0 overflow-visible" aria-labelledby="to-my-work-title">
-        <header className="border-b border-[#ccdcec] px-4 py-3 flex items-center justify-between gap-3">
+        <header className="border-b border-line px-4 py-3 flex items-center justify-between gap-3">
           <div>
             <h2 id="to-my-work-title" className="eq-h2">
               My work
             </h2>
-            <p className="text-[12px] text-[#3373b5]">
+            <p className="text-[12px] text-muted">
               Everything assigned or delegated to you, most urgent first. Requests waiting for Tech Lead approval are read-only.
             </p>
           </div>

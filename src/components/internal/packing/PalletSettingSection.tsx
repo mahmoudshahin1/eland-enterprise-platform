@@ -28,9 +28,9 @@ export const PalletSettingSection: React.FC<{
   };
 
   return (
-    <section className="space-y-2 border border-[#ccdcec] bg-white p-3" data-testid="packing-pallet" aria-label="Pallet setting">
+    <section className="space-y-2 border border-line bg-white p-3" data-testid="packing-pallet" aria-label="Pallet setting">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-bold text-[#0050a2]">Pallet</h3>
+        <h3 className="text-[13px] font-bold text-brand-500">Pallet</h3>
         {access.canEdit && !editing && (
           <button type="button" className="eq-btn2" onClick={() => { setF(start(pallet)); setEditing(true); }} data-testid="packing-pallet-edit">
             Edit pallet
@@ -53,7 +53,7 @@ export const PalletSettingSection: React.FC<{
       </dl>
       <p className="text-[11px] text-slate-500">The 1200 x 800 footprint was worked out from the sheet's pieces-per-pallet counts and waits for approval. Height and weight are not in the sheet.</p>
       {editing && (
-        <div className="grid grid-cols-1 gap-2 border-t border-[#e2ebf5] pt-2 md:grid-cols-3" data-testid="packing-pallet-form">
+        <div className="grid grid-cols-1 gap-2 border-t border-line pt-2 md:grid-cols-3" data-testid="packing-pallet-form">
           <TextInput label="Highest a loaded pallet may stand (mm)" value={f.maxStackHeightMm} onChange={set('maxStackHeightMm')} inputMode="decimal" />
           <TextInput label="Footprint length (mm)" value={f.footprintLengthMm} onChange={set('footprintLengthMm')} inputMode="decimal" />
           <TextInput label="Footprint width (mm)" value={f.footprintWidthMm} onChange={set('footprintWidthMm')} inputMode="decimal" />

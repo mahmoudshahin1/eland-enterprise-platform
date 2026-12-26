@@ -48,14 +48,14 @@ export const InquiryVersionsPanel: React.FC<{
         {sortInquiryVersionsNewestFirst(versions).map((version) => (
           <div
             key={version.id}
-            className="p-3.5 rounded-none border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            className="p-3.5 rounded-field border border-slate-200 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           >
             <div>
               <div className="flex items-center gap-2">
                 <VersionLabel version={version} />
                 <StatusBadge status={version.status} label={formatInquiryStatus(version.status, version.commercialMetadata)} />
                 {version.id === inquiry?.id && (
-                  <span className="px-2 py-0.5 rounded-none bg-slate-100 text-slate-600 text-[10px] font-bold uppercase">
+                  <span className="px-2 py-0.5 rounded-chip bg-slate-100 text-slate-600 text-[10px] font-bold">
                     Shown
                   </span>
                 )}
@@ -97,13 +97,13 @@ export const InquiryVersionsPanel: React.FC<{
 
       {/* Version Diff Tool */}
       {versions.length >= 2 && (
-        <div className="p-4 rounded-none border border-blue-200 bg-blue-50/50 space-y-3 mt-4">
+        <div className="p-4 rounded-panel border border-blue-200 bg-blue-50/50 space-y-3 mt-4">
           <p className="font-bold text-blue-900">Compare versions (offer value)</p>
           <div className="flex flex-wrap gap-2">
             <select
               value={compareVersionA}
               onChange={(e) => setCompareVersionA(e.target.value)}
-              className="rounded-none border border-slate-300 px-2 py-1.5 bg-white text-xs"
+              className="rounded-field border border-slate-300 px-2 py-1.5 bg-white text-xs"
             >
               <option value="">Version A</option>
               {versions.map((v) => (
@@ -115,7 +115,7 @@ export const InquiryVersionsPanel: React.FC<{
             <select
               value={compareVersionB}
               onChange={(e) => setCompareVersionB(e.target.value)}
-              className="rounded-none border border-slate-300 px-2 py-1.5 bg-white text-xs"
+              className="rounded-field border border-slate-300 px-2 py-1.5 bg-white text-xs"
             >
               <option value="">Version B</option>
               {versions.map((v) => (
@@ -127,7 +127,7 @@ export const InquiryVersionsPanel: React.FC<{
           </div>
           {versionCompare && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="p-3 rounded-none bg-white border border-slate-200">
+              <div className="p-3 rounded-panel bg-white border border-slate-200">
                 <p className="text-slate-500">V{versionCompare.a.versionNo}</p>
                 <p className="font-bold text-lg text-slate-900">
                   {versionCompare.valueA != null
@@ -135,7 +135,7 @@ export const InquiryVersionsPanel: React.FC<{
                     : '—'}
                 </p>
               </div>
-              <div className="p-3 rounded-none bg-white border border-slate-200">
+              <div className="p-3 rounded-panel bg-white border border-slate-200">
                 <p className="text-slate-500">V{versionCompare.b.versionNo}</p>
                 <p className="font-bold text-lg text-slate-900">
                   {versionCompare.valueB != null
@@ -143,7 +143,7 @@ export const InquiryVersionsPanel: React.FC<{
                     : '—'}
                 </p>
               </div>
-              <div className="p-3 rounded-none bg-white border border-slate-200">
+              <div className="p-3 rounded-panel bg-white border border-slate-200">
                 <p className="text-slate-500">Difference (B − A)</p>
                 <p
                   className={`font-bold text-lg ${

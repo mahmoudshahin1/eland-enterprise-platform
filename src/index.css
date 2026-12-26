@@ -1,13 +1,14 @@
 @import "tailwindcss";
+@import "./styles/shape-a.css";
 
-/* ──────────────────────────────────────────────────────────────────────────
-   Energya Quotation · Energya Business Platform design system (rc4).
-   Source: the "Energya Quotation — SaaS Redesign" canvas (tokens in docs/design/ENERGYA_QUOTATION_TOKENS.md).
-   Electric Blue #0050a2 primary, deep navy #002f60 navigation, signal orange #f05335 accent,
-   square corners, 1px #ccdcec borders, flat surfaces, Segoe UI.
-   Existing utility class names are kept; only their values change, so every screen
-   picks up the system without changing behaviour.
-   ────────────────────────────────────────────────────────────────────────── */
+/*
+   Energya Quotation design system. The look is shape A, approved on 26 December 2026.
+   Guide: docs/design/SHAPE_A.md (which colour, radius and component to use for what).
+   One font (Figtree), white rounded cards on a light blue page, Energya blue #0050a2, navy text #002f60,
+   and orange #f05335 as a small accent only.
+   The older utility class names (slate-*, blue-*, rounded-*) are kept; their values are set here once, so every
+   screen follows the look without a change of its own.
+*/
 :root {
   --brand-primary: #0050a2;
   --brand-deep: #003d7c;
@@ -15,18 +16,18 @@
   --brand-accent: #f05335;
   --brand-accent-dark: #c93a20;
   --brand-surface: #f4f7fb;
-  --brand-line: #ccdcec;
-  --brand-line-strong: #99b9da;
-  --brand-muted: #3373b5;
+  --brand-line: #dbe6f1;
+  --brand-line-strong: #b9cde1;
+  --brand-muted: #466a8f;
   --brand-tint: #eef4fa;
 
   /* Item 9.3: one corner radius, one panel padding and one shadow for every card and panel.
      Card, Table, StatCard, DashboardStatCard, .eq-card, .customer-home-card and .epc-card read
      these; change them here and every panel follows. */
-  --panel-radius: 0px;
-  --panel-padding: 1rem;
-  --panel-shadow: none;
-  --panel-shadow-hover: var(--shadow-raised), 0 4px 12px rgba(0, 47, 96, 0.08);
+  --panel-radius: 16px;
+  --panel-padding: 1.125rem;
+  --panel-shadow: 0 1px 2px rgba(0, 47, 96, 0.06), 0 6px 20px rgba(0, 47, 96, 0.05);
+  --panel-shadow-hover: 0 2px 3px rgba(0, 47, 96, 0.08), 0 14px 24px -12px rgba(0, 47, 96, 0.3);
 
   /* Item 9.4: the motion layer. Every motion stays under 200ms. */
   --motion-fast: 160ms;
@@ -51,8 +52,8 @@
 }
 
 @theme {
-  --font-sans: "Segoe UI", "Segoe UI Web", Arial, system-ui, sans-serif;
-  --font-display: "Segoe UI", "Segoe UI Web", Arial, system-ui, sans-serif;
+  --font-sans: "Figtree Variable", "Segoe UI", Arial, system-ui, sans-serif;
+  --font-display: "Figtree Variable", "Segoe UI", Arial, system-ui, sans-serif;
   --font-weight-extrabold: 700;
   --font-weight-black: 700;
 
@@ -69,19 +70,19 @@
   --color-brand-900: #002f60;
 
   /* Signal orange — accent (active marker, primary call to action on blue) */
-  --color-accent-50: #fef1ee;
+  --color-accent-50: #fdeeea;
   --color-accent-100: #fde0da;
   --color-accent-200: #fac1b5;
   --color-accent-300: #f69380;
   --color-accent-400: #f37058;
   --color-accent-500: #f05335;
   --color-accent-600: #d8452a;
-  --color-accent-700: #c93a20;
+  --color-accent-700: #b5341a;
   --color-accent-800: #9e2e19;
   --color-accent-900: #732212;
 
   /* Blue families map onto the brand scale so no screen keeps a second blue */
-  --color-blue-50: #eef4fa;
+  --color-blue-50: #e9f2fb;
   --color-blue-100: #dce8f4;
   --color-blue-200: #ccdcec;
   --color-blue-300: #99b9da;
@@ -92,7 +93,7 @@
   --color-blue-800: #00366e;
   --color-blue-900: #002f60;
   --color-blue-950: #00203f;
-  --color-sky-50: #eef4fa;
+  --color-sky-50: #e9f2fb;
   --color-sky-100: #dce8f4;
   --color-sky-200: #ccdcec;
   --color-sky-300: #99b9da;
@@ -103,7 +104,7 @@
   --color-sky-800: #00366e;
   --color-sky-900: #002f60;
   --color-sky-950: #00203f;
-  --color-indigo-50: #eef4fa;
+  --color-indigo-50: #e9f2fb;
   --color-indigo-100: #dce8f4;
   --color-indigo-200: #ccdcec;
   --color-indigo-300: #99b9da;
@@ -118,26 +119,101 @@
   /* Neutrals: cool blue-grey surfaces and lines from the redesign */
   --color-slate-50: #f4f7fb;
   --color-slate-100: #eef4fa;
-  --color-slate-200: #ccdcec;
-  --color-slate-300: #99b9da;
-  --color-slate-400: #6c8db0;
-  --color-slate-500: #3373b5;
-  --color-slate-600: #2b5a8a;
+  --color-slate-200: #dbe6f1;
+  --color-slate-300: #b9cde1;
+  --color-slate-400: #5f7f9f;
+  --color-slate-500: #466a8f;
+  --color-slate-600: #35597f;
   --color-slate-700: #003d7c;
   --color-slate-800: #002f60;
-  --color-slate-900: #0b1a2b;
+  --color-slate-900: #002f60;
   --color-slate-950: #06101c;
   --color-gray-50: #f4f7fb;
   --color-gray-100: #eef4fa;
-  --color-gray-200: #ccdcec;
-  --color-gray-300: #99b9da;
-  --color-gray-400: #6c8db0;
-  --color-gray-500: #3373b5;
-  --color-gray-600: #2b5a8a;
+  --color-gray-200: #dbe6f1;
+  --color-gray-300: #b9cde1;
+  --color-gray-400: #5f7f9f;
+  --color-gray-500: #466a8f;
+  --color-gray-600: #35597f;
   --color-gray-700: #003d7c;
   --color-gray-800: #002f60;
-  --color-gray-900: #0b1a2b;
+  --color-gray-900: #002f60;
   --color-gray-950: #06101c;
+
+  /* The names screens use (docs/design/SHAPE_A.md) */
+  --color-ink: #002f60;
+  --color-muted: #466a8f;
+  --color-line: #dbe6f1;
+  --color-line-strong: #b9cde1;
+  --color-tint: #e3eefa;
+  /* State colours: red is late only, teal is returned, amber is close to the limit, copper marks the open menu entry */
+  --color-late: #c22a22;
+  --color-late-tint: #fcebea;
+  --color-returned: #0b7285;
+  --color-returned-tint: #dcf1f4;
+  --color-near: #8a5200;
+  --color-near-tint: #fdf3df;
+  --color-near-mark: #d98a1e;
+  --color-copper: #a8581f;
+  --color-copper-tint: #fbefe4;
+  --color-honey: #8a6100;
+  --color-honey-tint: #fbf3dc;
+
+  /* Tailwind's own red, amber and green follow the state colours, so an older screen reads the same */
+  --color-red-50: #fcebea;
+  --color-red-100: #f8d8d5;
+  --color-red-200: #f0b9b5;
+  --color-red-300: #e59a94;
+  --color-red-500: #d3453d;
+  --color-red-600: #c22a22;
+  --color-red-700: #a9231c;
+  --color-red-800: #8c1c16;
+  --color-red-900: #6f1712;
+  --color-rose-50: #fcebea;
+  --color-rose-100: #f8d8d5;
+  --color-rose-200: #f0b9b5;
+  --color-rose-300: #e59a94;
+  --color-rose-500: #d3453d;
+  --color-rose-600: #c22a22;
+  --color-rose-700: #a9231c;
+  --color-rose-800: #8c1c16;
+  --color-rose-900: #6f1712;
+  --color-amber-50: #fdf3df;
+  --color-amber-100: #fae7c3;
+  --color-amber-200: #f0d199;
+  --color-amber-300: #e0b667;
+  --color-amber-500: #d98a1e;
+  --color-amber-600: #a86508;
+  --color-amber-700: #8a5200;
+  --color-amber-800: #6f4200;
+  --color-amber-900: #5a3600;
+  --color-orange-50: #fdf3df;
+  --color-orange-100: #fae7c3;
+  --color-orange-200: #f0d199;
+  --color-orange-300: #e0b667;
+  --color-orange-500: #d98a1e;
+  --color-orange-600: #a86508;
+  --color-orange-700: #8a5200;
+  --color-orange-800: #6f4200;
+  --color-orange-900: #5a3600;
+  --color-emerald-50: #e2f4ee;
+  --color-emerald-100: #c9eadf;
+  --color-emerald-200: #a3d9c7;
+  --color-emerald-300: #74c2a8;
+  --color-emerald-500: #158a6b;
+  --color-emerald-600: #0b6b52;
+  --color-emerald-700: #0a5c46;
+  --color-emerald-800: #084c3a;
+  --color-emerald-900: #063b2d;
+  --color-green-50: #e2f4ee;
+  --color-green-100: #c9eadf;
+  --color-green-200: #a3d9c7;
+  --color-green-300: #74c2a8;
+  --color-green-500: #158a6b;
+  --color-green-600: #0b6b52;
+  --color-green-700: #0a5c46;
+  --color-green-800: #084c3a;
+  --color-green-900: #063b2d;
 
   --color-brand-surface: #f4f7fb;
   --color-energya-navy: #0050a2;
@@ -145,22 +221,22 @@
   --color-energya-coral: #f05335;
   --color-energya-red: #f05335;
 
-  --color-success-50: #e6f4ea;
-  --color-success-100: #c6e6c6;
-  --color-success-500: #1e8e3e;
-  --color-success-600: #14742f;
-  --color-success-700: #0f5a24;
-  --color-warning-50: #fffbeb;
-  --color-warning-100: #fef3c7;
-  --color-warning-500: #d97706;
-  --color-warning-600: #b45309;
-  --color-warning-700: #92400e;
-  --color-error-50: #fef2f2;
-  --color-error-100: #fee2e2;
-  --color-error-500: #dc2626;
-  --color-error-600: #b91c1c;
-  --color-error-700: #991b1b;
-  --color-info-50: #eef4fa;
+  --color-success-50: #e2f4ee;
+  --color-success-100: #bfe5d8;
+  --color-success-500: #0b6b52;
+  --color-success-600: #0a6049;
+  --color-success-700: #084c3a;
+  --color-warning-50: #fdf3df;
+  --color-warning-100: #f6dfb1;
+  --color-warning-500: #d98a1e;
+  --color-warning-600: #8a5200;
+  --color-warning-700: #8a5200;
+  --color-error-50: #fcebea;
+  --color-error-100: #f3c9c6;
+  --color-error-500: #c22a22;
+  --color-error-600: #c22a22;
+  --color-error-700: #9d1f18;
+  --color-info-50: #e3eefa;
   --color-info-100: #dce8f4;
   --color-info-500: #0050a2;
   --color-info-600: #00488f;
@@ -173,32 +249,37 @@
   --color-aluminium-50: #e0f2fe;
   --color-aluminium-500: #0284c7;
 
-  /* Square corners everywhere (rounded-full stays for avatars and status dots) */
-  --radius-xs: 0px;
-  --radius-sm: 0px;
-  --radius-md: 0px;
-  --radius-lg: 0px;
-  --radius-xl: 0px;
-  --radius-2xl: 0px;
-  --radius-3xl: 0px;
-  --radius-4xl: 0px;
+  /* Corners: a panel, a button, an input or a small box, a chip. Use these four names. */
+  --radius-panel: 16px;
+  --radius-dialog: 20px;
+  --radius-btn: 20px;
+  --radius-field: 11px;
+  --radius-chip: 20px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 11px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 16px;
+  --radius-3xl: 20px;
+  --radius-4xl: 22px;
 
-  /* Flat surfaces: borders carry the structure; only overlays keep a shadow */
+  /* Soft shadows under white cards; the deep one is for what opens above the page */
   --shadow-2xs: none;
-  --shadow-xs: none;
-  --shadow-sm: none;
-  --shadow: none;
-  --shadow-md: none;
-  --shadow-lg: 0 1px 0 rgba(0, 47, 96, 0.06);
-  --shadow-xl: 0 12px 32px rgba(0, 47, 96, 0.18);
-  --shadow-2xl: 0 16px 40px rgba(0, 47, 96, 0.22);
-  --shadow-card: none;
-  --shadow-raised: 0 1px 0 rgba(0, 47, 96, 0.06);
-  --shadow-overlay: 0 12px 32px rgba(0, 47, 96, 0.18);
+  --shadow-xs: 0 1px 2px rgba(0, 47, 96, 0.06);
+  --shadow-sm: 0 1px 2px rgba(0, 47, 96, 0.06);
+  --shadow: 0 1px 2px rgba(0, 47, 96, 0.06), 0 6px 20px rgba(0, 47, 96, 0.05);
+  --shadow-md: 0 1px 2px rgba(0, 47, 96, 0.06), 0 6px 20px rgba(0, 47, 96, 0.05);
+  --shadow-lg: 0 14px 40px rgba(0, 47, 96, 0.16);
+  --shadow-xl: 0 14px 40px rgba(0, 47, 96, 0.16);
+  --shadow-2xl: 0 14px 40px rgba(0, 47, 96, 0.2);
+  --shadow-card: 0 1px 2px rgba(0, 47, 96, 0.06), 0 6px 20px rgba(0, 47, 96, 0.05);
+  --shadow-raised: 0 2px 3px rgba(0, 47, 96, 0.08), 0 14px 24px -12px rgba(0, 47, 96, 0.3);
+  --shadow-overlay: 0 14px 40px rgba(0, 47, 96, 0.16);
 
-  --color-border-subtle: #ccdcec;
-  --color-border-default: #ccdcec;
-  --color-border-strong: #99b9da;
+  --color-border-subtle: #dbe6f1;
+  --color-border-default: #dbe6f1;
+  --color-border-strong: #b9cde1;
 }
 
 html {
@@ -210,8 +291,8 @@ body,
 #root {
   min-height: 100%;
   background: #f4f7fb;
-  color: #000000;
-  font-family: "Segoe UI", "Segoe UI Web", Arial, system-ui, sans-serif;
+  color: #002f60;
+  font-family: "Figtree Variable", "Segoe UI", Arial, system-ui, sans-serif;
 }
 
 body {
@@ -221,9 +302,9 @@ body {
 }
 
 .customer-portal {
-  font-family: "Segoe UI", "Segoe UI Web", Arial, system-ui, sans-serif;
+  font-family: "Figtree Variable", "Segoe UI", Arial, system-ui, sans-serif;
   background: var(--brand-surface);
-  color: #000000;
+  color: #002f60;
   font-size: 16px;
 }
 
@@ -248,7 +329,7 @@ body {
 .customer-portal .epc-btn-primary {
   background: var(--brand-primary);
   color: #ffffff;
-  border-radius: 0;
+  border-radius: var(--radius-btn);
 }
 
 .customer-portal .epc-btn-primary:hover {
@@ -275,8 +356,8 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #99b9da;
-  border-radius: 0;
+  background: #b9cde1;
+  border-radius: 6px;
 }
 
 .login-pylon-bg {
@@ -284,148 +365,6 @@ body {
   background-repeat: no-repeat;
   background-position: bottom center;
   background-size: 100% 140px;
-}
-
-/* ── Energya Quotation component classes (redesign) ───────────────────────── */
-@layer components {
-  /* Section title inside a card: "RECENT INQUIRIES" */
-  .eq-h2 {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.3;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    font-weight: 700;
-    color: #0050a2;
-  }
-  /* Page title: "PRODUCT CATALOG" */
-  .eq-h1 {
-    margin: 0;
-    font-size: 30px;
-    line-height: 1.2;
-    font-weight: 400;
-    text-transform: uppercase;
-    color: #0050a2;
-  }
-  .eq-card {
-    background: #ffffff;
-    border: 1px solid #ccdcec;
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-  /* Item 9.3: the shared panel surface and its padding. */
-  .eq-panel {
-    background: #ffffff;
-    border: 1px solid #ccdcec;
-    border-radius: var(--panel-radius);
-    box-shadow: var(--panel-shadow);
-  }
-  .eq-panel-pad { padding: var(--panel-padding); }
-  .eq-muted {
-    color: #3373b5;
-    font-size: 12px;
-  }
-  .eq-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 10px 16px;
-    border: 1px solid #0050a2;
-    background: #0050a2;
-    color: #ffffff;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .eq-btn:hover { background: #3373b5; border-color: #3373b5; }
-  .eq-btn2 {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 10px 16px;
-    border: 1px solid #0050a2;
-    background: #ffffff;
-    color: #0050a2;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .eq-btn2:hover { background: #eef4fa; }
-  .eq-btn3 {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-height: 44px;
-    padding: 10px 16px;
-    border: 1px solid #f05335;
-    background: #f05335;
-    color: #000000;
-    font-size: 14px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .eq-btn3:hover { background: #f37058; }
-  .eq-btn:disabled, .eq-btn2:disabled, .eq-btn3:disabled { opacity: 0.55; cursor: not-allowed; }
-  .eq-chip {
-    display: inline-block;
-    padding: 3px 8px;
-    font-size: 11px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  /* Item 9.5: the one calm table. 36px rows, 11px uppercase labels with letter spacing,
-     figures right-aligned and tabular (td.eq-num / th.eq-num). The ui Table primitives use it too. */
-  .eq-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .eq-table th {
-    background: #eef4fa;
-    color: #003d7c;
-    text-align: left;
-    height: 36px;
-    padding: 0 12px;
-    font-weight: 600;
-    font-size: 11px;
-    line-height: 1.2;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    border-bottom: 1px solid #ccdcec;
-  }
-  .eq-table td {
-    height: 36px;
-    padding: 6px 12px;
-    border-top: 1px solid #ccdcec;
-    vertical-align: middle;
-  }
-  .eq-table tbody tr:first-child td { border-top: 0; }
-  .eq-table .eq-num { text-align: right; font-variant-numeric: tabular-nums; }
-  .eq-input {
-    font-size: 14px;
-    border: 1px solid #99b9da;
-    padding: 8px 10px;
-    background: #ffffff;
-    color: #000000;
-    min-width: 0;
-  }
-  .eq-input:focus { outline: 2px solid #0050a2; outline-offset: -1px; }
-  .eq-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #003d7c; }
-  .eq-tabs a, .eq-tabs button {
-    padding: 12px 14px;
-    font-size: 14px;
-    color: #000000;
-    border-bottom: 3px solid transparent;
-    white-space: nowrap;
-    background: none;
-  }
-  .eq-tabs [aria-selected="true"], .eq-tabs [aria-current="page"], .eq-tabs .is-on {
-    color: #0050a2;
-    font-weight: 700;
-    border-bottom-color: #0050a2;
-  }
 }
 
 /* ── Item 9.2: stage colour on the card band and the status dot ───────────── */

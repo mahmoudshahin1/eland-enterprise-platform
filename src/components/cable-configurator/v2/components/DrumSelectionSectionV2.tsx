@@ -205,9 +205,9 @@ export const DrumSelectionSectionV2: React.FC<DrumSelectionSectionV2Props> = ({
 
   if (!contextHandoff?.drumHandoffReady) {
     return (
-      <div className="p-5 rounded-none bg-slate-50 border border-slate-200 opacity-60 text-center space-y-2">
+      <div className="p-5 rounded-panel bg-slate-50 border border-slate-200 opacity-60 text-center space-y-2">
         <Package className="h-5 w-5 mx-auto text-slate-500" />
-        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 font-display">
+        <h4 className="text-xs font-bold text-slate-600 font-display">
           Drum Selection & Packaging Plan
         </h4>
         <p className="text-xs text-slate-500 max-w-md mx-auto">
@@ -220,7 +220,7 @@ export const DrumSelectionSectionV2: React.FC<DrumSelectionSectionV2Props> = ({
   const suitable = candidates?.suitable || [];
 
   return (
-    <div className="p-5 rounded-none bg-white border border-slate-200 shadow-xs space-y-4">
+    <div className="p-5 rounded-panel bg-white border border-slate-200 shadow-xs space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h4 className="text-sm font-bold text-slate-900 font-display flex items-center gap-2">
@@ -263,7 +263,7 @@ export const DrumSelectionSectionV2: React.FC<DrumSelectionSectionV2Props> = ({
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 p-3 rounded-none bg-error-50 border border-error-200 text-error-700 text-xs">
+        <div className="flex items-start gap-2 p-3 rounded-panel bg-error-50 border border-error-200 text-error-700 text-xs">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           {error}
         </div>
@@ -285,7 +285,7 @@ export const DrumSelectionSectionV2: React.FC<DrumSelectionSectionV2Props> = ({
           </label>
           <select
             id="v2-manual-drum-code"
-            className="w-full max-w-md rounded-none border border-slate-200 bg-white px-3 py-2 text-xs"
+            className="w-full max-w-md rounded-field border border-slate-200 bg-white px-3 py-2 text-xs"
             value={selectedDrumCode || ''}
             disabled={loading}
             onChange={(e) => setSelectedDrumCode(e.target.value || null)}
@@ -311,19 +311,19 @@ export const DrumSelectionSectionV2: React.FC<DrumSelectionSectionV2Props> = ({
       {drumPlan ? (
         <div className="space-y-3 text-xs">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <div className="p-2 rounded-none bg-slate-50">
+            <div className="p-2 rounded-field bg-slate-50">
               <span className="text-slate-500 block">Validation</span>
               <strong>{drumPlan.validationStatus}</strong>
             </div>
-            <div className="p-2 rounded-none bg-slate-50">
+            <div className="p-2 rounded-field bg-slate-50">
               <span className="text-slate-500 block">Drums</span>
               <strong>{drumPlan.drumCount}</strong>
             </div>
-            <div className="p-2 rounded-none bg-slate-50">
+            <div className="p-2 rounded-field bg-slate-50">
               <span className="text-slate-500 block">Scheduled</span>
               <strong>{drumPlan.totalPlannedLengthM} m</strong>
             </div>
-            <div className="p-2 rounded-none bg-slate-50">
+            <div className="p-2 rounded-field bg-slate-50">
               <span className="text-slate-500 block">Remainder</span>
               <strong>{drumPlan.remainderLengthM} m</strong>
             </div>

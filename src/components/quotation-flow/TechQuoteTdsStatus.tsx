@@ -30,7 +30,7 @@ export const TechQuoteTdsStatus: React.FC<{ line: TechnicalLine; onOpenApproved?
             by {approved.approvedByName ?? 'a Technical Office manager'} on {cairoDateTime(approved.approvedAt)}, version {approved.versionNo}
           </div>
           {onOpenApproved && (
-            <button type="button" className="text-[11px] font-semibold text-[#0050a2] hover:underline" aria-label={`Open approved TDS of line ${line.lineNumber}`} onClick={() => onOpenApproved(line)}>
+            <button type="button" className="text-[11px] font-semibold text-brand-500 hover:underline" aria-label={`Open approved TDS of line ${line.lineNumber}`} onClick={() => onOpenApproved(line)}>
               Open
             </button>
           )}
@@ -38,10 +38,10 @@ export const TechQuoteTdsStatus: React.FC<{ line: TechnicalLine; onOpenApproved?
         </div>
       )}
       {!upload && !approved && (
-        <span className="inline-flex items-center border border-[#f05335] px-1.5 py-0.5 text-[11px] font-semibold text-[#f05335]">TDS Missing</span>
+        <span className="inline-flex items-center border border-accent-500 px-1.5 py-0.5 text-[11px] font-semibold text-accent-700">TDS Missing</span>
       )}
       {!approved && note && (
-        <div className="max-w-[170px] text-[11px] text-[#9a3412]" data-testid="techquote-approved-tds-note">
+        <div className="max-w-[170px] text-[11px] text-accent-700" data-testid="techquote-approved-tds-note">
           {note}
         </div>
       )}

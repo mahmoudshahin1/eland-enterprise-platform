@@ -48,9 +48,9 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
     <section className="eq-card space-y-3 p-4" data-testid="techquote-container">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-bold text-[#002f60]">Containers</h2>
+          <h2 className="font-bold text-ink">Containers</h2>
           {stamp?.stale && (
-            <span className="inline-flex items-center gap-1 border border-[#f05335] bg-orange-50 px-2 py-0.5 text-[12px] font-semibold text-[#f05335]" data-testid="techquote-container-stale">
+            <span className="inline-flex items-center gap-1 border border-accent-500 bg-orange-50 px-2 py-0.5 text-[12px] font-semibold text-accent-700" data-testid="techquote-container-stale">
               <AlertTriangle className="h-3.5 w-3.5" /> Out of date: the drums changed
             </span>
           )}
@@ -63,7 +63,7 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
           )}
         </div>
         {shown && (
-          <button type="button" className="text-[12px] text-[#0050a2] underline" onClick={() => setShown(false)}>
+          <button type="button" className="text-[12px] text-brand-500 underline" onClick={() => setShown(false)}>
             Hide
           </button>
         )}
@@ -80,18 +80,18 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
         <div className="space-y-4" data-testid="techquote-container-plan">
           {control.loading && !view && <p className="text-[12px] text-slate-500">Working out the containers…</p>}
           {control.error && (
-            <p className="text-[12px] text-[#f05335]" role="alert" data-testid="techquote-container-error">
+            <p className="text-[12px] text-accent-700" role="alert" data-testid="techquote-container-error">
               {control.error}
             </p>
           )}
           {view && view.linesWithoutDrums.length > 0 && (
-            <p className="text-[12px] text-[#f05335]" role="status">
+            <p className="text-[12px] text-accent-700" role="status">
               Line{view.linesWithoutDrums.length === 1 ? '' : 's'} {view.linesWithoutDrums.join(', ')} {view.linesWithoutDrums.length === 1 ? 'has' : 'have'} no drums yet and{' '}
               {view.linesWithoutDrums.length === 1 ? 'is' : 'are'} not in the containers. Set them in Cutting &amp; Drums.
             </p>
           )}
           {view && view.linesWithoutWeight.length > 0 && (
-            <p className="text-[12px] text-[#f05335]" role="status">
+            <p className="text-[12px] text-accent-700" role="status">
               Line{view.linesWithoutWeight.length === 1 ? '' : 's'} {view.linesWithoutWeight.join(', ')}: the cable has no weight, so the weight of its drums is not known.
             </p>
           )}
@@ -110,13 +110,13 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
             </p>
           )}
           {view && (!plan || !option) && !control.loading && view.units.length > 0 && (
-            <p className="text-[13px] font-semibold text-[#f05335]" role="status" data-testid="techquote-container-no-plan">
+            <p className="text-[13px] font-semibold text-accent-700" role="status" data-testid="techquote-container-no-plan">
               No plan passes the checks. The reasons are below; change the drums or the container data and the study is worked out again.
             </p>
           )}
           {view && view.rejected.length > 0 && (
-            <div className="space-y-1 border border-[#f05335] bg-orange-50 p-2 text-[12px] text-slate-800" data-testid="techquote-container-rejected">
-              <p className="font-semibold text-[#f05335]">Plans the checks refused ({view.rejected.length}):</p>
+            <div className="space-y-1 border border-accent-500 bg-orange-50 p-2 text-[12px] text-slate-800" data-testid="techquote-container-rejected">
+              <p className="font-semibold text-accent-700">Plans the checks refused ({view.rejected.length}):</p>
               <ul className="list-disc space-y-0.5 pl-5">
                 {view.rejected.map((r) => (
                   <li key={r.key} data-testid="techquote-container-rejected-plan">
@@ -145,7 +145,7 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
                 {view.units.some((u) => u.kind === 'PALLET') && <p className="mt-1 text-[11px] text-slate-500">The 3D view shows the drums; the pallets are in the table below.</p>}
               </div>
               <div className="space-y-2">
-                <h3 className="text-[12px] font-bold uppercase text-[#002f60]">Plan {control.option?.recommended ? '· the recommended plan is selected' : '· chosen by hand'}</h3>
+                <h3 className="text-[12px] font-bold text-ink">Plan {control.option?.recommended ? '· the recommended plan is selected' : '· chosen by hand'}</h3>
                 <TechQuoteContainerCards options={view.options} selected={option.key} onSelect={control.choose} />
               </div>
               <TechQuoteContainerStacking option={option} control={control} note={view.stackingBasisNote} canEdit={canEdit && view.canEdit} />

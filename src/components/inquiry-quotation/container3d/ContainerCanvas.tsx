@@ -6,7 +6,7 @@ import { CONTAINER_VIEW_PRESETS, type ContainerViewPreset } from './CameraPreset
 import { ContainerScene, type ContainerZoomRequest } from './ContainerScene';
 
 const hudButton =
-  'inline-flex items-center gap-1 rounded-none border border-white/15 bg-brand-900/70 px-2.5 py-1.5 text-[11px] font-semibold text-slate-100 hover:bg-brand-900';
+  'inline-flex items-center gap-1 rounded-field border border-white/15 bg-brand-900/70 px-2.5 py-1.5 text-[11px] font-semibold text-slate-100 hover:bg-brand-900';
 
 export default function ContainerCanvas({
   container,
@@ -74,12 +74,12 @@ export default function ContainerCanvas({
         />
       </Canvas>
       <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-slate-300">
-        <span className="rounded-none border border-white/10 bg-brand-900/70 px-2 py-1">Grid: 1 m sections</span>
-        <span className="rounded-none border border-white/10 bg-brand-900/70 px-2 py-1">
-          <span className="mr-1 inline-block h-2 w-2 rounded-none bg-emerald-400/80 align-middle" />
+        <span className="rounded-chip border border-white/10 bg-brand-900/70 px-2 py-1">Grid: 1 m sections</span>
+        <span className="rounded-chip border border-white/10 bg-brand-900/70 px-2 py-1">
+          <span className="mr-1 inline-block h-2 w-2 rounded-chip bg-emerald-400/80 align-middle" />
           Free floor
         </span>
-        <span className="rounded-none border border-white/10 bg-brand-900/70 px-2 py-1">Click a drum for details</span>
+        <span className="rounded-chip border border-white/10 bg-brand-900/70 px-2 py-1">Click a drum for details</span>
       </div>
       <div className="absolute right-3 top-3 z-10">
         <button type="button" onClick={toggleFullscreen} className={hudButton} aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}>
@@ -123,13 +123,13 @@ export default function ContainerCanvas({
         <aside className="flex w-64 shrink-0 flex-col gap-2 border-l border-white/10 bg-brand-900/90 p-4 text-slate-100">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Selected drum</p>
+              <p className="text-[10px] font-bold text-slate-400">Selected drum</p>
               <p className="text-sm font-black text-white">{selectedDrum.drumCode}</p>
             </div>
             <button
               type="button"
               onClick={() => setSelectedDrum(null)}
-              className="rounded-none border border-white/15 p-1 text-slate-200 hover:bg-brand-900"
+              className="rounded-btn border border-white/15 p-1 text-slate-200 hover:bg-brand-900"
               aria-label="Close drum details"
             >
               <X className="h-3.5 w-3.5" />

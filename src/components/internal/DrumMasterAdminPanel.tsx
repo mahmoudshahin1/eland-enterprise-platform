@@ -360,14 +360,14 @@ export function DrumMasterAdminPanel({
         value={form[key]}
         readOnly={readOnly}
         onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
-        className="mt-1 w-full px-3 py-2 text-xs rounded-none border border-slate-200 bg-white"
+        className="mt-1 w-full px-3 py-2 text-xs rounded-field border border-slate-200 bg-white"
       />
     </label>
   );
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-none border border-slate-200 p-4 space-y-3">
+      <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h3 className="text-sm font-bold">Drum Master ({drums.length})</h3>
           <div className="flex items-center gap-2 flex-wrap">
@@ -375,12 +375,12 @@ export function DrumMasterAdminPanel({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search drum code or description"
-              className="px-3 py-2 text-xs rounded-none border border-slate-200 bg-white min-w-[220px]"
+              className="px-3 py-2 text-xs rounded-field border border-slate-200 bg-white min-w-[220px]"
             />
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE')}
-              className="px-3 py-2 text-xs rounded-none border border-slate-200 bg-white"
+              className="px-3 py-2 text-xs rounded-field border border-slate-200 bg-white"
             >
               <option value="ALL">All statuses</option>
               <option value="ACTIVE">ACTIVE</option>
@@ -389,7 +389,7 @@ export function DrumMasterAdminPanel({
             <button
               type="button"
               onClick={() => void downloadMasterExcel('drums', jwtToken || '', { q, status: statusFilter })}
-              className="px-3 py-2 text-xs font-bold rounded-none border border-slate-200 flex items-center gap-1"
+              className="px-3 py-2 text-xs font-bold rounded-btn border border-slate-200 flex items-center gap-1"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Export Excel
@@ -397,7 +397,7 @@ export function DrumMasterAdminPanel({
             <button
               type="button"
               onClick={startAdd}
-              className="px-3 py-2 text-xs font-bold rounded-none bg-brand-600 text-white flex items-center gap-1"
+              className="px-3 py-2 text-xs font-bold rounded-btn bg-brand-600 text-white flex items-center gap-1"
             >
               <Plus className="h-3.5 w-3.5" />
               Add Drum
@@ -411,9 +411,9 @@ export function DrumMasterAdminPanel({
         </p>
 
         {mode !== 'idle' && (
-          <div className="rounded-none border border-slate-200 p-4 space-y-3">
+          <div className="rounded-panel border border-slate-200 p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-extrabold uppercase tracking-wide">
+              <h4 className="text-xs font-extrabold">
                 {mode === 'add' ? 'Add Drum' : `Edit ${form.drumCode}`}
               </h4>
               <button type="button" onClick={resetForm} className="text-slate-500">
@@ -442,7 +442,7 @@ export function DrumMasterAdminPanel({
                   type="button"
                   disabled={saving}
                   onClick={() => void saveAdd()}
-                  className="px-3 py-2 text-xs font-bold rounded-none bg-brand-600 text-white"
+                  className="px-3 py-2 text-xs font-bold rounded-btn bg-brand-600 text-white"
                 >
                   Add Drum
                 </button>
@@ -452,7 +452,7 @@ export function DrumMasterAdminPanel({
                     type="button"
                     disabled={saving}
                     onClick={() => void saveUpdate()}
-                    className="px-3 py-2 text-xs font-bold rounded-none bg-brand-600 text-white"
+                    className="px-3 py-2 text-xs font-bold rounded-btn bg-brand-600 text-white"
                   >
                     Update Drum
                   </button>
@@ -460,7 +460,7 @@ export function DrumMasterAdminPanel({
                     type="button"
                     disabled={saving}
                     onClick={() => void removeDrum()}
-                    className="px-3 py-2 text-xs font-bold rounded-none border border-red-200 text-red-700"
+                    className="px-3 py-2 text-xs font-bold rounded-btn border border-red-200 text-red-700"
                   >
                     Delete / Deactivate Drum
                   </button>
@@ -470,7 +470,7 @@ export function DrumMasterAdminPanel({
                 type="button"
                 disabled={saving}
                 onClick={resetForm}
-                className="px-3 py-2 text-xs font-bold rounded-none border border-slate-200"
+                className="px-3 py-2 text-xs font-bold rounded-btn border border-slate-200"
               >
                 Cancel
               </button>
@@ -548,7 +548,7 @@ export function DrumMasterAdminPanel({
         </div>
       </div>
 
-      <div className="bg-white rounded-none border border-slate-200 p-4 space-y-3">
+      <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-3">
         <h3 className="text-sm font-bold flex items-center gap-2">
           <FileSpreadsheet className="h-4 w-4" />
           Excel import — approved 10-column template
@@ -573,7 +573,7 @@ export function DrumMasterAdminPanel({
             type="button"
             disabled={excelBusy || excelRows.length === 0}
             onClick={() => void runPreview()}
-            className="px-3 py-2 text-xs font-bold rounded-none border border-slate-200"
+            className="px-3 py-2 text-xs font-bold rounded-btn border border-slate-200"
           >
             Preview
           </button>
@@ -583,7 +583,7 @@ export function DrumMasterAdminPanel({
               excelBusy || !preview || preview.summary.newCount + preview.summary.updateCount === 0
             }
             onClick={() => void runCommit()}
-            className="px-3 py-2 text-xs font-bold rounded-none bg-brand-600 text-white"
+            className="px-3 py-2 text-xs font-bold rounded-btn bg-brand-600 text-white"
           >
             Approve import
           </button>
@@ -592,23 +592,23 @@ export function DrumMasterAdminPanel({
         {preview ? (
           <div className="space-y-2">
             <div className="grid grid-cols-2 md:grid-cols-5 gap-2 text-[11px]">
-              <div className="rounded-none border border-slate-200 p-2">
+              <div className="rounded-field border border-slate-200 p-2">
                 Total
                 <div className="text-sm font-extrabold">{preview.summary.totalRows}</div>
               </div>
-              <div className="rounded-none border border-emerald-200 p-2">
+              <div className="rounded-field border border-emerald-200 p-2">
                 NEW
                 <div className="text-sm font-extrabold text-emerald-700">{preview.summary.newCount}</div>
               </div>
-              <div className="rounded-none border border-amber-200 p-2">
+              <div className="rounded-field border border-amber-200 p-2">
                 UPDATE
                 <div className="text-sm font-extrabold text-amber-700">{preview.summary.updateCount}</div>
               </div>
-              <div className="rounded-none border border-slate-200 p-2">
+              <div className="rounded-field border border-slate-200 p-2">
                 UNCHANGED
                 <div className="text-sm font-extrabold">{preview.summary.unchangedCount}</div>
               </div>
-              <div className="rounded-none border border-red-200 p-2">
+              <div className="rounded-field border border-red-200 p-2">
                 ERROR
                 <div className="text-sm font-extrabold text-red-700">{preview.summary.errorCount}</div>
               </div>

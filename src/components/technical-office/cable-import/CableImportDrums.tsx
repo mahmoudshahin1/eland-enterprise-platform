@@ -5,7 +5,7 @@ import { CableImportCableDrumReview, CableImportDrumReview } from './CableImport
 import { QUIET_LINK, STATUS_LABEL } from './cableImportLabels';
 
 const PER_PAGE = 50;
-const HEAD = 'bg-[#eef4fa] text-left uppercase tracking-wide text-[#003d7c]';
+const HEAD = 'bg-brand-50 text-left text-brand-700';
 
 export interface DrumSectionProps {
   b: CableImportBatchView;
@@ -48,7 +48,7 @@ function DrumTable<T extends Row>({ testId, title, rows, canDecide, headings, ce
   return (
     <div className="space-y-1" data-testid={testId}>
       <div className="flex flex-wrap items-center gap-2">
-        <h4 className="font-bold text-[#002f60] text-[13px]">{title}</h4>
+        <h4 className="font-bold text-ink text-[13px]">{title}</h4>
         <button type="button" className={`text-[12px] ${QUIET_LINK}`} data-testid={`${testId}-show-all`} onClick={() => onShow(allOpen ? [] : ids, allOpen ? ids : [])}>
           {allOpen ? 'Hide all' : 'Show all'}
         </button>
@@ -73,7 +73,7 @@ function DrumTable<T extends Row>({ testId, title, rows, canDecide, headings, ce
           <tbody>
             {pageRows.map((r) => (
               <React.Fragment key={r.id}>
-                <tr className="border-t border-[#ccdcec] align-top" data-testid={`${testId}-row`} data-row={pickLabel(r)}>
+                <tr className="border-t border-line align-top" data-testid={`${testId}-row`} data-row={pickLabel(r)}>
                   {canDecide && (
                     <td className="p-2">
                       {r.status === 'PENDING_APPROVAL' && <input type="checkbox" aria-label={`Pick ${pickLabel(r)}`} checked={picked.has(r.id)} onChange={() => onPick(r.id)} />}

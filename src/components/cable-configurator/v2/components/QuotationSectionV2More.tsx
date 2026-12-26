@@ -44,7 +44,7 @@ export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; buttonClass: 
           disabled={loading}
           aria-expanded={returnOpen}
           onClick={() => setReturnOpen((v) => !v)}
-          className="rounded-none border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+          className="rounded-btn border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 hover:bg-amber-100 disabled:opacity-50"
         >
           Return
         </button>
@@ -73,7 +73,7 @@ export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; buttonClass: 
               value={returnReason}
               onChange={(e) => setReturnReason(e.target.value)}
               placeholder="Why is it returned? (required)"
-              className="w-64 rounded-none border border-slate-300 px-2 py-1.5 text-xs"
+              className="w-64 rounded-field border border-slate-300 px-2 py-1.5 text-xs"
             />
           </label>
           <button
@@ -86,7 +86,7 @@ export const OfferMoreActions: React.FC<{ offer: V2QuotationOffer; buttonClass: 
                 return done;
               })
             }
-            className="rounded-none bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+            className="rounded-btn bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-50"
           >
             Return quotation
           </button>

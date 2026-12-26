@@ -86,10 +86,10 @@ export const RawMaterialCombobox: React.FC<Props> = ({ value, onChange, options,
           setOpen(true);
         }}
         onKeyDown={onKeyDown}
-        className="h-9 w-full rounded-none border border-slate-300 bg-white px-2 text-xs"
+        className="h-9 w-full rounded-field border border-slate-300 bg-white px-2 text-xs"
       />
       {open && (
-        <ul role="listbox" className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-none border border-slate-200 bg-white py-1 shadow-lg">
+        <ul role="listbox" className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-panel border border-slate-200 bg-white py-1 shadow-lg">
           {results.length === 0 && <li className="px-2 py-1.5 text-[11px] text-slate-500">No raw material matches.</li>}
           {results.map((m, i) => (
             <li

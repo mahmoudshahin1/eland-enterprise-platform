@@ -125,7 +125,7 @@ export function CustomerInquiryListFooter({ list }: { list: CustomerInquiryListS
                 setPage(1);
                 setPageSize(Number(e.target.value));
               }}
-              className="border border-slate-200 rounded-none px-2.5 py-1 text-xs bg-white text-slate-800 focus:outline-none focus:border-brand-500"
+              className="border border-slate-200 rounded-field px-2.5 py-1 text-xs bg-white text-slate-800 focus:outline-none focus:border-brand-500"
             >
               {[5, 10, 25].map((size) => (
                 <option key={size} value={size}>
@@ -137,7 +137,7 @@ export function CustomerInquiryListFooter({ list }: { list: CustomerInquiryListS
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              className="h-8 w-8 inline-flex items-center justify-center rounded-none border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-btn border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               aria-label="Previous page"
@@ -147,7 +147,7 @@ export function CustomerInquiryListFooter({ list }: { list: CustomerInquiryListS
             <span className="min-w-[2.5rem] text-center font-bold text-brand-700">{page}</span>
             <button
               type="button"
-              className="h-8 w-8 inline-flex items-center justify-center rounded-none border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-btn border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors shadow-2xs"
               disabled={page >= pageCount}
               onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
               aria-label="Next page"

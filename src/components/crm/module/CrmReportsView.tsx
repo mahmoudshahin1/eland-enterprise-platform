@@ -42,7 +42,7 @@ export function CrmReportsView() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-2 border border-[#ccdcec] bg-white p-3">
+      <div className="flex flex-wrap items-end gap-2 border border-line bg-white p-3">
         <label className={lbl}>Quarter<select className={field} value={period} onChange={(e) => setPeriod(e.target.value)}>{quarters().map((q) => <option key={q}>{q}</option>)}</select></label>
         <div role="tablist" className="flex flex-wrap">
           {([['forecast', 'Forecast vs quota'], ['winloss', 'Win / loss'], ['pipeline', 'Pipeline'], ['sources', 'Lead sources']] as const).map(([k, l]) => (
@@ -68,7 +68,7 @@ export function CrmReportsView() {
                 {d.forecast.map((r) => (
                   <tr key={r.owner}><td className={td}>{r.owner}</td><td className={td}>{moneyK(r.quota)}</td><td className={td}>{moneyK(r.won)}</td><td className={td}>{moneyK(r.commit)}</td><td className={td}>{moneyK(r.best)}</td><td className={td}>{moneyK(r.pipeline)}</td><td className={td}><strong>{moneyK(r.forecast)}</strong></td><td className={td}>{r.attainment == null ? '—' : <span className="flex items-center gap-2"><span className="w-20"><Bar pct={r.attainment} color={r.attainment >= 100 ? '#0050a2' : r.attainment >= 80 ? '#3373b5' : '#f05335'} /></span>{r.attainment}%</span>}</td></tr>
                 ))}
-                <tr className="bg-[#eef4fa] font-bold"><td className={td}>Total</td><td className={td}>{moneyK(totals.quota)}</td><td className={td}>{moneyK(totals.won)}</td><td className={td}>{moneyK(totals.commit)}</td><td className={td}>{moneyK(totals.best)}</td><td className={td}>{moneyK(totals.pipeline)}</td><td className={td}>{moneyK(totals.forecast)}</td><td className={td}>{totals.quota ? `${Math.round((100 * totals.forecast) / totals.quota)}%` : '—'}</td></tr>
+                <tr className="bg-brand-50 font-bold"><td className={td}>Total</td><td className={td}>{moneyK(totals.quota)}</td><td className={td}>{moneyK(totals.won)}</td><td className={td}>{moneyK(totals.commit)}</td><td className={td}>{moneyK(totals.best)}</td><td className={td}>{moneyK(totals.pipeline)}</td><td className={td}>{moneyK(totals.forecast)}</td><td className={td}>{totals.quota ? `${Math.round((100 * totals.forecast) / totals.quota)}%` : '—'}</td></tr>
               </tbody>
             </table>
           </div>

@@ -90,7 +90,7 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
           {rows.map((fact) => (
             <div key={fact.label} className="min-w-0" data-testid={fact.testId}>
-              <dt className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--pilot-fg-subtle)' }}>
+              <dt className="text-[11px] font-semibold" style={{ color: 'var(--pilot-fg-subtle)' }}>
                 {fact.label}
               </dt>
               <dd className="mt-0.5 break-words text-[14px] font-semibold">{fact.value}</dd>

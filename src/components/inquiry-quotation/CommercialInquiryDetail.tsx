@@ -377,7 +377,7 @@ export function InquiryDetailRefreshStatus({ refreshing, refreshError }: { refre
         </p>
       ) : null}
       {refreshError ? (
-        <div role="alert" className="p-3 rounded-none border border-red-200 bg-red-50 text-red-800 text-xs">
+        <div role="alert" className="p-3 rounded-panel border border-red-200 bg-red-50 text-red-800 text-xs">
           <span>{refreshError}</span>
         </div>
       ) : null}
@@ -418,7 +418,7 @@ export function CableLinesToolbarLeft(props: {
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <h3 className={`font-bold text-brand-800 ${props.isCustomer ? 'text-sm font-display flex items-center gap-1.5' : 'text-xs uppercase tracking-wider'}`}>
+      <h3 className={`font-bold text-brand-800 ${props.isCustomer ? 'text-sm font-display flex items-center gap-1.5' : 'text-xs'}`}>
         {props.isCustomer && <ClipboardList className="h-4 w-4 text-brand-500" />}
         Cables & Requirements
       </h3>
@@ -427,8 +427,8 @@ export function CableLinesToolbarLeft(props: {
           type="button"
           data-tour="inquiry-add-cable"
           onClick={props.onAddLine}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none text-xs font-bold shadow-sm transition-colors ml-1 ${
-            props.isCustomer ? 'bg-brand-500 hover:bg-brand-600 text-white' : 'rounded-none bg-blue-600 hover:bg-blue-700 text-white'
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn text-xs font-bold shadow-sm transition-colors ml-1 ${
+            props.isCustomer ? 'bg-brand-500 hover:bg-brand-600 text-white' : 'rounded-field bg-blue-600 hover:bg-blue-700 text-white'
           }`}
         >
           <Plus className="h-3.5 w-3.5" />
@@ -439,7 +439,7 @@ export function CableLinesToolbarLeft(props: {
         <button
           type="button"
           onClick={props.onExportExcel}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
         >
           <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500" />
           <span>Export Excel</span>
@@ -450,7 +450,7 @@ export function CableLinesToolbarLeft(props: {
           <button
             type="button"
             onClick={props.onEditSelected}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
           >
             <Pencil className="h-3.5 w-3.5 text-slate-500" />
             <span>Edit Line</span>
@@ -458,7 +458,7 @@ export function CableLinesToolbarLeft(props: {
           <button
             type="button"
             onClick={props.onDuplicateSelected}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border border-slate-200 bg-white text-slate-700 font-semibold text-xs hover:bg-slate-50 transition-colors"
           >
             <Copy className="h-3.5 w-3.5 text-slate-500" />
             <span>Duplicate</span>
@@ -466,7 +466,7 @@ export function CableLinesToolbarLeft(props: {
           <button
             type="button"
             onClick={props.onMoveUp}
-            className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
+            className="p-1.5 rounded-btn border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
             title="Move Up"
           >
             <ArrowUp className="h-3.5 w-3.5" />
@@ -474,7 +474,7 @@ export function CableLinesToolbarLeft(props: {
           <button
             type="button"
             onClick={props.onMoveDown}
-            className="p-1.5 rounded-none border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
+            className="p-1.5 rounded-btn border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
             title="Move Down"
           >
             <ArrowDown className="h-3.5 w-3.5" />
@@ -498,7 +498,7 @@ export function CableLinesSelectionBar(props: {
   onDeleteSelected: () => void;
 }) {
   return (
-    <div className="flex items-center gap-2 p-2.5 bg-blue-50/70 border border-blue-200 rounded-none text-xs">
+    <div className="flex items-center gap-2 p-2.5 bg-blue-50/70 border border-blue-200 rounded-field text-xs">
       <span className="font-bold text-blue-800 px-2">
         {props.selectedCount} selected
       </span>
@@ -507,14 +507,14 @@ export function CableLinesSelectionBar(props: {
           <button
             type="button"
             onClick={props.onEditSelected}
-            className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
+            className="px-2.5 py-1.5 rounded-btn bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
           >
             Edit Line
           </button>
           <button
             type="button"
             onClick={props.onOpenCuttingDrums}
-            className="px-2.5 py-1.5 rounded-none bg-blue-600 font-bold text-white hover:bg-blue-700 flex items-center gap-1.5 shadow-2xs"
+            className="px-2.5 py-1.5 rounded-btn bg-blue-600 font-bold text-white hover:bg-blue-700 flex items-center gap-1.5 shadow-2xs"
           >
             <Ruler className="h-3.5 w-3.5" />
             <span>Cutting & Drums</span>
@@ -522,14 +522,14 @@ export function CableLinesSelectionBar(props: {
           <button
             type="button"
             onClick={props.onDuplicateSelected}
-            className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
+            className="px-2.5 py-1.5 rounded-btn bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
           >
             Duplicate
           </button>
           <button
             type="button"
             onClick={props.onMoveUp}
-            className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
+            className="p-1.5 rounded-btn bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
             title="Move Up"
           >
             <ArrowUp className="h-3.5 w-3.5" />
@@ -537,7 +537,7 @@ export function CableLinesSelectionBar(props: {
           <button
             type="button"
             onClick={props.onMoveDown}
-            className="p-1.5 rounded-none bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
+            className="p-1.5 rounded-btn bg-white border border-blue-200 text-blue-700 hover:bg-blue-50"
             title="Move Down"
           >
             <ArrowDown className="h-3.5 w-3.5" />
@@ -547,7 +547,7 @@ export function CableLinesSelectionBar(props: {
       <button
         type="button"
         onClick={props.onRequestTo}
-        className="px-2.5 py-1.5 rounded-none bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
+        className="px-2.5 py-1.5 rounded-btn bg-white border border-blue-200 font-bold text-blue-700 hover:bg-blue-50"
       >
         Request TO
       </button>
@@ -555,7 +555,7 @@ export function CableLinesSelectionBar(props: {
         type="button"
         disabled={props.deleting}
         onClick={props.onDeleteSelected}
-        className="px-2.5 py-1.5 rounded-none bg-white border border-red-200 font-bold text-red-600 hover:bg-red-50 ml-auto disabled:opacity-60"
+        className="px-2.5 py-1.5 rounded-btn bg-white border border-red-200 font-bold text-red-600 hover:bg-red-50 ml-auto disabled:opacity-60"
       >
         Delete Selected
       </button>
@@ -571,7 +571,7 @@ export function BulkDeleteLinesConfirmModal(props: {
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
-      <div className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5" role="dialog" aria-modal="true">
+      <div className="w-full max-w-md rounded-panel border border-slate-200 bg-white p-5" role="dialog" aria-modal="true">
         <h2 className="text-sm font-bold text-slate-900">
           Delete {props.count} cable lines?
         </h2>
@@ -583,7 +583,7 @@ export function BulkDeleteLinesConfirmModal(props: {
             type="button"
             disabled={props.busy}
             onClick={props.onCancel}
-            className="px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
+            className="px-3 py-2 rounded-btn text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
           >
             Cancel
           </button>
@@ -591,7 +591,7 @@ export function BulkDeleteLinesConfirmModal(props: {
             type="button"
             disabled={props.busy}
             onClick={props.onConfirm}
-            className="px-3 py-2 rounded-none text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60"
+            className="px-3 py-2 rounded-btn text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60"
           >
             {props.busy ? 'Deleting…' : `Delete ${props.count} lines`}
           </button>
@@ -2128,7 +2128,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           onKeyDown={(e) => {
             if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
           }}
-          className={`w-24 rounded-none border px-2 py-1 text-xs font-semibold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${
+          className={`w-24 rounded-field border px-2 py-1 text-xs font-semibold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${
             parsed == null ? 'border-red-300 bg-red-50' : 'border-slate-200 bg-white'
           }`}
         />
@@ -2200,7 +2200,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           const expr = formatInquiryDrumScheduleExpression(line);
           if (!expr || expr === '—') return '—';
           return (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-none text-[11.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200/60">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-chip text-[11.5px] font-medium bg-slate-100 text-slate-700 border border-slate-200/60">
               {expr}
             </span>
           );
@@ -2220,7 +2220,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   type="button"
                   disabled={approvingCableLineId === line.id}
                   onClick={() => void handleCustomerApprove(line.id)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-none text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-btn text-[10px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50 transition-colors"
                 >
                   {approvingCableLineId === line.id ? 'Approving…' : 'Approve Quotation'}
                 </button>
@@ -2285,7 +2285,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         <button onClick={onBack} className="text-xs font-bold text-blue-600 flex items-center gap-1.5 hover:underline">
           <ArrowLeft className="h-4 w-4" /> Back to inquiries
         </button>
-        <div className="p-4 rounded-none border border-red-200 bg-red-50 text-red-800 text-sm flex items-center gap-2">
+        <div className="p-4 rounded-panel border border-red-200 bg-red-50 text-red-800 text-sm flex items-center gap-2">
           <AlertCircle className="h-5 w-5 shrink-0 text-red-600" />
           <span>{loadError || 'Inquiry not found'}</span>
         </div>
@@ -2408,7 +2408,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {confirmCancelOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
           <div
-            className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5"
+            className="w-full max-w-md rounded-panel border border-slate-200 bg-white p-5"
             role="dialog"
             aria-modal="true"
             aria-labelledby="inquiry-cancel-title"
@@ -2432,7 +2432,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               onChange={(e) => setCancelReason(e.target.value)}
               rows={3}
               maxLength={1000}
-              className="mt-1 w-full rounded-none border border-slate-300 px-2 py-1.5 text-xs text-slate-900"
+              className="mt-1 w-full rounded-field border border-slate-300 px-2 py-1.5 text-xs text-slate-900"
               placeholder="For example: the project was postponed by the end client."
             />
             <p className="mt-1 text-[11px] text-slate-500">At least {CANCEL_REASON_MIN_LENGTH} characters.</p>
@@ -2440,7 +2440,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setConfirmCancelOpen(false)}
-                className="px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
+                className="px-3 py-2 rounded-btn text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
               >
                 Keep inquiry
               </button>
@@ -2452,7 +2452,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   setConfirmCancelOpen(false);
                   void handleCancel(cancelReason);
                 }}
-                className="px-3 py-2 rounded-none text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                className="px-3 py-2 rounded-btn text-xs font-bold text-white bg-red-600 hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {cancelNeedsSales ? 'Send cancel request' : 'Cancel inquiry'}
               </button>
@@ -2462,7 +2462,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       )}
       {confirmDiscardOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
-          <div className="w-full max-w-md rounded-none border border-slate-200 bg-white p-5" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-panel border border-slate-200 bg-white p-5" role="dialog" aria-modal="true">
             <h2 className="text-sm font-bold text-slate-900">
               Discard unsaved changes?
             </h2>
@@ -2473,7 +2473,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setConfirmDiscardOpen(false)}
-                className="px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
+                className="px-3 py-2 rounded-btn text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50"
               >
                 Keep editing
               </button>
@@ -2483,7 +2483,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   setConfirmDiscardOpen(false);
                   handleDiscardHeader();
                 }}
-                className="px-3 py-2 rounded-none text-xs font-bold text-white bg-brand-900 hover:bg-brand-900"
+                className="px-3 py-2 rounded-btn text-xs font-bold text-white bg-brand-900 hover:bg-brand-900"
               >
                 Discard changes
               </button>
@@ -2494,7 +2494,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
       {!isCustomer && v2Quotation && (
         <div className="eq-panel flex flex-wrap items-center gap-2 px-4 py-2.5" data-testid="internal-offer-documents">
-          <span className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#003d7c]">
+          <span className="text-[12px] font-bold text-brand-700">
             Offer {internalOfferNumberLabel(v2Quotation)} · {offerStatusLabel(v2Quotation)}
           </span>
           <QuotationVersionLabel quotation={v2Quotation} inquiry={inquiry} />
@@ -2502,7 +2502,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         </div>
       )}
       {isCustomer && inquiry && portalLifecycle === 'ACCEPTED' && (
-        <div className="rounded-none border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+        <div className="rounded-panel border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
           {typeof revisionMeta.supersededByVersion === 'number' || typeof revisionMeta.supersededByVersion === 'string'
             ? `Superseded by V${revisionMeta.supersededByVersion}.`
             : canCreateRevision
@@ -2514,7 +2514,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         <div
           role="status"
           data-testid="inquiry-cancel-request-notice"
-          className={`rounded-none border px-4 py-3 text-sm ${
+          className={`rounded-panel border px-4 py-3 text-sm ${
             cancelRequestNotice.tone === 'pending' ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-slate-300 bg-slate-50 text-slate-800'
           }`}
         >
@@ -2523,7 +2523,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         </div>
       )}
       {isCustomer && isDraftRevision && (
-        <div className="rounded-none border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-950">
+        <div className="rounded-panel border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-950">
           {`Revision of V${Math.max(1, (inquiry?.versionNo || 2) - 1)}${revisionMeta.revisionReason ? ` · Reason: ${String(revisionMeta.revisionReason)}` : ''}`}
           {inquiry && portalInquiryHeaderLocked(inquiry) ? (
             <span className="mt-1 block text-[13px] text-slate-600" data-testid="inquiry-header-locked-note">
@@ -2535,12 +2535,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {revisionDialogOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4">
           <div
-            className="w-full max-w-md rounded-none bg-white p-5"
+            className="w-full max-w-md rounded-panel bg-white p-5"
             {...(isCustomer ? {} : { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'copy-version-title', 'data-testid': 'copy-version-dialog' })}
           >
             <h2 className="text-base font-bold text-slate-900" {...(isCustomer ? {} : { id: 'copy-version-title' })}>{isCustomer ? 'Edit makes a new version' : 'Copy to new version'}</h2>
             {isCustomer && (
-              <div className="mt-2 border-l-2 border-[#0050a2] bg-[#f5f8fc] px-3 py-2 text-[13px] text-slate-700" data-testid="edit-new-version-explainer">
+              <div className="mt-2 border-l-2 border-brand-500 bg-brand-surface px-3 py-2 text-[13px] text-slate-700" data-testid="edit-new-version-explainer">
                 <p>
                   {inquiry ? <VersionLabel version={inquiry} /> : null} was approved and sent to Sales, so your changes go into a new
                   version.
@@ -2564,19 +2564,19 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               </p>
             )}
             <textarea
-              className="mt-3 w-full rounded-none border border-slate-200 p-3 text-sm"
+              className="mt-3 w-full rounded-field border border-slate-200 p-3 text-sm"
               rows={3}
               value={revisionReason}
               onChange={(event) => setRevisionReason(event.target.value)}
               placeholder="Reason"
             />
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" className="rounded-none px-3 py-2 text-xs font-bold text-slate-600" onClick={() => setRevisionDialogOpen(false)}>
+              <button type="button" className="rounded-btn px-3 py-2 text-xs font-bold text-slate-600" onClick={() => setRevisionDialogOpen(false)}>
                 Close
               </button>
               <button
                 type="button"
-                className="rounded-none bg-brand-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+                className="rounded-btn bg-brand-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
                 disabled={revisionBusy || (Boolean(versionView?.copyNeedsReason) && !revisionReason.trim())}
                 onClick={() => void handleCreateRevision()}
               >
@@ -2695,8 +2695,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               {!commercialFiguresPending &&
                 commercialTotals.grandTotal != null &&
                 inquiryFinancialTotalReady(headerForm?.copperPriceRate, headerForm?.aluminiumPriceRate, requiredMetals) && (
-                <div className="rounded-none border border-emerald-200 bg-emerald-50 px-3 py-1.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">Grand Total</p>
+                <div className="rounded-panel border border-emerald-200 bg-emerald-50 px-3 py-1.5">
+                  <p className="text-[10px] font-bold text-emerald-700">Grand Total</p>
                   <p className="text-sm font-black tabular-nums text-emerald-900">
                     {formatCommercialMoney(commercialTotals.grandTotal)}
                   </p>
@@ -2712,7 +2712,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 />
               )}
               {salesOrder.existingNumber && (
-                <span className="rounded-none border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-emerald-800">
+                <span className="rounded-chip border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-mono text-xs font-bold tabular-nums text-emerald-800">
                   Sales Order {salesOrder.existingNumber}
                 </span>
               )}
@@ -2757,7 +2757,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   type="button"
                   onClick={() => void saveHeader()}
                   disabled={savingHeader}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-blue-600 text-blue-700 bg-blue-50/50 hover:bg-blue-50 disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-btn text-xs font-bold border border-blue-600 text-blue-700 bg-blue-50/50 hover:bg-blue-50 disabled:opacity-50 transition-colors"
                 >
                   <Save className="h-3.5 w-3.5 text-blue-600" />
                   <span>{savingHeader ? 'Saving…' : 'Save'}</span>
@@ -2767,7 +2767,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     type="button"
                     onClick={handleDiscardHeader}
                     disabled={savingHeader}
-                    className="inline-flex items-center px-3.5 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 transition-colors"
+                    className="inline-flex items-center px-3.5 py-2 rounded-btn text-xs font-bold border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 transition-colors"
                   >
                     Discard
                   </button>
@@ -2782,7 +2782,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   setTab('workflow_status');
                   document.getElementById('inquiry-workspace')?.scrollIntoView({ behavior: 'smooth' });
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/80 hover:bg-brand-100 transition-colors shadow-xs"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/80 hover:bg-brand-100 transition-colors shadow-xs"
                 title="Open Workflow Status Tab"
               >
                 <GitBranch className="h-3.5 w-3.5 text-brand-600" />
@@ -2805,7 +2805,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                         : 'Automatic engineering validation, costing, pricing, financial offer, and quotation draft'
                       : 'Calculate all cable lines'
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-btn text-xs font-bold bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 {costingLoading ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -2837,7 +2837,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             ) : null}
 
             {isCustomer && !costingLoading && vipCalcResult?.pricingWarning && (
-              <div role="status" className="w-full mt-2 rounded-none border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+              <div role="status" className="w-full mt-2 rounded-panel border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
                 <div className="flex items-center gap-1.5 font-bold">
                   <AlertTriangle className="h-3.5 w-3.5" />
                   Warning: {vipCalcResult.pricingWarning.message}
@@ -2849,7 +2849,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             )}
 
             {!isCustomer && !costingLoading && vipCalcResult?.unpricedMaterials && vipCalcResult.unpricedMaterials.length > 0 && (
-              <div className="w-full mt-2 rounded-none border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+              <div className="w-full mt-2 rounded-panel border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
                 <div className="flex items-center gap-1.5 font-bold mb-2">
                   <AlertTriangle className="h-3.5 w-3.5" />
                   Partial price. These raw materials have no configured price and were excluded from the total.
@@ -2866,7 +2866,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             )}
 
             {!isCustomer && vipCalcResult && vipCalcResult.status === 'COMPLETED' && vipCalcResult.optionalWarnings.length > 0 && (
-              <div className="w-full mt-2 rounded-none border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950">
+              <div className="w-full mt-2 rounded-panel border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950">
                 <div className="flex items-center gap-1.5 font-bold mb-2">
                   <AlertTriangle className="h-3.5 w-3.5" />
                   Calculate complete — optional costs defaulted to zero
@@ -2889,7 +2889,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             )}
 
             {!isCustomer && vipCalcResult && vipCalcResult.status !== 'COMPLETED' && (
-              <div className="w-full mt-2 rounded-none border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950">
+              <div className="w-full mt-2 rounded-panel border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-950">
                 <div className="flex items-center gap-1.5 font-bold mb-2">
                   <ShieldAlert className="h-3.5 w-3.5" />
                   Calculate blocked — readiness gates
@@ -2912,7 +2912,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 type="button"
                 onClick={() => void handleSubmit()}
                 title="Submit inquiry"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-none text-xs font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white shadow-sm transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-btn text-xs font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white shadow-sm transition-colors"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>Submit</span>
@@ -2925,7 +2925,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 onClick={() => setRevisionDialogOpen(true)}
                 disabled={!canCreateRevision}
                 title={versionView.copyBlockedReason || 'Copy this version to a new version'}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-btn text-xs font-bold border border-brand-200 text-brand-700 bg-brand-50/50 hover:bg-brand-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Copy to new version</span>
@@ -2949,13 +2949,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setShowMoreMenu((v) => !v)}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-btn text-xs font-bold border border-slate-200 text-slate-700 hover:bg-slate-50 transition-colors"
               >
                 <MoreHorizontal className="h-4 w-4" />
                 <span>More</span>
               </button>
               {showMoreMenu && (
-                <div className="absolute right-0 mt-1.5 w-48 rounded-none border border-slate-200 bg-white shadow-xl z-30 py-1.5 text-xs">
+                <div className="absolute right-0 mt-1.5 w-48 rounded-panel border border-slate-200 bg-white shadow-xl z-30 py-1.5 text-xs">
                   <button
                     type="button"
                     onClick={() => {
@@ -3188,7 +3188,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <div data-tour="inquiry-header-cards" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="eq-panel eq-panel-pad">
-                <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">{noun} Status</p>
+                <p className="text-slate-500 text-[11px] font-semibold">{noun} Status</p>
                 <div className="mt-1.5">
                   <StatusBadge status={inquiry.status} label={formatInquiryStatus(inquiry.status, inquiry.commercialMetadata)} />
                 </div>
@@ -3198,14 +3198,14 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 </div>
               </div>
               <div className="eq-panel eq-panel-pad">
-                <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Commercial Terms</p>
+                <p className="text-slate-500 text-[11px] font-semibold">Commercial Terms</p>
                 <p className="font-bold text-sm text-slate-900 mt-1">{inquiry.incoterms || '—'}</p>
                 <p className="text-slate-500 text-[11px] truncate mt-0.5">
                   {inquiry.commercialMetadata?.deliveryDestination ? String(inquiry.commercialMetadata.deliveryDestination) : 'Destination not set'}
                 </p>
               </div>
               <div data-tour="inquiry-metal-prices" className="eq-panel eq-panel-pad">
-                <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Metal Pricing Baseline</p>
+                <p className="text-slate-500 text-[11px] font-semibold">Metal Pricing Baseline</p>
                 <p className="font-bold text-sm text-slate-900 mt-1">
                   Cu: ${inquiry.commercialMetadata?.copperPriceRate ? Number(inquiry.commercialMetadata.copperPriceRate).toLocaleString() : '—'} / MT
                 </p>
@@ -3214,7 +3214,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 </p>
               </div>
               <div className="eq-panel eq-panel-pad">
-                <p className="text-slate-500 text-[11px] font-semibold uppercase tracking-wider">Requirements Summary</p>
+                <p className="text-slate-500 text-[11px] font-semibold">Requirements Summary</p>
                 <p className="font-bold text-sm text-brand-800 mt-1">
                   {inquiry.lines?.length || 0} line(s) · {summary?.totalLength.toLocaleString() || 0} m
                 </p>
@@ -3227,7 +3227,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setTab('lines')}
-                className="p-3 rounded-none border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
+                className="p-3 rounded-btn border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
               >
                 <p className="font-bold text-slate-800">Cables ({inquiry.lines?.length || 0})</p>
                 <p className="text-slate-500 text-[10px] mt-0.5">Manage line items</p>
@@ -3235,7 +3235,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setTab(allowedTabIds.includes('cutting') ? 'cutting' : 'drum_plan')}
-                className="p-3 rounded-none border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
+                className="p-3 rounded-btn border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
               >
                 <p className="font-bold text-slate-800">Cutting Schedule</p>
                 <p className="text-slate-500 text-[10px] mt-0.5">Multi-drum lengths</p>
@@ -3243,7 +3243,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setTab('drum_plan')}
-                className="p-3 rounded-none border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
+                className="p-3 rounded-btn border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
               >
                 <p className="font-bold text-slate-800">Drums</p>
                 <p className="text-slate-500 text-[10px] mt-0.5">Packing specs</p>
@@ -3252,7 +3252,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 type="button"
                 data-tour="inquiry-container-study"
                 onClick={() => setTab('container_study')}
-                className="p-3 rounded-none border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
+                className="p-3 rounded-btn border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
               >
                 <p className="font-bold text-slate-800">Container Study</p>
                 <p className="text-slate-500 text-[10px] mt-0.5">Physical drum packing</p>
@@ -3260,7 +3260,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setTab('technical_offer')}
-                className="p-3 rounded-none border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
+                className="p-3 rounded-btn border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
               >
                 <p className="font-bold text-slate-800">Technical Offer</p>
                 <p className="text-slate-500 text-[10px] mt-0.5">Line datasheets</p>
@@ -3268,7 +3268,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setTab('documents')}
-                className="p-3 rounded-none border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
+                className="p-3 rounded-btn border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
               >
                 <p className="font-bold text-slate-800">Documents ({countInquiryWorkspaceDocuments(inquiry)})</p>
                 <p className="text-slate-500 text-[10px] mt-0.5">Commercial files</p>
@@ -3276,7 +3276,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setTab('quotation')}
-                className="p-3 rounded-none border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
+                className="p-3 rounded-btn border border-slate-200 bg-slate-50/50 hover:bg-blue-50/50 hover:border-blue-200 text-left transition-colors"
               >
                 <p className="font-bold text-slate-800">Quotations ({inquiry.quotations?.length || 0})</p>
                 <p className="text-slate-500 text-[10px] mt-0.5">View revisions</p>
@@ -3331,14 +3331,14 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     value={lineSearch}
                     onChange={(e) => setLineSearch(e.target.value)}
                     placeholder="Search in lines…"
-                    className="w-full pl-8 pr-3 py-1.5 rounded-none border border-slate-200 text-xs placeholder-slate-400 focus:outline-none focus:border-blue-500 bg-white"
+                    className="w-full pl-8 pr-3 py-1.5 rounded-field border border-slate-200 text-xs placeholder-slate-400 focus:outline-none focus:border-blue-500 bg-white"
                   />
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setShowLineColumns((v) => !v)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-none border text-xs font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn border text-xs font-semibold transition-colors ${
                     showLineColumns
                       ? 'border-blue-500 text-blue-600 bg-blue-50'
                       : 'border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -3353,7 +3353,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
 
             {/* Inline Column Visibility Checkbox Row */}
             {showLineColumns && (
-              <div className="p-3 bg-slate-50/80 border border-slate-200 rounded-none space-y-2 text-xs animate-in fade-in">
+              <div className="p-3 bg-slate-50/80 border border-slate-200 rounded-panel space-y-2 text-xs animate-in fade-in">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-700 flex items-center gap-1.5 text-[11px]">
                     <SlidersHorizontal className="h-3.5 w-3.5 text-blue-600" />
@@ -3404,7 +3404,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               setLinePref(nextPref);
                               saveLineColumnPreference(nextPref, prefUserId);
                             }}
-                            className="rounded-none border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50 h-3.5 w-3.5"
+                            className="rounded-field border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50 h-3.5 w-3.5"
                           />
                           <span className={`text-[11px] ${isChecked ? 'font-semibold text-slate-800' : 'text-slate-400'}`}>
                             {col.label}
@@ -3450,7 +3450,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                           type="checkbox"
                           checked={filteredLines.length > 0 && selectedLineIds.size === filteredLines.length}
                           onChange={toggleAllLines}
-                          className="rounded-none border-slate-300 text-blue-600 focus:ring-blue-500"
+                          className="rounded-field border-slate-300 text-blue-600 focus:ring-blue-500"
                         />
                       </th>
                       {visibleLineColumns
@@ -3471,7 +3471,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       <tr>
                         <td colSpan={visibleLineColumns.length + 3} className="py-14 text-center">
                           <div className="flex flex-col items-center justify-center space-y-3">
-                            <div className="w-14 h-14 rounded-none bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shadow-sm">
+                            <div className="w-14 h-14 rounded-panel bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shadow-sm">
                               <WoodenDrumIcon className="h-7 w-7" />
                             </div>
                             <div>
@@ -3484,7 +3484,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               <button
                                 type="button"
                                 onClick={() => void addLine()}
-                                className="px-4 py-2 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-colors"
+                                className="px-4 py-2 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-colors"
                               >
                                 Add Cable
                               </button>
@@ -3511,7 +3511,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               type="checkbox"
                               checked={selectedLineIds.has(line.id)}
                               onChange={() => toggleLineSelection(line.id)}
-                              className="rounded-none border-slate-300 text-blue-600 focus:ring-blue-500"
+                              className="rounded-field border-slate-300 text-blue-600 focus:ring-blue-500"
                             />
                           </td>
                           {visibleLineColumns
@@ -3545,7 +3545,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 <button
                                   type="button"
                                   onClick={() => openLineEditor(line)}
-                                  className="p-1.5 rounded-none text-slate-400 hover:text-blue-600 hover:bg-slate-100 transition-colors"
+                                  className="p-1.5 rounded-btn text-slate-400 hover:text-blue-600 hover:bg-slate-100 transition-colors"
                                   title="Edit Line"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
@@ -3553,7 +3553,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 <button
                                   type="button"
                                   onClick={() => setScheduleLineId(line.id)}
-                                  className="p-1.5 rounded-none text-slate-400 hover:text-blue-600 hover:bg-slate-100 transition-colors"
+                                  className="p-1.5 rounded-btn text-slate-400 hover:text-blue-600 hover:bg-slate-100 transition-colors"
                                   title="Cutting"
                                 >
                                   <Ruler className="h-3.5 w-3.5" />
@@ -3561,7 +3561,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 <button
                                   type="button"
                                   onClick={() => void deleteLine(line.id)}
-                                  className="p-1.5 rounded-none text-slate-400 hover:text-red-600 hover:bg-slate-100 transition-colors"
+                                  className="p-1.5 rounded-btn text-slate-400 hover:text-red-600 hover:bg-slate-100 transition-colors"
                                   title="Delete Line"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
@@ -3622,7 +3622,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               </div>
 
               {isEditable && jwtToken && (
-                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer shadow-sm transition-colors">
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-field bg-blue-600 hover:bg-blue-700 text-white font-bold cursor-pointer shadow-sm transition-colors">
                   <Upload className="h-3.5 w-3.5" />
                   <span>Upload File</span>
                   <input
@@ -3662,7 +3662,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        className="px-2.5 py-1.5 rounded-none border border-slate-200 text-blue-600 font-bold hover:bg-slate-50"
+                        className="px-2.5 py-1.5 rounded-btn border border-slate-200 text-blue-600 font-bold hover:bg-slate-50"
                         onClick={() => jwtToken && inquiry && void downloadInquiryAttachment(jwtToken, inquiry.id, att)}
                       >
                         Download
@@ -3670,7 +3670,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       {isEditable && (
                         <button
                           type="button"
-                          className="p-1.5 rounded-none border border-red-200 text-red-600 hover:bg-red-50"
+                          className="p-1.5 rounded-btn border border-red-200 text-red-600 hover:bg-red-50"
                           onClick={() =>
                             jwtToken &&
                             inquiry &&
@@ -3707,7 +3707,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               {(inquiry.lines || []).map((line) => {
                 const offerAtts = (line.attachments || []).filter((a) => a.kind === 'TECHNICAL_OFFER');
                 return (
-                  <div key={line.id} className="p-3.5 rounded-none border border-slate-200 bg-slate-50/40 space-y-2">
+                  <div key={line.id} className="p-3.5 rounded-field border border-slate-200 bg-slate-50/40 space-y-2">
                     <div className="flex items-center justify-between">
                       <p className="font-bold text-slate-800">
                         Line {line.lineNumber}: {line.cableDescription}
@@ -3788,7 +3788,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 <button
                   type="button"
                   onClick={() => void handleGenerateQuotation()}
-                  className="px-3.5 py-2 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-sm"
+                  className="px-3.5 py-2 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold shadow-sm"
                 >
                   Generate Quotation
                 </button>
@@ -3882,12 +3882,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             <h3 className="font-bold text-slate-800">{noun} Notes & Remarks</h3>
             <div className="space-y-3">
-              <div className="p-3.5 rounded-none border border-slate-200 bg-slate-50">
+              <div className="p-3.5 rounded-field border border-slate-200 bg-slate-50">
                 <p className="font-bold text-slate-700 mb-1">Customer Remarks</p>
                 <p className="text-slate-600">{inquiry.notes || 'No customer remarks entered.'}</p>
               </div>
               {!isCustomer && (
-                <div className="p-3.5 rounded-none border border-blue-200 bg-blue-50/50">
+                <div className="p-3.5 rounded-field border border-blue-200 bg-blue-50/50">
                   <p className="font-bold text-blue-900 mb-1">Internal Sales Comments</p>
                   <p className="text-blue-800">
                     {typeof inquiry.commercialMetadata?.salesComments === 'string'
@@ -3952,7 +3952,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           <div className="p-4 sm:p-5 space-y-4 text-xs">
             {isCustomer ? (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-none bg-emerald-50 border border-emerald-200">
+                <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-panel bg-emerald-50 border border-emerald-200">
                   <div>
                     <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
                       <Calculator className="h-4 w-4 text-emerald-600" />
@@ -3967,7 +3967,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       type="button"
                       disabled={costingLoading || (inquiry.lines || []).length === 0}
                       onClick={() => void runCalculateInquiry()}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-none text-xs font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-btn text-xs font-bold bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white disabled:opacity-50"
                     >
                       <Zap className={`h-3.5 w-3.5 ${costingLoading ? 'animate-bounce' : ''}`} />
                       <span>{costingLoading ? 'Calculating…' : 'Calculate Costing Now'}</span>
@@ -3981,7 +3981,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             document.getElementById('inquiry-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                           }, 60);
                         }}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-none text-xs font-bold bg-brand-600 hover:bg-brand-700 text-white"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-btn text-xs font-bold bg-brand-600 hover:bg-brand-700 text-white"
                       >
                         <span>Proceed to Quotation Offer</span>
                       </button>
@@ -4056,7 +4056,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 )}
                 {(inquiry.commercialMetadata?.copperPriceRate != null ||
                   inquiry.commercialMetadata?.aluminiumPriceRate != null) && (
-                  <div className="rounded-none border border-slate-200 bg-slate-50/50 p-3 text-[11px] text-slate-600">
+                  <div className="rounded-panel border border-slate-200 bg-slate-50/50 p-3 text-[11px] text-slate-600">
                     <p className="font-bold text-slate-700 mb-1">Reference metal rates (commercial inputs)</p>
                     <p>
                       Cu:{' '}
@@ -4096,7 +4096,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     <select
                       value={costingLineId || ''}
                       onChange={(e) => setCostingLineId(e.target.value)}
-                      className="rounded-none border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
+                      className="rounded-field border border-slate-200 bg-white px-3 py-2 text-xs font-semibold"
                     >
                       {(inquiry.lines || []).map((line) => (
                         <option key={line.id} value={line.id}>
@@ -4109,7 +4109,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                         type="button"
                         disabled={costingLoading}
                         onClick={() => void runCalculateCost(costingLineId)}
-                        className="px-3 py-2 rounded-none bg-blue-600 text-white font-bold flex items-center gap-1.5 hover:bg-blue-700 disabled:opacity-50"
+                        className="px-3 py-2 rounded-btn bg-blue-600 text-white font-bold flex items-center gap-1.5 hover:bg-blue-700 disabled:opacity-50"
                       >
                         <Calculator className="h-3.5 w-3.5" />
                         <span>{costingLoading ? 'Calculating…' : 'Recalculate Line'}</span>
@@ -4146,7 +4146,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     </div>
 
                     {Array.isArray(costingBreakdown.materialBreakdown) && costingBreakdown.materialBreakdown.length > 0 && (
-                      <div className="border border-slate-200 rounded-none overflow-hidden">
+                      <div className="border border-slate-200 rounded-panel overflow-hidden">
                         <table className="w-full text-left text-xs">
                           <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                             <tr>
@@ -4195,7 +4195,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               />
             )}
             <div className="flex justify-end">
-              <div className="px-3.5 py-1.5 rounded-none bg-blue-50 border border-blue-200 text-blue-800 font-bold text-xs">
+              <div className="px-3.5 py-1.5 rounded-field bg-blue-50 border border-blue-200 text-blue-800 font-bold text-xs">
                 Total Length: {summary?.totalLength.toLocaleString() || 0} m · {summary?.totalQty || 0} drums
               </div>
             </div>
@@ -4219,7 +4219,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               Line #{line.lineNumber}
                             </span>
                             {line.materialNumber && (
-                              <span className="font-mono text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-none">
+                              <span className="font-mono text-[11px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-chip">
                                 {line.materialNumber}
                               </span>
                             )}
@@ -4239,7 +4239,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             <button
                               type="button"
                               onClick={() => setScheduleLineId(line.id)}
-                              className="px-3 py-1.5 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs transition-colors flex items-center gap-1.5 shrink-0"
+                              className="px-3 py-1.5 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs transition-colors flex items-center gap-1.5 shrink-0"
                             >
                               <Ruler className="h-3.5 w-3.5" />
                               <span>Edit</span>
@@ -4249,7 +4249,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                       </div>
 
                       {schedule && schedule.rows.length > 0 ? (
-                        <div className="border border-slate-100 rounded-none overflow-hidden bg-slate-50/50">
+                        <div className="border border-slate-100 rounded-panel overflow-hidden bg-slate-50/50">
                           <table className="w-full text-left text-[11px]">
                             <thead className="bg-slate-100/70 text-slate-600 font-bold border-b border-slate-200">
                               <tr>
@@ -4283,7 +4283,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                           </table>
                         </div>
                       ) : (
-                        <div className="p-2.5 rounded-none bg-slate-50 text-slate-600 text-xs flex items-center justify-between">
+                        <div className="p-2.5 rounded-field bg-slate-50 text-slate-600 text-xs flex items-center justify-between">
                           <span>Single cut length: <strong className="font-bold">{Number(line.cuttingLengthMeters || line.requestedLengthMeters).toLocaleString()} m</strong> &times; <strong className="font-bold">{line.requestedQuantity} drums</strong></span>
                           <span className="text-[11px] text-slate-400">Drum: {line.drumType || 'Standard'}</span>
                         </div>
@@ -4493,7 +4493,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {/* Missing Items Submission Blocker Modal */}
       {showMissingModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/50 p-4 animate-in fade-in">
-          <div className="bg-white rounded-none max-w-md w-full p-5 border border-slate-200 space-y-4">
+          <div className="bg-white rounded-panel max-w-md w-full p-5 border border-slate-200 space-y-4">
             <div className="flex items-center gap-2.5 text-amber-600 pb-2 border-b border-slate-100">
               <AlertTriangle className="h-5 w-5" />
               <h3 className="font-bold text-base text-slate-900">Missing Information</h3>
@@ -4503,7 +4503,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             </p>
             <ul className="space-y-1.5 text-xs text-slate-700">
               {submitMissingItems.map((item, i) => (
-                <li key={i} className="flex items-start gap-2 bg-amber-50 p-2 rounded-none border border-amber-100">
+                <li key={i} className="flex items-start gap-2 bg-amber-50 p-2 rounded-field border border-amber-100">
                   <span className="text-amber-600 font-bold">•</span>
                   <span>
                     {item.label}
@@ -4516,7 +4516,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               <button
                 type="button"
                 onClick={() => setShowMissingModal(false)}
-                className="px-4 py-2 rounded-none bg-brand-900 text-white font-bold text-xs"
+                className="px-4 py-2 rounded-btn bg-brand-900 text-white font-bold text-xs"
               >
                 Got It
               </button>
@@ -4528,7 +4528,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       {/* Submit Confirmation Modal */}
       {showSubmitModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/50 p-4 animate-in fade-in">
-          <div className="bg-white rounded-none max-w-md w-full p-5 border border-slate-200 space-y-4">
+          <div className="bg-white rounded-panel max-w-md w-full p-5 border border-slate-200 space-y-4">
             <div className="flex items-center gap-2.5 text-emerald-600 pb-2 border-b border-slate-100">
               <Send className="h-5 w-5" />
               <h3 className="font-bold text-base text-slate-900">{noun === 'Quotation' ? 'Submit Quotation' : 'Submit Commercial Inquiry'}</h3>
@@ -4542,7 +4542,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 type="button"
                 onClick={() => setShowSubmitModal(false)}
                 disabled={submitting}
-                className="px-4 py-2 rounded-none border border-slate-200 text-slate-600 font-semibold text-xs hover:bg-slate-50"
+                className="px-4 py-2 rounded-btn border border-slate-200 text-slate-600 font-semibold text-xs hover:bg-slate-50"
               >
                 Cancel
               </button>
@@ -4550,7 +4550,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 type="button"
                 onClick={() => void confirmSubmit()}
                 disabled={submitting}
-                className="px-4 py-2 rounded-none bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5"
+                className="px-4 py-2 rounded-btn bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5"
               >
                 {submitting && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
                 <span>{submitting ? 'Submitting…' : 'Confirm Submit'}</span>
@@ -4604,7 +4604,7 @@ function CanceledVersionBanner({ inquiry }: { inquiry: CommercialInquiryDto }) {
   const summary = Array.isArray(meta.supersededChangeSummary) ? (meta.supersededChangeSummary as VersionChangeItem[]) : [];
   const lines = formatVersionChangeLines(summary);
   return (
-    <div className="rounded-none border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+    <div className="rounded-panel border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
       <p className="font-semibold">
         <VersionLabel version={inquiry} className="me-1.5" />
         This version was cancelled

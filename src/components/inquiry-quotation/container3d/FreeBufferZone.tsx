@@ -77,8 +77,8 @@ export function FreeBufferZone({
         gapSize={0.06}
       />
       <Html position={[center, cardY, width / 2]} center zIndexRange={[30, 0]} style={{ pointerEvents: 'none', whiteSpace: 'nowrap' }}>
-        <div className="rounded-none border border-emerald-300/40 bg-brand-900/80 px-3 py-1.5 text-center">
-          <p className="text-[9px] font-bold tracking-[0.16em] text-emerald-200">FREE BUFFER</p>
+        <div className="rounded-panel border border-emerald-300/40 bg-brand-900/80 px-3 py-1.5 text-center">
+          <p className="text-[9px] font-bold text-emerald-200">FREE BUFFER</p>
           <p className="text-base font-black leading-tight text-white">{remaining.toFixed(2)} m</p>
           <p className="text-[10px] font-semibold text-cyan-200">{percent}% loaded</p>
         </div>

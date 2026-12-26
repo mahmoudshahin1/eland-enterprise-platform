@@ -49,11 +49,11 @@ export const UrgentRequestsPanel: React.FC<Props> = ({ token, onOpenQuotation, o
     <section className="eq-card m-3 space-y-2 p-3 text-[13px]" aria-label="Urgent requests waiting for you" data-testid="urgent-requests-panel">
       <h3 className="font-semibold text-brand-900">Urgent requests waiting for your decision ({rows?.length ?? 0})</h3>
       {error && <p className="text-red-700" role="alert">{error}</p>}
-      <ul className="divide-y divide-[#ccdcec]">
+      <ul className="divide-y divide-line">
         {(rows ?? []).map((row) => (
           <li key={row.id} className="space-y-1 py-2" data-testid="urgent-request-row">
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="font-mono font-semibold text-[#0050a2] hover:underline" onClick={() => onOpenQuotation(row.inquiryId)} data-testid="urgent-request-open-quotation">
+              <button type="button" className="font-mono font-semibold text-brand-500 hover:underline" onClick={() => onOpenQuotation(row.inquiryId)} data-testid="urgent-request-open-quotation">
                 {row.inquiryNumber} V{row.versionNo}
               </button>
               <span>{row.customerName}</span>

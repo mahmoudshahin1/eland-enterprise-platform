@@ -94,12 +94,12 @@ export const BusinessRulesPanel: React.FC<{ api: Api; rules: BusinessRuleRow[]; 
         <p className="mt-1 text-[13px] text-slate-600">A change works from the next action on. Quotations already costed keep their cost.</p>
       </div>
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert" data-testid="business-rules-error">{error}</p>}
-      {notice && <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#0050a2]" role="status" data-testid="business-rules-notice">{notice}</p>}
-      <ul className="divide-y divide-[#ccdcec] border border-[#ccdcec]">
+      {notice && <p className="border border-line bg-brand-surface px-3 py-2 text-[13px] text-brand-500" role="status" data-testid="business-rules-notice">{notice}</p>}
+      <ul className="divide-y divide-line border border-line">
         {rules.map((r) => (
           <li key={r.key} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
             <div className="min-w-[260px] flex-1">
-              <p className="text-[14px] font-semibold text-[#002f60]">{r.rule!.label}</p>
+              <p className="text-[14px] font-semibold text-ink">{r.rule!.label}</p>
               <p className="text-[13px] text-slate-600">{r.rule!.help}</p>
             </div>
             {typeof r.valueJson === 'boolean' ? (
@@ -115,14 +115,14 @@ export const BusinessRulesPanel: React.FC<{ api: Api; rules: BusinessRuleRow[]; 
       </ul>
 
       <div className="space-y-2">
-        <h3 className="font-bold text-[#002f60]">Weight of one m2 of each tape</h3>
+        <h3 className="font-bold text-ink">Weight of one m2 of each tape</h3>
         <p className="text-[13px] text-slate-600">
           Tapes are used by the m2 and priced by the kg. Until its real weight is entered, a tape is costed with the approximate weight below, if that is on.
           {missing > 0 ? ` ${missing} of ${materials!.length} ${missing === 1 ? 'has' : 'have'} no weight yet.` : ''}
         </p>
         {materials && materials.length === 0 && <p className="text-[13px] text-slate-600">No material is used by the m2.</p>}
         {materials && materials.length > 0 && (
-          <div className="overflow-x-auto border border-[#ccdcec]">
+          <div className="overflow-x-auto border border-line">
             <table className="eq-table" data-testid="square-metre-materials">
               <thead>
                 <tr><th>Code</th><th>Description</th><th className="eq-num">Cables</th><th>Weight of one m2</th></tr>
@@ -135,7 +135,7 @@ export const BusinessRulesPanel: React.FC<{ api: Api; rules: BusinessRuleRow[]; 
                     <td className="eq-num">{m.cables}</td>
                     <td>
                       <FigureField name={`Weight of one m2 of ${m.code}`} value={m.kgPerM2 === null ? '' : String(m.kgPerM2)} unit="kg" busy={busy} testId={`m2-${m.code}`} onSave={(text) => saveWeight(m, text)} />
-                      {m.kgPerM2 === null && <div className="mt-1 text-[12px] text-[#9a3412]">{m.approximateKgPerM2 ? `Approximate now: ${m.approximateKgPerM2} kg` : 'Left out of the cost'}</div>}
+                      {m.kgPerM2 === null && <div className="mt-1 text-[12px] text-accent-700">{m.approximateKgPerM2 ? `Approximate now: ${m.approximateKgPerM2} kg` : 'Left out of the cost'}</div>}
                     </td>
                   </tr>
                 ))}

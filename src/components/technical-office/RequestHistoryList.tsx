@@ -33,17 +33,17 @@ export const RequestHistoryList: React.FC<{ detail: CustomCableDetailDto & { eve
     return <p className="py-2 text-[13px] eq-muted">No workflow events recorded yet.</p>;
   }
   return (
-    <div className="divide-y divide-[#e6eef7] text-[13px]" data-testid="to-run-history">
+    <div className="divide-y divide-line text-[13px]" data-testid="to-run-history">
       <h3 className="eq-h2 pb-2">Run history</h3>
       {events.map((ev, i) => (
         <div key={ev.id || `ev-${i}`} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
           <div>
-            <p className="font-semibold text-black">
+            <p className="font-semibold text-ink">
               {ev.fromDisplayStatus} → {ev.toDisplayStatus}
             </p>
-            {ev.notes && <p className="mt-0.5 text-[#3373b5]">{ev.notes}</p>}
+            {ev.notes && <p className="mt-0.5 text-muted">{ev.notes}</p>}
             {ev.metadata?.executedViaDelegation && (
-              <span className="mt-1 inline-block border border-[#f05335] bg-[#fff4eb] px-2 py-0.5 text-[11px] text-[#f05335]">
+              <span className="mt-1 inline-block border border-accent-500 bg-accent-50 px-2 py-0.5 text-[11px] text-accent-700">
                 Executed via delegation ({ev.metadata.delegationId})
               </span>
             )}
@@ -56,7 +56,7 @@ export const RequestHistoryList: React.FC<{ detail: CustomCableDetailDto & { eve
       ))}
       {history.map((h, i) => (
         <div key={`h-${i}`} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
-          <p className="font-semibold text-black">
+          <p className="font-semibold text-ink">
             {ACTION_LABEL[h.action] || h.action}
             {h.holderName ? <span className="font-normal text-slate-600"> · {h.holderName}</span> : null}
           </p>

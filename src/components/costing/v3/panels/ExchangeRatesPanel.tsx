@@ -228,7 +228,7 @@ export const ExchangeRatesPanel: React.FC<CostingPanelProps> = ({
                         <CostingTd className="text-xs text-slate-500">{String(r.sourceReference || r.name || '—')}</CostingTd>
                         <CostingTd>
                           <div className="flex items-center gap-1">
-                            <button type="button" className="p-1 text-blue-700 rounded-none hover:bg-blue-50" onClick={() => openEdit(r)}>
+                            <button type="button" className="p-1 text-blue-700 rounded-btn hover:bg-blue-50" onClick={() => openEdit(r)}>
                               <Pencil className="h-4 w-4" />
                             </button>
                             <CostingRowMenu items={[{ label: 'Edit', onClick: () => openEdit(r) }]} />

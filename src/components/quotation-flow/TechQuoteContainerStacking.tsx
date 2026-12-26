@@ -14,8 +14,8 @@ export const TechQuoteContainerStacking: React.FC<{ option: StudyOptionView; con
   const blocked = Boolean(showing && stacked!.pairs.some((p) => p.result === 'CANNOT_STACK'));
   const unchecked = showing ? stacked!.pairs.filter((p) => p.result === 'NOT_CHECKED') : [];
   return (
-    <section className="space-y-2 border border-[#ccdcec] bg-white p-3" data-testid="techquote-container-stacking">
-      <h3 className="text-[12px] font-bold uppercase text-[#002f60]">Stacking</h3>
+    <section className="space-y-2 border border-line bg-white p-3" data-testid="techquote-container-stacking">
+      <h3 className="text-[12px] font-bold text-ink">Stacking</h3>
       <p className="text-[12px] text-slate-600" data-testid="techquote-container-stacking-note">{note}</p>
       {!stacked ? (
         <p className="text-[12px] text-slate-700" data-testid="techquote-container-no-stacking">No drum of this plan can stand on another by calculation: it stays on one layer. The answer for each drum is in the table below.</p>
@@ -43,7 +43,7 @@ export const TechQuoteContainerStacking: React.FC<{ option: StudyOptionView; con
               {stacked.pairs.map((p) => (
                 <li key={`${p.lowerId}-${p.upperId}`}>
                   <StackWord result={p.result} /> · {p.upperLabel} on {p.lowerLabel}
-                  {p.reasons.length > 0 && <span className="text-[#f05335]"> — {p.reasons.join(' ')}</span>}
+                  {p.reasons.length > 0 && <span className="text-accent-700"> — {p.reasons.join(' ')}</span>}
                   {p.missing.length > 0 && <span className="text-amber-700"> — not checked: {p.missing.join('; ')}</span>}
                 </li>
               ))}

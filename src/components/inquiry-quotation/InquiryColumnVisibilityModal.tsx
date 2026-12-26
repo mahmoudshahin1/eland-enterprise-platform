@@ -99,11 +99,11 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/60 p-4 animate-in fade-in">
-      <div className="bg-white rounded-none max-w-lg w-full border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
+      <div className="bg-white rounded-panel max-w-lg w-full border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-none bg-blue-50 text-blue-600 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-field bg-blue-50 text-blue-600 flex items-center justify-center">
               <SlidersHorizontal className="h-5 w-5" />
             </div>
             <div>
@@ -118,7 +118,7 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-none text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+            className="p-1.5 rounded-btn text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
@@ -133,7 +133,7 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search column names..."
-              className="w-full pl-9 pr-3 py-2 rounded-none border border-slate-200 text-xs text-slate-800 placeholder-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+              className="w-full pl-9 pr-3 py-2 rounded-field border border-slate-200 text-xs text-slate-800 placeholder-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
             />
           </div>
 
@@ -142,14 +142,14 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
               <button
                 type="button"
                 onClick={selectAll}
-                className="px-2.5 py-1 rounded-none border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 transition-colors"
+                className="px-2.5 py-1 rounded-btn border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 transition-colors"
               >
                 Select All
               </button>
               <button
                 type="button"
                 onClick={deselectAll}
-                className="px-2.5 py-1 rounded-none border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 transition-colors"
+                className="px-2.5 py-1 rounded-btn border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50 transition-colors"
               >
                 Deselect All
               </button>
@@ -174,7 +174,7 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
             return (
               <label
                 key={col.id}
-                className={`flex items-center justify-between p-2.5 rounded-none cursor-pointer transition-colors ${
+                className={`flex items-center justify-between p-2.5 rounded-field cursor-pointer transition-colors ${
                   isChecked ? 'bg-blue-50/50 hover:bg-blue-50' : 'hover:bg-slate-50'
                 }`}
               >
@@ -184,21 +184,21 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
                     checked={isChecked}
                     disabled={isMandatory}
                     onChange={() => toggleColumn(col)}
-                    className="h-4 w-4 rounded-none border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50"
+                    className="h-4 w-4 rounded-field border-slate-300 text-blue-600 focus:ring-blue-500 disabled:opacity-50"
                   />
                   <div>
                     <span className="font-semibold text-xs text-slate-800">
                       {col.label}
                     </span>
                     {isMandatory && (
-                      <span className="ml-2 px-1.5 py-0.5 rounded-none text-[10px] font-bold bg-slate-100 text-slate-500">
+                      <span className="ml-2 px-1.5 py-0.5 rounded-chip text-[10px] font-bold bg-slate-100 text-slate-500">
                         Locked
                       </span>
                     )}
                   </div>
                 </div>
 
-                <span className="text-[10px] font-mono text-slate-400 uppercase">
+                <span className="text-[10px] font-mono text-slate-400">
                   {col.dataType}
                 </span>
               </label>
@@ -217,7 +217,7 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
           <button
             type="button"
             onClick={resetDefault}
-            className="px-4 py-2 rounded-none border border-slate-200 text-slate-600 font-semibold text-xs hover:bg-slate-100 transition-colors"
+            className="px-4 py-2 rounded-btn border border-slate-200 text-slate-600 font-semibold text-xs hover:bg-slate-100 transition-colors"
           >
             Reset Default
           </button>
@@ -225,14 +225,14 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-none border border-slate-200 text-slate-600 font-semibold text-xs hover:bg-slate-100 transition-colors"
+              className="px-4 py-2 rounded-btn border border-slate-200 text-slate-600 font-semibold text-xs hover:bg-slate-100 transition-colors"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleApply}
-              className="px-5 py-2 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-colors"
+              className="px-5 py-2 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-sm transition-colors"
             >
               Apply & Save
             </button>

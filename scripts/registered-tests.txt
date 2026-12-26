@@ -106,6 +106,7 @@ src/components/internal/packing/PackingMasterPanels.dom.test.tsx
 src/components/internal/packing/TechnicalOfficePackingData.dom.test.tsx
 src/components/layout/BackButton.test.ts
 src/components/layout/PageNotFoundNotice.test.tsx
+src/components/layout/sideMenuState.dom.test.tsx
 src/components/market/MarketPriceRefreshBar.dom.test.tsx
 src/components/profile/NewDesignSwitch.dom.test.tsx
 src/components/quotation-flow/ContainerPlanSummaryViews.dom.test.tsx
@@ -172,6 +173,7 @@ src/components/technical-office/designBomMatchingPanel.test.tsx
 src/components/technical-office/screenRules.test.tsx
 src/components/technical-office/technicalOfficeWork.test.tsx
 src/components/technical-office/vip-cables/VipCableBuildPage.dom.test.tsx
+src/components/ui/shapeA.test.tsx
 src/components/ui/designLayer.test.tsx
 src/components/ui/pilot/DesignPreviewPage.dom.test.tsx
 src/components/ui/useUnsavedChangesGuard.dom.test.tsx
@@ -656,6 +658,7 @@ src/server/numberSequenceCollision.test.ts
 src/server/numberSequenceTransaction.test.ts
 src/server/offerReadNeverPrices.test.ts
 src/server/olderVersionReadOnly.db.test.ts
+src/server/outgoingMailAccess.test.ts
 src/server/packing/linePacking.db.test.ts
 src/server/packing/packingCostingAlarm.db.test.ts
 src/server/packing/packingCustomerProjection.test.ts

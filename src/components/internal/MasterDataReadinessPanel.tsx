@@ -72,7 +72,7 @@ export const MasterDataReadinessPanel: React.FC = () => {
   }
   if (error) {
     return (
-      <div className="p-4 border border-amber-200 bg-amber-50 rounded-none text-xs text-amber-900">
+      <div className="p-4 border border-amber-200 bg-amber-50 rounded-panel text-xs text-amber-900">
         {error}. Sign in as an internal user if the API requires it. Costing is not implemented.
       </div>
     );

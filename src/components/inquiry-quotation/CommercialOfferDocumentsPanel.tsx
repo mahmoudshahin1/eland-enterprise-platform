@@ -43,7 +43,7 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
   const actions = commercialOfferDocumentActions({ issued, isCustomer });
   if (!actions.length) {
     return (
-      <div className="rounded-none border border-slate-200 bg-white p-4">
+      <div className="rounded-panel border border-slate-200 bg-white p-4">
         <h3 className="font-bold text-slate-800">Commercial Offer</h3>
         <p className="mt-1 text-[11px] text-slate-500">
           PDF download is temporarily unavailable. Technical documents stay in this tab.
@@ -69,7 +69,7 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
   };
 
   return (
-    <div className="rounded-none border border-slate-200 bg-white p-4 space-y-3">
+    <div className="rounded-panel border border-slate-200 bg-white p-4 space-y-3">
       <div>
         <h3 className="font-bold text-slate-800">Commercial Offer</h3>
         <p className="mt-0.5 text-[11px] text-slate-500">
@@ -85,7 +85,7 @@ export const CommercialOfferDocumentsPanel: React.FC<CommercialOfferDocumentsPan
             disabled={!hasOffer || !jwtToken || downloadingId === action.id}
             title={hasOffer ? '' : 'Available once the commercial offer is prepared'}
             onClick={() => void handleDownload(action.id, action.draft)}
-            className="inline-flex items-center gap-1.5 rounded-none border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-btn border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" />
             {downloadingId === action.id ? 'Preparing...' : action.label}

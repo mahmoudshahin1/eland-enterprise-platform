@@ -99,9 +99,9 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
 
   if (!drumPlanConfirmed) {
     return (
-      <div className="p-5 rounded-none bg-slate-50 border border-slate-200 opacity-60 text-center space-y-2">
+      <div className="p-5 rounded-panel bg-slate-50 border border-slate-200 opacity-60 text-center space-y-2">
         <Calculator className="h-5 w-5 mx-auto text-slate-500" />
-        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 font-display">
+        <h4 className="text-xs font-bold text-slate-600 font-display">
           Engineering Costing (V2)
         </h4>
         <p className="text-xs text-slate-500 max-w-md mx-auto">
@@ -115,7 +115,7 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
   const gateBlocked = bomGovernanceBlocked || display?.status === 'NOT_READY';
 
   return (
-    <div className="p-5 rounded-none bg-white border border-slate-200 shadow-xs space-y-4 mt-4">
+    <div className="p-5 rounded-panel bg-white border border-slate-200 shadow-xs space-y-4 mt-4">
       <div className="flex items-center justify-between gap-3">
         <div>
           <h4 className="text-sm font-bold text-slate-900 font-display flex items-center gap-2">
@@ -134,7 +134,7 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
       </div>
 
       {bomGovernanceBlocked && (
-        <div className="flex items-start gap-2 p-3 rounded-none bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+        <div className="flex items-start gap-2 p-3 rounded-panel bg-amber-50 border border-amber-200 text-amber-800 text-xs">
           <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
           <div>
             <strong>Gate 2 — BOM governance blocked.</strong>{' '}
@@ -150,7 +150,7 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 p-3 rounded-none bg-error-50 border border-error-200 text-error-700 text-xs">
+        <div className="flex items-start gap-2 p-3 rounded-panel bg-error-50 border border-error-200 text-error-700 text-xs">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           {error}
         </div>
@@ -158,19 +158,19 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
 
       {display && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-          <div className="p-2 rounded-none bg-slate-50">
+          <div className="p-2 rounded-field bg-slate-50">
             <span className="text-slate-500 block">Status</span>
             <strong>{display.status}</strong>
           </div>
-          <div className="p-2 rounded-none bg-slate-50">
+          <div className="p-2 rounded-field bg-slate-50">
             <span className="text-slate-500 block">Material cost</span>
             <strong>{display.materialCost} {display.currency}</strong>
           </div>
-          <div className="p-2 rounded-none bg-slate-50">
+          <div className="p-2 rounded-field bg-slate-50">
             <span className="text-slate-500 block">BOM v</span>
             <strong>{display.lineage?.bomVersion ?? '—'}</strong>
           </div>
-          <div className="p-2 rounded-none bg-slate-50">
+          <div className="p-2 rounded-field bg-slate-50">
             <span className="text-slate-500 block">Eng rev</span>
             <strong>{display.lineage?.engineeringRevision ?? '—'}</strong>
           </div>
@@ -205,7 +205,7 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
       </div>
 
       {pricingPreview && (
-        <div className="p-3 rounded-none bg-slate-50 text-xs space-y-1">
+        <div className="p-3 rounded-panel bg-slate-50 text-xs space-y-1">
           <div className="font-semibold text-slate-700">Commercial pricing (boundary)</div>
           <div>Engineering cost: {pricingPreview.materialCost} {pricingPreview.costingCurrency}</div>
           {pricingPreview.costBase != null && (

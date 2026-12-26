@@ -30,15 +30,15 @@ export function CustomerPageHero({ title, subtitle, breadcrumbs, titleAccessory,
   const hasCrumbs = Boolean(breadcrumbs && breadcrumbs.length > 0);
 
   return (
-    <section className="bg-white border border-[#ccdcec] px-[22px] py-[18px] flex flex-wrap items-end justify-between gap-3">
+    <section className="bg-white border border-line px-[22px] py-[18px] flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0 flex-1">
         {hasCrumbs ? (
-          <nav className="flex flex-wrap items-center gap-1 text-[12px] text-[#3373b5]" aria-label="Breadcrumb">
+          <nav className="flex flex-wrap items-center gap-1 text-[12px] text-muted" aria-label="Breadcrumb">
             {breadcrumbs!.map((crumb, index) => (
               <React.Fragment key={`${crumb.label}-${index}`}>
                 {index > 0 ? <span aria-hidden>/</span> : null}
                 {crumb.to ? (
-                  <Link to={crumb.to} className="text-[#0050a2] hover:text-[#3373b5]">
+                  <Link to={crumb.to} className="text-brand-500 hover:text-muted">
                     {crumb.label}
                   </Link>
                 ) : (
@@ -49,10 +49,10 @@ export function CustomerPageHero({ title, subtitle, breadcrumbs, titleAccessory,
           </nav>
         ) : null}
         <div className={`${hasCrumbs ? 'mt-1' : ''} flex flex-wrap items-center gap-2.5 min-w-0`}>
-          <h1 className="m-0 text-[30px] leading-tight font-normal uppercase text-[#0050a2]">{title}</h1>
+          <h1 className="m-0 text-[30px] leading-tight font-normal text-brand-500">{title}</h1>
           {titleAccessory}
         </div>
-        {subtitle ? <p className="mt-1.5 text-[15px] text-black max-w-3xl leading-relaxed">{subtitle}</p> : null}
+        {subtitle ? <p className="mt-1.5 text-[15px] text-ink max-w-3xl leading-relaxed">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </section>

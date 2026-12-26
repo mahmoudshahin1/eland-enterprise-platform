@@ -64,32 +64,32 @@ export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ fl
       </div>
 
       {question?.comment && (
-        <div className="border-l-4 border-[#f05335] bg-[#fff6f3] px-3 py-2 text-[13px]" data-testid="costing-question">
-          <div className="font-semibold text-[#002f60]">Question from Sales{question.actorName ? ` (${question.actorName})` : ''}</div>
+        <div className="border-l-4 border-accent-500 bg-accent-50 px-3 py-2 text-[13px]" data-testid="costing-question">
+          <div className="font-semibold text-ink">Question from Sales{question.actorName ? ` (${question.actorName})` : ''}</div>
           <p className="whitespace-pre-wrap text-slate-700">{question.comment}</p>
           <p className="mt-1 text-[12px] text-slate-500">Use Reply to Sales to answer. It goes back to Sales with your answer.</p>
         </div>
       )}
 
       {release && (
-        <div className="border-l-4 border-[#0050a2] bg-[#f4f8fc] px-3 py-2 text-[13px]" data-testid="costing-engineer-comment">
-          <div className="font-semibold text-[#002f60]">Engineer comment{release.actorName ? ` (${release.actorName})` : ''}</div>
+        <div className="border-l-4 border-brand-500 bg-brand-surface px-3 py-2 text-[13px]" data-testid="costing-engineer-comment">
+          <div className="font-semibold text-ink">Engineer comment{release.actorName ? ` (${release.actorName})` : ''}</div>
           <p className="whitespace-pre-wrap text-slate-700">{release.comment || 'No comment on release.'}</p>
         </div>
       )}
 
       <div className="grid grid-cols-3 gap-2" data-testid="costing-technical-summary">
-        <div className="border border-[#ccdcec] px-3 py-2">
-          <div className="text-[11px] uppercase text-slate-500">Cables</div>
-          <div className="text-lg font-bold tabular-nums text-[#002f60]">{summary ? summary.cables : technical ? technical.lines.length : '—'}</div>
+        <div className="border border-line px-3 py-2">
+          <div className="text-[11px] text-slate-500">Cables</div>
+          <div className="text-lg font-bold tabular-nums text-ink">{summary ? summary.cables : technical ? technical.lines.length : '—'}</div>
         </div>
-        <div className="border border-[#ccdcec] px-3 py-2">
-          <div className="text-[11px] uppercase text-slate-500">Drums</div>
-          <div className="text-lg font-bold tabular-nums text-[#002f60]">{summary ? summary.drums : '—'}</div>
+        <div className="border border-line px-3 py-2">
+          <div className="text-[11px] text-slate-500">Drums</div>
+          <div className="text-lg font-bold tabular-nums text-ink">{summary ? summary.drums : '—'}</div>
         </div>
-        <div className="border border-[#ccdcec] px-3 py-2">
-          <div className="text-[11px] uppercase text-slate-500">Containers</div>
-          <div className="text-lg font-bold tabular-nums text-[#002f60]">
+        <div className="border border-line px-3 py-2">
+          <div className="text-[11px] text-slate-500">Containers</div>
+          <div className="text-lg font-bold tabular-nums text-ink">
             {summary && summary.containers !== null ? (summary.containerMix ? <span data-testid="costing-container-mix">{summary.containerMix}</span> : summary.containers) : '—'}
             {summary?.containerTypeCode && !summary.containerMix && <span className="ml-1 text-[12px] font-semibold text-slate-600">{summary.containerTypeCode}</span>}
           </div>
@@ -112,7 +112,7 @@ export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ fl
       {extra}
 
       <div>
-        <h4 className="mb-2 font-semibold text-[#002f60]">Cables and drums</h4>
+        <h4 className="mb-2 font-semibold text-ink">Cables and drums</h4>
         {technical ? (
           <TechQuoteCableGrid
             lines={technical.lines}
@@ -135,13 +135,13 @@ export const CostingTechnicalPanel: React.FC<CostingTechnicalPanelProps> = ({ fl
       </div>
 
       <div>
-        <h4 className="mb-2 font-semibold text-[#002f60]">Files from Sales</h4>
+        <h4 className="mb-2 font-semibold text-ink">Files from Sales</h4>
         {files === null ? (
           <p className="text-[13px] text-slate-500">{loading ? 'Loading…' : 'The files could not be loaded.'}</p>
         ) : files.length === 0 ? (
           <p className="text-[13px] text-slate-500">Sales attached no files. The engineer's TDS for each cable is in the TDS column above.</p>
         ) : (
-          <ul className="divide-y divide-[#ccdcec] border border-[#ccdcec]" data-testid="costing-files">
+          <ul className="divide-y divide-line border border-line" data-testid="costing-files">
             {files.map((f) => (
               <li key={f.id} className="flex items-center gap-2 px-3 py-2 text-[13px]">
                 <Paperclip className="h-3.5 w-3.5 text-slate-500" aria-hidden />
@@ -256,7 +256,7 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
       extra={
         <div className="space-y-3">
           {rejectedPrices.length > 0 && (
-            <div className="border-l-4 border-[#f05335] bg-[#fff6f3] px-3 py-2 text-[13px] font-semibold text-[#9a3412]" role="status" data-testid="costing-rejected-prices">
+            <div className="border-l-4 border-accent-500 bg-accent-50 px-3 py-2 text-[13px] font-semibold text-accent-700" role="status" data-testid="costing-rejected-prices">
               {rejectedPrices.map((n) => (
                 <p key={n}>{n}</p>
               ))}
@@ -264,7 +264,7 @@ export const CostingTechnicalView: React.FC<{ token: string; flow: QuotationFlow
           )}
           <UrgentPanel token={token} inquiryId={inquiryId} reloadKey={reloadKey} />
           {canWriteTds && (technical?.lines ?? []).some((l) => !l.technicalOffer && !l.approvedTds) && (
-            <p className="border-l-4 border-[#f05335] bg-[#fff6f3] px-3 py-2 text-[13px] font-semibold text-[#9a3412]" role="status" data-testid="costing-urgent-tds">
+            <p className="border-l-4 border-accent-500 bg-accent-50 px-3 py-2 text-[13px] font-semibold text-accent-700" role="status" data-testid="costing-urgent-tds">
               Urgent is approved: upload the technical offer (TDS) of every cable here before Costing done. The offer cannot be issued without it.
             </p>
           )}

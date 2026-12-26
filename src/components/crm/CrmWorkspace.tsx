@@ -24,9 +24,9 @@ const money = (m: Record<string, number>) =>
   Object.keys(m).length === 0 ? '—' : Object.entries(m).map(([c, v]) => `${c} ${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`).join(' · ');
 const day = (s: string | null) => (s ? new Date(s).toLocaleDateString() : '—');
 
-const fieldCls = 'border border-[#99b9da] rounded-none px-3 py-2 text-sm bg-white text-black';
-const btnPrimary = 'rounded-none px-4 py-2 text-sm font-semibold text-white disabled:opacity-60';
-const btnGhost = 'rounded-none border px-3 py-2 text-sm';
+const fieldCls = 'border border-line-strong rounded-panel px-3 py-2 text-sm bg-white text-ink';
+const btnPrimary = 'rounded-panel px-4 py-2 text-sm font-semibold text-white disabled:opacity-60';
+const btnGhost = 'rounded-panel border px-3 py-2 text-sm';
 
 interface Props {
   onOpenInquiry?: (inquiryId: string) => void;
@@ -93,20 +93,20 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
   const s = detail?.summary;
 
   return (
-    <div className="flex flex-wrap gap-5 items-start text-black" style={{ fontFamily: '"Segoe UI", Arial, sans-serif' }}>
+    <div className="flex flex-wrap gap-5 items-start text-ink" style={{ fontFamily: '"Segoe UI", Arial, sans-serif' }}>
       <aside className="flex flex-col gap-2" style={{ flex: '1 1 260px', maxWidth: 320 }}>
-        <h1 className="m-0 text-2xl font-normal tracking-wide" style={{ color: BLUE }}>CUSTOMERS</h1>
+        <h1 className="m-0 text-2xl font-normal" style={{ color: BLUE }}>CUSTOMERS</h1>
         <input aria-label="Search customers" placeholder="Search name or code" className={fieldCls} value={q} onChange={(e) => setQ(e.target.value)} />
-        <ul className="m-0 p-0 list-none border border-[#ccdcec] max-h-[70vh] overflow-auto">
+        <ul className="m-0 p-0 list-none border border-line max-h-[70vh] overflow-auto">
           {accounts.map((a) => (
             <li key={a.id}>
               <button
                 type="button"
                 onClick={() => { setSelectedId(a.id); setTab('Opportunities'); }}
-                className={`w-full text-left px-3 py-2.5 border-t border-[#ccdcec] text-sm ${a.id === selectedId ? 'bg-[#ccdcec]' : 'hover:bg-[#f4f7fb]'}`}
+                className={`w-full text-left px-3 py-2.5 border-t border-line text-sm ${a.id === selectedId ? 'bg-line' : 'hover:bg-brand-surface'}`}
               >
                 <div className="font-semibold">{a.name}</div>
-                <div className="text-xs text-[#3373b5]">{a.code}{a.workflow === 'VIP' ? ' · VIP' : ''} · {a.openOpportunities} open · {money(a.openByCurrency)}</div>
+                <div className="text-xs text-muted">{a.code}{a.workflow === 'VIP' ? ' · VIP' : ''} · {a.openOpportunities} open · {money(a.openByCurrency)}</div>
               </button>
             </li>
           ))}
@@ -114,7 +114,7 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
       </aside>
 
       <section className="flex flex-col gap-4 min-w-0" style={{ flex: '999 1 640px' }}>
-        {error && <div role="alert" className="border border-[#f05335] bg-[#fcddd7] px-4 py-3 text-sm">{error}</div>}
+        {error && <div role="alert" className="border border-accent-500 bg-accent-50 px-4 py-3 text-sm">{error}</div>}
         {!detail ? (
           <p className="text-sm">Choose a customer.</p>
         ) : (
@@ -124,7 +124,7 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
                 {detail.account.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
               </div>
               <div style={{ flex: '1 1 320px' }}>
-                <h2 className="m-0 text-2xl font-normal uppercase" style={{ color: BLUE }}>{detail.account.name}</h2>
+                <h2 className="m-0 text-2xl font-normal" style={{ color: BLUE }}>{detail.account.name}</h2>
                 <div className="text-sm mt-1">
                   Customer {detail.account.code} · {detail.account.workflow === 'VIP' ? 'VIP self-service for its own inquiries; sales-created inquiries run the Standard workflow' : 'Standard workflow (sales-led)'}
                   {detail.account.paymentTerms ? ` · ${detail.account.paymentTerms}` : ''}{detail.account.currency ? ` · ${detail.account.currency}` : ''}
@@ -143,15 +143,15 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
                 ['WIN RATE', s!.winRate12m == null ? '—' : `${s!.winRate12m}%`, `${s!.lostCount12m} lost`],
                 ['REQUESTS', String(detail.inquiries.length), 'latest 10 shown'],
               ].map(([k, v, sub]) => (
-                <div key={k} className="border border-[#ccdcec] p-3.5">
-                  <div className="text-xs tracking-wide text-[#3373b5]">{k}</div>
+                <div key={k} className="border border-line p-3.5">
+                  <div className="text-xs text-muted">{k}</div>
                   <div className="text-xl mt-1" style={{ color: BLUE }}>{v}</div>
                   <div className="text-xs">{sub}</div>
                 </div>
               ))}
             </div>
 
-            <div role="tablist" className="flex flex-wrap border-b border-[#ccdcec]">
+            <div role="tablist" className="flex flex-wrap border-b border-line">
               {TABS.map((t) => (
                 <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)}
                   className="px-3.5 py-2.5 text-sm border-b-[3px]"
@@ -164,7 +164,7 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
             {tab === 'Opportunities' && (
               <div className="flex flex-col gap-3">
                 {newOpp && (
-                  <form className="flex flex-wrap gap-2 items-end border border-[#ccdcec] p-3"
+                  <form className="flex flex-wrap gap-2 items-end border border-line p-3"
                     onSubmit={(e) => {
                       e.preventDefault();
                       void run(async () => {
@@ -172,15 +172,15 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
                         setNewOpp(null);
                       });
                     }}>
-                    <label className="flex flex-col gap-1 text-xs text-[#0050a2]" style={{ flex: '2 1 240px' }}>NAME<input required className={fieldCls} value={newOpp.name} onChange={(e) => setNewOpp({ ...newOpp, name: e.target.value })} /></label>
-                    <label className="flex flex-col gap-1 text-xs text-[#0050a2]">ESTIMATED VALUE<input inputMode="decimal" className={fieldCls} value={newOpp.value} onChange={(e) => setNewOpp({ ...newOpp, value: e.target.value })} /></label>
-                    <label className="flex flex-col gap-1 text-xs text-[#0050a2]">EXPECTED CLOSE<input type="date" className={fieldCls} value={newOpp.close} onChange={(e) => setNewOpp({ ...newOpp, close: e.target.value })} /></label>
+                    <label className="flex flex-col gap-1 text-xs text-brand-500" style={{ flex: '2 1 240px' }}>NAME<input required className={fieldCls} value={newOpp.name} onChange={(e) => setNewOpp({ ...newOpp, name: e.target.value })} /></label>
+                    <label className="flex flex-col gap-1 text-xs text-brand-500">ESTIMATED VALUE<input inputMode="decimal" className={fieldCls} value={newOpp.value} onChange={(e) => setNewOpp({ ...newOpp, value: e.target.value })} /></label>
+                    <label className="flex flex-col gap-1 text-xs text-brand-500">EXPECTED CLOSE<input type="date" className={fieldCls} value={newOpp.close} onChange={(e) => setNewOpp({ ...newOpp, close: e.target.value })} /></label>
                     <button type="submit" className={btnPrimary} style={{ background: BLUE }}>Save</button>
                     <button type="button" className={btnGhost} onClick={() => setNewOpp(null)}>Cancel</button>
                   </form>
                 )}
                 {losing && (
-                  <form className="flex flex-wrap gap-2 items-end border border-[#f05335] p-3"
+                  <form className="flex flex-wrap gap-2 items-end border border-accent-500 p-3"
                     onSubmit={(e) => {
                       e.preventDefault();
                       void run(async () => {
@@ -201,10 +201,10 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
                 <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))' }}>
                   {detail.opportunities.length === 0 && <p className="text-sm">No opportunities yet.</p>}
                   {detail.opportunities.map((o) => (
-                    <article key={o.id} className="border border-[#ccdcec] p-3.5 flex flex-col gap-1.5" style={{ borderTop: `4px solid ${STAGE_LINE[o.stage]}` }}>
-                      <label className="text-xs text-[#3373b5] flex items-center gap-2">
+                    <article key={o.id} className="border border-line p-3.5 flex flex-col gap-1.5" style={{ borderTop: `4px solid ${STAGE_LINE[o.stage]}` }}>
+                      <label className="text-xs text-muted flex items-center gap-2">
                         <span className="sr-only">Stage for {o.name}</span>
-                        <select className="border border-[#99b9da] px-1 py-0.5 text-xs" value={o.stage} onChange={(e) => changeStage(o, e.target.value)}>
+                        <select className="border border-line-strong px-1 py-0.5 text-xs" value={o.stage} onChange={(e) => changeStage(o, e.target.value)}>
                           {STAGES.map((st) => <option key={st} value={st}>{st}</option>)}
                         </select>
                         <span>{o.number}</span>
@@ -224,7 +224,7 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
             {tab === 'Activities' && (
               <div className="flex flex-col gap-2">
                 {newAct && (
-                  <form className="flex flex-wrap gap-2 items-end border border-[#ccdcec] p-3"
+                  <form className="flex flex-wrap gap-2 items-end border border-line p-3"
                     onSubmit={(e) => {
                       e.preventDefault();
                       void run(async () => {
@@ -232,21 +232,21 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
                         setNewAct(null);
                       });
                     }}>
-                    <label className="flex flex-col gap-1 text-xs text-[#0050a2]">TYPE
+                    <label className="flex flex-col gap-1 text-xs text-brand-500">TYPE
                       <select className={fieldCls} value={newAct.type} onChange={(e) => setNewAct({ ...newAct, type: e.target.value })}>
                         {['CALL', 'EMAIL', 'MEETING', 'VISIT', 'TASK', 'NOTE'].map((t) => <option key={t}>{t}</option>)}
                       </select>
                     </label>
-                    <label className="flex flex-col gap-1 text-xs text-[#0050a2]" style={{ flex: '2 1 280px' }}>WHAT HAPPENED / TO DO<input required className={fieldCls} value={newAct.subject} onChange={(e) => setNewAct({ ...newAct, subject: e.target.value })} /></label>
-                    <label className="flex flex-col gap-1 text-xs text-[#0050a2]">DUE<input type="date" className={fieldCls} value={newAct.due} onChange={(e) => setNewAct({ ...newAct, due: e.target.value })} /></label>
+                    <label className="flex flex-col gap-1 text-xs text-brand-500" style={{ flex: '2 1 280px' }}>WHAT HAPPENED / TO DO<input required className={fieldCls} value={newAct.subject} onChange={(e) => setNewAct({ ...newAct, subject: e.target.value })} /></label>
+                    <label className="flex flex-col gap-1 text-xs text-brand-500">DUE<input type="date" className={fieldCls} value={newAct.due} onChange={(e) => setNewAct({ ...newAct, due: e.target.value })} /></label>
                     <button type="submit" className={btnPrimary} style={{ background: BLUE }}>Save</button>
                     <button type="button" className={btnGhost} onClick={() => setNewAct(null)}>Cancel</button>
                   </form>
                 )}
                 {detail.activities.length === 0 && <p className="text-sm">No activities yet.</p>}
                 {detail.activities.map((a) => (
-                  <div key={a.id} className="flex flex-wrap gap-3.5 py-3 border-t border-[#ccdcec] text-sm items-center">
-                    <span className="min-w-[90px] text-[#3373b5]">{day(a.createdAt)}</span>
+                  <div key={a.id} className="flex flex-wrap gap-3.5 py-3 border-t border-line text-sm items-center">
+                    <span className="min-w-[90px] text-muted">{day(a.createdAt)}</span>
                     <span className="min-w-[80px] font-semibold">{a.type}</span>
                     <span className="flex-1">{a.subject}{a.dueAt ? ` · due ${day(a.dueAt)}` : ''}</span>
                     {a.type === 'TASK' && !a.completedAt && (
@@ -259,12 +259,12 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
             )}
 
             {tab === 'Contacts' && (
-              <div className="overflow-x-auto border border-[#ccdcec]">
+              <div className="overflow-x-auto border border-line">
                 <table className="w-full border-collapse text-sm" style={{ minWidth: 560 }}>
-                  <thead><tr className="bg-[#ccdcec] text-left"><th className="p-2.5">Name</th><th className="p-2.5">Email</th><th className="p-2.5">Phone</th><th className="p-2.5">Primary</th></tr></thead>
+                  <thead><tr className="bg-line text-left"><th className="p-2.5">Name</th><th className="p-2.5">Email</th><th className="p-2.5">Phone</th><th className="p-2.5">Primary</th></tr></thead>
                   <tbody>
                     {detail.contacts.map((c) => (
-                      <tr key={c.id} className="border-t border-[#ccdcec]"><td className="p-2.5">{c.name}</td><td className="p-2.5">{c.email || '—'}</td><td className="p-2.5">{c.phone || '—'}</td><td className="p-2.5">{c.isPrimary ? 'Yes' : ''}</td></tr>
+                      <tr key={c.id} className="border-t border-line"><td className="p-2.5">{c.name}</td><td className="p-2.5">{c.email || '—'}</td><td className="p-2.5">{c.phone || '—'}</td><td className="p-2.5">{c.isPrimary ? 'Yes' : ''}</td></tr>
                     ))}
                   </tbody>
                 </table>
@@ -280,7 +280,7 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
                   return (
                     <div key={r} className="flex items-center gap-3 text-sm">
                       <span className="min-w-[150px]">{r}</span>
-                      <div className="flex-1 h-3 bg-[#ccdcec]"><div className="h-3 bg-[#f05335]" style={{ width: `${(100 * n) / max}%` }} /></div>
+                      <div className="flex-1 h-3 bg-line"><div className="h-3 bg-accent-500" style={{ width: `${(100 * n) / max}%` }} /></div>
                       <span className="min-w-[30px]">{n}</span>
                     </div>
                   );
@@ -292,11 +292,11 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
               <div className="flex flex-col">
                 {detail.inquiries.length === 0 && <p className="text-sm">No requests yet.</p>}
                 {detail.inquiries.map((i) => (
-                  <div key={i.id} className="flex flex-wrap gap-3.5 py-3 border-t border-[#ccdcec] text-sm items-center">
+                  <div key={i.id} className="flex flex-wrap gap-3.5 py-3 border-t border-line text-sm items-center">
                     <span className="font-semibold min-w-[160px]">{i.inquiryNumber}</span>
                     <span className="min-w-[140px]">{i.status}</span>
                     <span className="flex-1">{i.projectName || '—'}</span>
-                    <span className="text-[#3373b5]">{day(i.createdAt)}</span>
+                    <span className="text-muted">{day(i.createdAt)}</span>
                     {onOpenInquiry && <button type="button" className="font-semibold" style={{ color: BLUE }} onClick={() => onOpenInquiry(i.id)}>Open →</button>}
                   </div>
                 ))}

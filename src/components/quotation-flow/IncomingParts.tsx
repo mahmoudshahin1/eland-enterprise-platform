@@ -8,7 +8,7 @@ import { ExternalLink, Hand, Share2, UserPlus } from 'lucide-react';
 import type { AssignDue, AssignReceived, AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
 import { INCOMING_DUE, INCOMING_STATUSES, incomingDueApplies, type IncomingRowAction } from './AssignModel';
 
-const SELECT = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800';
+const SELECT = 'border border-line bg-white px-2 py-1.5 text-[13px] text-slate-800';
 
 const SOURCES: Array<{ value: AssignSource | ''; label: string }> = [
   { value: '', label: 'All' },
@@ -32,20 +32,20 @@ export const IncomingControls: React.FC<{
   const dueOn = incomingDueApplies(view, received);
   return (
     <>
-      <div className="inline-flex border border-[#ccdcec]" role="group" aria-label="Type">
+      <div className="inline-flex border border-line" role="group" aria-label="Type">
         {SOURCES.map((s) => (
           <button
             key={s.value || 'all'}
             type="button"
             aria-pressed={source === s.value}
             onClick={() => onSource(s.value)}
-            className={`px-3 py-1.5 text-[12px] font-semibold ${source === s.value ? 'bg-[#0050a2] text-white' : 'bg-white text-[#0050a2]'}`}
+            className={`px-3 py-1.5 text-[12px] font-semibold ${source === s.value ? 'bg-brand-500 text-white' : 'bg-white text-brand-500'}`}
           >
             {s.label}
           </button>
         ))}
       </div>
-      <label className="text-[12px] text-[#3373b5]">
+      <label className="text-[12px] text-muted">
         <span className="sr-only">Status</span>
         <select
           className={`${SELECT} disabled:bg-slate-50 disabled:text-slate-500`}
@@ -60,7 +60,7 @@ export const IncomingControls: React.FC<{
           ))}
         </select>
       </label>
-      <label className="text-[12px] text-[#3373b5]">
+      <label className="text-[12px] text-muted">
         <span className="sr-only">Due</span>
         <select
           className={`${SELECT} disabled:bg-slate-50 disabled:text-slate-500`}

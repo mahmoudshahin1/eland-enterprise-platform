@@ -10,8 +10,8 @@ export const TechQuoteLaggingAlarms: React.FC<{ technical: Pick<TechnicalQuotati
   const lagging = technical.lagging;
   if (!lagging || (!lagging.anyLagged && lagging.issues.length === 0)) return null;
   return (
-    <section className="space-y-1 border border-[#ccdcec] bg-[#f8fbff] px-3 py-2 text-[12px]" aria-label="Lagging" data-testid="techquote-lagging-alarms">
-      <p className="font-semibold text-[#002f60]">
+    <section className="space-y-1 border border-line bg-brand-surface px-3 py-2 text-[12px]" aria-label="Lagging" data-testid="techquote-lagging-alarms">
+      <p className="font-semibold text-ink">
         Lagging is on for some drums
         {lagging.grossWeightKg !== null && (
           <span className="ml-2 font-normal text-slate-700" data-testid="techquote-lagging-gross">
@@ -23,7 +23,7 @@ export const TechQuoteLaggingAlarms: React.FC<{ technical: Pick<TechnicalQuotati
       {lagging.issues.length > 0 && (
         <ul className="space-y-0.5" data-testid="techquote-lagging-issues">
           {lagging.issues.map((i) => (
-            <li key={`${i.code}-${i.drumCode}`} className="font-semibold text-[#f05335]">
+            <li key={`${i.code}-${i.drumCode}`} className="font-semibold text-accent-700">
               Alarm: {i.message}
             </li>
           ))}

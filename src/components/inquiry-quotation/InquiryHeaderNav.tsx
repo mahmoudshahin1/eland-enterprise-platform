@@ -28,7 +28,7 @@ function visibleHorizontalBounds(element: HTMLElement): { left: number; right: n
 }
 
 const buttonClass =
-  'inline-flex items-center gap-1.5 px-3 py-2 rounded-none text-xs font-bold border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500';
+  'inline-flex items-center gap-1.5 px-3 py-2 rounded-panel text-xs font-bold border border-slate-200 text-slate-700 bg-white hover:bg-slate-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500';
 
 /**
  * Item 7: the Version control and the header shortcuts. Versions are listed newest first with state,
@@ -130,7 +130,7 @@ export const InquiryHeaderNav: React.FC<{
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <VersionLabel version={version} />
-                      {shown && <span className="text-[10px] font-bold uppercase text-slate-500">Shown</span>}
+                      {shown && <span className="text-[10px] font-bold text-slate-500">Shown</span>}
                     </div>
                     <p className="mt-0.5 text-[11px] text-slate-500">
                       {inquiryVersionStateLabel(inquiryVersionState(version))} · {versionDate(version)}

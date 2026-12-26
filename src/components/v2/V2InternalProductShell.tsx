@@ -57,7 +57,7 @@ export function V2InternalProductShell() {
       <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-brand-900 text-white">
         <Link to={V2_INTERNAL_HOME_PATH} className="flex items-center gap-3 px-4 py-4 border-b border-white/10">
           <BrandLogo className="h-10" />
-          <span className="font-display text-[13px] font-bold tracking-[0.14em] leading-tight">ENERGYA CONNECT</span>
+          <span className="font-display text-[13px] font-bold leading-tight">ENERGYA CONNECT</span>
         </Link>
         <nav className="flex-1 p-3 space-y-0.5 text-sm" aria-label="Internal product">
           {NAV.map((item) => {
@@ -66,7 +66,7 @@ export function V2InternalProductShell() {
               <Link
                 key={item.to}
                 to={item.to}
-                className={`block px-3 py-2 rounded-none ${active ? 'bg-white text-brand-900 font-semibold' : 'text-white/85 hover:bg-white/10'}`}
+                className={`block px-3 py-2 rounded-btn ${active ? 'bg-white text-brand-900 font-semibold' : 'text-white/85 hover:bg-white/10'}`}
               >
                 {item.label}
               </Link>
@@ -74,10 +74,10 @@ export function V2InternalProductShell() {
           })}
         </nav>
         <div className="p-3 border-t border-white/10 space-y-1 text-xs">
-          <Link to={V2_HOME_PATH} className="block px-3 py-2 rounded-none hover:bg-white/10">
+          <Link to={V2_HOME_PATH} className="block px-3 py-2 rounded-btn hover:bg-white/10">
             Platform navigator
           </Link>
-          <Link to={INTERNAL_HOME_PATH} className="block px-3 py-2 rounded-none hover:bg-white/10">
+          <Link to={INTERNAL_HOME_PATH} className="block px-3 py-2 rounded-btn hover:bg-white/10">
             Current version
           </Link>
         </div>
@@ -85,7 +85,7 @@ export function V2InternalProductShell() {
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="lg:hidden bg-brand-900 text-white px-4 py-3 flex items-center gap-3">
           <BrandLogo className="h-9" />
-          <span className="font-display text-sm font-bold tracking-[0.14em]">ENERGYA CONNECT</span>
+          <span className="font-display text-sm font-bold">ENERGYA CONNECT</span>
         </header>
         <nav className="lg:hidden flex overflow-x-auto gap-1 px-3 py-2 border-b border-slate-200 bg-white text-sm" aria-label="Internal product">
           {NAV.map((item) => {
@@ -94,7 +94,7 @@ export function V2InternalProductShell() {
               <Link
                 key={item.to}
                 to={item.to}
-                className={`shrink-0 px-3 py-1.5 rounded-none ${active ? 'bg-brand-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                className={`shrink-0 px-3 py-1.5 rounded-btn ${active ? 'bg-brand-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
               >
                 {item.label}
               </Link>

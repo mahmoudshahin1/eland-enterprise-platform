@@ -114,10 +114,10 @@ export const CostingWorkspaceShell: React.FC<Props> = ({ token }) => {
 
   return (
     <div className="min-h-full bg-brand-surface flex flex-col" dir="ltr" data-testid="costing-workspace">
-      <header className="bg-white border-b border-[#ccdcec] px-4 lg:px-7 pt-4 shrink-0">
+      <header className="bg-white border-b border-line px-4 lg:px-7 pt-4 shrink-0">
         <div className="flex flex-wrap items-end justify-between gap-3 pb-3">
           <div className="min-w-0">
-            <span className="block text-[12px] tracking-[0.14em] uppercase text-[#3373b5]">{costingBreadcrumb(page)}</span>
+            <span className="block text-[12px] text-muted">{costingBreadcrumb(page)}</span>
             <h1 className="eq-h1 mt-1 truncate">{section ? COSTING_PAGE_TITLES[section.tabs[0].page] : COSTING_PAGE_TITLES[page]}</h1>
           </div>
           <button type="button" className="eq-btn2" onClick={() => navigate(auditPath())}>
@@ -143,7 +143,7 @@ export const CostingWorkspaceShell: React.FC<Props> = ({ token }) => {
       </header>
 
       <div className="flex-1 p-4 lg:px-7 lg:py-6">
-        {error && <div className="mb-4 border border-[#f05335] bg-[#fef1ee] px-3 py-2 text-[14px] text-[#9e2e19]">{error}</div>}
+        {error && <div className="mb-4 border border-accent-500 bg-accent-50 px-3 py-2 text-[14px] text-accent-700">{error}</div>}
         {page === 'dashboard' && <DashboardPanel {...panelProps} />}
         {page === 'readiness' && <ReadinessWorkbenchPanel {...panelProps} />}
         {page === 'production_readiness' && <ProductionReadinessPanel {...panelProps} />}

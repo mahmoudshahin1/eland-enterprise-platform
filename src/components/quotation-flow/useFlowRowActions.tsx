@@ -42,7 +42,7 @@ export function useFlowRowActions(token: string, afterChange: () => Promise<void
     <>
       {error && <ErrorState title="That step did not go through" message={error} next="The list was refreshed." />}
       {notice && !error && (
-        <div role="status" className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">
+        <div role="status" className="border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-brand-500">
           {notice}
         </div>
       )}

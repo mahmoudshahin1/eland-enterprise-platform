@@ -31,10 +31,10 @@ export interface CostPreviewPanelProps {
 
 const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'warn'; items: PreviewProblem[] }> = ({ testId, title, tone, items }) => (
   <div
-    className={`border-l-4 px-3 py-2 text-[13px] ${tone === 'block' ? 'border-[#f05335] bg-[#fff6f3]' : 'border-[#d4a017] bg-[#fffbeb]'}`}
+    className={`border-l-4 px-3 py-2 text-[13px] ${tone === 'block' ? 'border-accent-500 bg-accent-50' : 'border-warning-500 bg-warning-50'}`}
     data-testid={testId}
   >
-    <div className="font-semibold text-[#002f60]">{title}</div>
+    <div className="font-semibold text-ink">{title}</div>
     <ul className="mt-1 list-disc space-y-1 pl-5 text-slate-700">
       {items.map((p) => (
         <li key={`${p.where}|${p.text}`}>
@@ -69,12 +69,12 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
         </button>
       </div>
 
-      <p className="border-l-4 border-[#0050a2] bg-[#f4f8fc] px-3 py-2 text-[13px] font-semibold text-[#002f60]" data-testid="cost-preview-label">
+      <p className="border-l-4 border-brand-500 bg-brand-surface px-3 py-2 text-[13px] font-semibold text-ink" data-testid="cost-preview-label">
         {COST_PREVIEW_LABEL}
       </p>
 
       {stale && !loading && (
-        <p className="border-l-4 border-[#d4a017] bg-[#fffbeb] px-3 py-2 text-[13px] font-semibold text-[#002f60]" role="status" data-testid="cost-preview-stale">
+        <p className="border-l-4 border-warning-500 bg-warning-50 px-3 py-2 text-[13px] font-semibold text-ink" role="status" data-testid="cost-preview-stale">
           {COST_PREVIEW_STALE}
         </p>
       )}
@@ -124,7 +124,7 @@ export const CostingDoneBar: React.FC<{ preview: CostPreview | null; actions: re
           {ACTION_LABEL[a]}
         </button>
       ))}
-      <span id="costing-done-note" className={`text-[13px] ${state.refused ? 'font-semibold text-[#9a3412]' : 'text-slate-600'}`} data-testid="costing-done-note">
+      <span id="costing-done-note" className={`text-[13px] ${state.refused ? 'font-semibold text-accent-700' : 'text-slate-600'}`} data-testid="costing-done-note">
         {state.note}
       </span>
     </div>

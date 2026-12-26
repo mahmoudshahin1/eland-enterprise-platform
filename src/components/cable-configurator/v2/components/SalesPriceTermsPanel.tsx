@@ -3,7 +3,7 @@ import type { PriceTermsDraft } from '../../../../domain/salesPriceTerms';
 import { moneyLabel, priceAgainOffered } from './quotationSectionSteps';
 import type { V2QuotationOffer } from './useV2QuotationOffer';
 
-const input = 'w-20 rounded-none border border-slate-300 px-2 py-1 text-right text-xs tabular-nums disabled:bg-slate-100';
+const input = 'w-20 rounded-field border border-slate-300 px-2 py-1 text-right text-xs tabular-nums disabled:bg-slate-100';
 
 /** One percent box. Empty = not entered (the placeholder says what applies then). */
 const PercentBox: React.FC<{ label: string; testId: string; value: string; placeholder: string; disabled: boolean; onChange: (value: string) => void }> = ({ label, testId, value, placeholder, disabled, onChange }) => (
@@ -73,7 +73,7 @@ export const SalesPriceTermsPanel: React.FC<{ offer: V2QuotationOffer; blockedRe
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <button
             type="button"
-            className="rounded-none bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+            className="rounded-btn bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
             data-testid="terms-apply"
             disabled={offer.loading || (priced && !offer.priceTermsChanged)}
             onClick={() => void (priced ? offer.priceAgain() : offer.runStep('PRICE'))}

@@ -18,7 +18,7 @@ export function CustomerHomeAnnouncements({ notifications = [], onViewAll }: Cus
   const items = notifications.slice(0, 5);
 
   return (
-    <section className="bg-white rounded-none border border-slate-200/80 p-4 flex flex-col justify-between h-full min-w-0">
+    <section className="bg-white rounded-panel border border-slate-200/80 p-4 flex flex-col justify-between h-full min-w-0">
       <div className="flex items-center justify-between gap-3 mb-4">
         <h2 className="eq-h2">Announcements</h2>
         {onViewAll ? (
@@ -36,7 +36,7 @@ export function CustomerHomeAnnouncements({ notifications = [], onViewAll }: Cus
 
       {items.length === 0 ? (
         <div className="flex flex-1 items-center gap-3 py-6 text-slate-500">
-          <span className="flex h-9 w-9 items-center justify-center rounded-none bg-slate-100 text-slate-400 shrink-0">
+          <span className="flex h-9 w-9 items-center justify-center rounded-chip bg-slate-100 text-slate-400 shrink-0">
             <Megaphone className="h-4 w-4" />
           </span>
           <div className="min-w-0">
@@ -50,7 +50,7 @@ export function CustomerHomeAnnouncements({ notifications = [], onViewAll }: Cus
             <div key={item.id} className="relative">
               {/* Hollow circle marker matching Image 2 */}
               <span
-                className="absolute -start-[27px] top-1 h-3 w-3 rounded-none border-2 border-brand-500 bg-white ring-4 ring-white"
+                className="absolute -start-[27px] top-1 h-3 w-3 rounded-chip border-2 border-brand-500 bg-white ring-4 ring-white"
                 aria-hidden="true"
               />
               <div className="flex items-start justify-between gap-2">

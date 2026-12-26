@@ -72,9 +72,9 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
   const openDrafts = drafts.filter((t) => t.status === 'OPEN');
 
   const thread = (t: ClarificationThreadView) => (
-    <li key={t.id} className="border border-[#ccdcec] bg-white px-3 py-2 text-[13px]" data-testid={t.kind === 'CUSTOMER' ? 'clarification-thread' : 'clarification-draft'}>
+    <li key={t.id} className="border border-line bg-white px-3 py-2 text-[13px]" data-testid={t.kind === 'CUSTOMER' ? 'clarification-thread' : 'clarification-draft'}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-        <span className="font-semibold text-[#002f60]">{t.kind === 'CUSTOMER' ? t.topic : 'Draft for the customer'}</span>
+        <span className="font-semibold text-ink">{t.kind === 'CUSTOMER' ? t.topic : 'Draft for the customer'}</span>
         <span>
           {t.versionNo ? `V${t.versionNo} · ` : ''}
           {t.status === 'OPEN' ? (t.waitingForSales ? 'The customer answered' : 'Open') : 'Closed'} · {cairoDateTime(t.updatedAt)}
@@ -108,7 +108,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
             value={reply[t.id] ?? ''}
             onChange={(e) => setReply({ ...reply, [t.id]: e.target.value })}
             aria-label="Reply to the customer"
-            className="flex-1 border border-[#ccdcec] px-2 py-1 text-[13px]"
+            className="flex-1 border border-line px-2 py-1 text-[13px]"
           />
           <button
             type="button"
@@ -126,7 +126,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
   return (
     <div className="eq-card space-y-3 p-4" data-testid="clarification-panel">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-[#002f60]">{mode === 'sales' ? 'Clarification to customer' : 'Question for the customer'}</h3>
+        <h3 className="font-bold text-ink">{mode === 'sales' ? 'Clarification to customer' : 'Question for the customer'}</h3>
         <button type="button" className="eq-btn2" onClick={() => void load()}>
           Refresh
         </button>
@@ -152,7 +152,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
             onChange={(e) => setTopic(e.target.value)}
             placeholder="Topic"
             aria-label="Clarification topic"
-            className="w-full border border-[#ccdcec] px-2 py-1.5 text-[13px]"
+            className="w-full border border-line px-2 py-1.5 text-[13px]"
             data-testid="clarification-topic"
           />
           <textarea
@@ -162,7 +162,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Your question to the customer"
             aria-label="Question to the customer"
-            className="w-full border border-[#ccdcec] px-2 py-1.5 text-[13px]"
+            className="w-full border border-line px-2 py-1.5 text-[13px]"
             data-testid="clarification-message"
           />
           <button type="button" className="eq-btn" disabled={busy || !topic.trim() || !message.trim()} onClick={() => void ask()} data-testid="clarification-send">
@@ -179,7 +179,7 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="What should Sales ask the customer?"
             aria-label="Question for the customer"
-            className="w-full border border-[#ccdcec] px-2 py-1.5 text-[13px]"
+            className="w-full border border-line px-2 py-1.5 text-[13px]"
             data-testid="clarification-draft-text"
           />
           <button type="button" className="eq-btn" disabled={busy || !question.trim()} onClick={() => void draft()} data-testid="clarification-draft-send">

@@ -36,7 +36,7 @@ export const CableMarks: React.FC<{ token: string; inquiryId: string; reloadKey?
       {states.map((state) => (
         <div key={state} className="flex flex-wrap items-center gap-2" data-testid={`cable-marks-${state}`}>
           <Badge tone={CABLE_MARK_TEXT[state].tone}>{CABLE_MARK_TEXT[state].label}</Badge>
-          <span className="font-semibold text-[#002f60]">{marks.filter((m) => m.state === state).map((m) => m.materialNumber).join(', ')}</span>
+          <span className="font-semibold text-ink">{marks.filter((m) => m.state === state).map((m) => m.materialNumber).join(', ')}</span>
           <span className="text-slate-600">{CABLE_MARK_TEXT[state].about}</span>
           {state === 'DESIGN_CHANGED' && onPriceAgain && (
             <button type="button" className="eq-btn2" disabled={busy} onClick={() => void priceAgain()} data-testid="cable-marks-price-again">Price with the new design</button>

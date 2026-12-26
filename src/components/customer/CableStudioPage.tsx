@@ -153,7 +153,7 @@ export function CableStudioPage() {
                   type="button"
                   aria-selected={view === k}
                   onClick={() => setView(k)}
-                  className={`border px-3 py-1.5 text-[13px] ${view === k ? 'border-[#002f60] bg-[#002f60] text-white' : 'border-[#99b9da] bg-white'}`}
+                  className={`border px-3 py-1.5 text-[13px] ${view === k ? 'border-brand-900 bg-brand-900 text-white' : 'border-line-strong bg-white'}`}
                 >
                   {l}
                 </button>
@@ -163,7 +163,7 @@ export function CableStudioPage() {
           {view === '3d' ? (
             <CableModel3D model={model} height={460} actual={focused ? { outerDiameterMm: focused.outerDiameterMm, weightKgKm: focused.weightKgKm } : null} />
           ) : (
-            <div className="flex min-h-[460px] items-center justify-center bg-[#f4f7fb]">
+            <div className="flex min-h-[460px] items-center justify-center bg-brand-surface">
               {model ? <CrossSectionSvg model={model} size={400} /> : <p className="eq-muted">Choose size and cores.</p>}
             </div>
           )}
@@ -226,9 +226,9 @@ export function CableStudioPage() {
               </span>
             </div>
             <p className="mt-1 text-[13px]">{result.text}</p>
-            {state.evaluateError && <p className="mt-1 text-[12px] text-[#b93a22]">Catalog check failed: {state.evaluateError}</p>}
+            {state.evaluateError && <p className="mt-1 text-[12px] text-accent-700">Catalog check failed: {state.evaluateError}</p>}
             {state.showAllErrors && Object.keys(state.errors).length > 0 && (
-              <ul className="mt-2 space-y-0.5 text-[12px] text-[#9e2e19]">
+              <ul className="mt-2 space-y-0.5 text-[12px] text-accent-700">
                 {Object.entries(state.errors)
                   .slice(0, 8)
                   .map(([k, m]) => (
@@ -237,16 +237,16 @@ export function CableStudioPage() {
               </ul>
             )}
             {matches.length > 0 && (
-              <ul className="mt-2 divide-y divide-[#ccdcec] border border-[#ccdcec]">
+              <ul className="mt-2 divide-y divide-line border border-line">
                 {matches.slice(0, 8).map((m) => (
                   <li
                     key={m.materialNumber}
-                    className={`cursor-pointer px-2.5 py-2 text-[12.5px] ${focus === m.materialNumber ? 'bg-[#eef4fa]' : 'hover:bg-[#f5f8fc]'}`}
+                    className={`cursor-pointer px-2.5 py-2 text-[12.5px] ${focus === m.materialNumber ? 'bg-brand-50' : 'hover:bg-brand-surface'}`}
                     onClick={() => setFocus(m.materialNumber)}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <b className="font-mono">{m.materialNumber}</b>
-                      <span className="tabular-nums text-[#3373b5]">
+                      <span className="tabular-nums text-muted">
                         {m.outerDiameterMm ? `Ø ${m.outerDiameterMm} mm` : ''} {m.weightKgKm ? `· ${Math.round(m.weightKgKm)} kg/km` : ''}
                       </span>
                     </div>
@@ -317,7 +317,7 @@ function StudioSelect({
           </option>
         ))}
       </select>
-      {error && <span className="text-[11px] text-[#b93a22]">{error}</span>}
+      {error && <span className="text-[11px] text-accent-700">{error}</span>}
     </label>
   );
 }

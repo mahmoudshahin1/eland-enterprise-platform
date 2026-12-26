@@ -58,8 +58,8 @@ export const InquiryFieldVisibilityPanel: React.FC<InquiryFieldVisibilityPanelPr
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-none p-4 text-xs shadow-sm">
-      <h3 className="font-black uppercase tracking-wider text-slate-500 mb-3 flex items-center gap-1.5">
+    <div className="bg-white border border-slate-200 rounded-panel p-4 text-xs shadow-sm">
+      <h3 className="font-black text-slate-500 mb-3 flex items-center gap-1.5">
         <EyeOff className="h-3.5 w-3.5" /> Field Visibility
       </h3>
 
@@ -70,7 +70,7 @@ export const InquiryFieldVisibilityPanel: React.FC<InquiryFieldVisibilityPanelPr
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search fields…"
-          className="w-full pl-8 pr-2 py-1.5 rounded-none border border-slate-300 bg-white outline-none focus:ring-2 focus:ring-blue-500/30"
+          className="w-full pl-8 pr-2 py-1.5 rounded-field border border-slate-300 bg-white outline-none focus:ring-2 focus:ring-blue-500/30"
         />
       </div>
 
@@ -78,7 +78,7 @@ export const InquiryFieldVisibilityPanel: React.FC<InquiryFieldVisibilityPanelPr
         {fields.map((field) => (
           <label
             key={field.id}
-            className="flex items-center gap-2 py-1 px-1 rounded-none hover:bg-slate-50 cursor-pointer"
+            className="flex items-center gap-2 py-1 px-1 rounded-field hover:bg-slate-50 cursor-pointer"
           >
             <input
               type="checkbox"
@@ -88,7 +88,7 @@ export const InquiryFieldVisibilityPanel: React.FC<InquiryFieldVisibilityPanelPr
                 if (field.required) return;
                 toggleField(field);
               }}
-              className="rounded-none border-slate-300"
+              className="rounded-field border-slate-300"
             />
             <span className="text-slate-700">
               {field.label}
@@ -103,14 +103,14 @@ export const InquiryFieldVisibilityPanel: React.FC<InquiryFieldVisibilityPanelPr
         <button
           type="button"
           onClick={resetDefault}
-          className="flex-1 px-3 py-1.5 rounded-none bg-slate-100 font-bold hover:bg-slate-200 transition-colors"
+          className="flex-1 px-3 py-1.5 rounded-btn bg-slate-100 font-bold hover:bg-slate-200 transition-colors"
         >
           Reset to Default
         </button>
         <button
           type="button"
           onClick={saveView}
-          className="flex-1 px-3 py-1.5 rounded-none bg-blue-600 text-white font-bold hover:bg-blue-700 transition-colors"
+          className="flex-1 px-3 py-1.5 rounded-btn bg-blue-600 text-white font-bold hover:bg-blue-700 transition-colors"
         >
           Save View
         </button>

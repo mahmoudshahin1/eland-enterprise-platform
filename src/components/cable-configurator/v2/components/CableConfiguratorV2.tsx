@@ -161,14 +161,14 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
   return (
     <div className="space-y-3">
       {catalogSource === 'LOCALSTORAGE_FALLBACK' && (
-        <div className="px-3 py-2 rounded-none border border-warning-100 bg-warning-50 text-[12px] text-warning-700">
+        <div className="px-3 py-2 rounded-panel border border-warning-100 bg-warning-50 text-[12px] text-warning-700">
           The cable catalog is not loaded from the database yet. Catalog selection and the downstream sections stay blocked until it is.
         </div>
       )}
 
       <ConfiguratorStepStrip sections={state.sections} verdict={state.verdict} pending={state.catalogPending} />
 
-      <div id="v2-parameter-section" className="p-4 rounded-none border border-slate-200/80 bg-slate-50/60 space-y-3">
+      <div id="v2-parameter-section" className="p-4 rounded-panel border border-slate-200/80 bg-slate-50/60 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900">Cable Technical Parameter Configurator</h3>
@@ -266,7 +266,7 @@ export const CableConfiguratorV2: React.FC<CableConfiguratorV2Props> = ({
         <QuotationSectionV2 inquiryId={v2InquiryId} commercialMetadata={v2InquiryCommercialMetadata} />
       )}
       {selectedCable && downstream && !downstream.canCut && (
-        <p className="px-3 py-2 rounded-none border border-slate-200 bg-white text-[12px] text-slate-600">
+        <p className="px-3 py-2 rounded-panel border border-slate-200 bg-white text-[12px] text-slate-600">
           Cutting length is blocked — flow state <strong>{downstream.snapshot.flowState}</strong>. Restore the database catalog to continue.
         </p>
       )}

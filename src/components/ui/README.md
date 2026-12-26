@@ -1,15 +1,7 @@
 # Energya Connect — Shared UI / Design System (Phase 2 foundation)
 
-This folder is the forward-looking **single source of truth** for the shared
-visual language derived from the approved UI Kit (color palette, Poppins
-typography, Primary/Secondary/Tertiary buttons, cards, cable-manufacturing
-icons, mobile bottom nav).
-
-> **P1.5-02A:** existing primitives (`Button`, `Badge`, `Form`, `Table`, `Modal`,
-> `MobileBottomNav`, …) are **already used by some V1 screens** — do not restyle
-> them. New Stepper / PermissionState / EmptyState / ErrorState are **unwired**. CostingUiPrimitives stay costing-owned.
-> Do not replace `public/logo.png` or delete unused `public/brand/*.svg` in this
-> increment.
+This folder holds the shared pieces of the approved look (shape A, 26 December 2026). **Which piece to use for what:
+`docs/design/SHAPE_A.md`.** Every screen uses these; a change here changes the whole app.
 
 ## Import surface
 
@@ -22,13 +14,16 @@ import { Button, Card, StatCard, Badge, Table, Field, Modal, PageHeader, Tabs, M
 | Primitive | Notes |
 | --- | --- |
 | `Button` | `primary` / `secondary` / `tertiary` / `accent` per the UI Kit. |
-| `Card` | White surface, `--shadow-card`, optional header/footer. |
+| `Card` | White card with a light border and shadow, optional header/footer. |
 | `StatCard` | **Re-export** of `DashboardStatCard` (one source of truth). |
 | `Badge` / `StatusBadge` | Semantic tones; `statusToTone()` mirrors `CostingUiPrimitives.statusTone`. |
-| `Table` (+ `THead`/`TBody`/`Tr`/`Th`/`Td`) | Bordered, rounded, light-gray header. |
+| `Table` (+ `THead`/`TBody`/`Tr`/`Th`/`Td`) | Calm table; `raised` with `Tr tone` for quotations, orders and cases. |
+| `RowList` / `Row` / `RowNumber` | The same raised rows without a table. `rowTone()` picks the colour. |
+| `Steps` | Steps of a quotation, request or order. |
+| `Picture` | Realistic icon for dashboards and card titles. |
 | `Field` / `Input` / `Select` / `Textarea` | Consistent form controls. |
 | `Modal` / `ModalHeader` / `Drawer` | Overlays with a shared header. |
-| `PageHeader` | Breadcrumb + title + description + actions. |
+| `PageHeader` | Path, title, description and actions, on the page itself. |
 | `Tabs` | Underline tab bar (controlled). |
 | `MobileBottomNav` | Fixed bottom nav, `md:hidden`. |
 | `Stepper` | Journey stages only (`not_started`…`complete`); never complete without artifact. **Unwired.** |
@@ -37,10 +32,7 @@ import { Button, Card, StatCard, Badge, Table, Field, Modal, PageHeader, Tabs, M
 
 ## Design tokens
 
-Defined in `src/index.css` `@theme` (extended additively — no existing tokens
-removed or renamed): `brand-*`, `accent-*`, semantic `success/warning/error/info-*`,
-`surface-*`, `copper/aluminium-*`, `radius-*`, `shadow-card/raised/overlay`,
-`border-*`, plus `--font-display` (Poppins) from Phase 1.
+In `src/index.css` `@theme`; the shared classes (`eq-*`) are in `src/styles/shape-a.css`. Font: Figtree.
 
 ## Icons
 

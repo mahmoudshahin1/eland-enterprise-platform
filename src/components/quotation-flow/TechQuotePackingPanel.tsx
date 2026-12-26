@@ -23,9 +23,9 @@ export const TechQuotePackingPanel: React.FC<{
   const { alarms, notices } = alarmsOf(packing);
 
   return (
-    <section className="border border-[#e2ebf5] bg-[#f8fbff] p-2.5 text-[12px]" data-testid="techquote-packing-panel" aria-label={`Packing of line ${line.lineNumber}`}>
+    <section className="border border-line bg-brand-surface p-2.5 text-[12px]" data-testid="techquote-packing-panel" aria-label={`Packing of line ${line.lineNumber}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-[12px] font-bold text-[#0050a2]">Packing</h4>
+        <h4 className="text-[12px] font-bold text-brand-500">Packing</h4>
         {on && canEdit && !choosing && (
           <button type="button" className="eq-btn2" onClick={() => setChoosing(true)} disabled={control.busyId === line.id} data-testid="techquote-packing-choose">
             Choose by hand
@@ -34,7 +34,7 @@ export const TechQuotePackingPanel: React.FC<{
       </div>
       {!on && <p className="mt-1 text-slate-600" data-testid="techquote-packing-off">{PACKING_OFF_TEXT}</p>}
       {control.errorOf(line.id, 'panel') && (
-        <p className="mt-1 text-[#f05335]" role="alert" data-testid="techquote-packing-error">
+        <p className="mt-1 text-accent-700" role="alert" data-testid="techquote-packing-error">
           {control.errorOf(line.id, 'panel')}
         </p>
       )}
@@ -84,7 +84,7 @@ export const TechQuotePackingPanel: React.FC<{
       {on && alarms.length > 0 && (
         <ul className="mt-2 space-y-0.5" data-testid="techquote-packing-alarms">
           {alarms.map((a) => (
-            <li key={a.code} className="font-semibold text-[#f05335]">
+            <li key={a.code} className="font-semibold text-accent-700">
               Alarm: {a.message}
             </li>
           ))}

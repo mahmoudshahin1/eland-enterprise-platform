@@ -40,7 +40,7 @@ export const InquiryVersionExpander: React.FC<{
       event.stopPropagation();
       onToggle();
     }}
-    className="inline-flex h-6 w-6 items-center justify-center rounded-none text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
+    className="inline-flex h-6 w-6 items-center justify-center rounded-btn text-slate-500 hover:bg-slate-100 hover:text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-500"
   >
     {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
   </button>
@@ -85,7 +85,7 @@ export const InquiryVersionRows: React.FC<{
 
   return (
     <table className="w-full text-left text-xs" aria-label="Earlier versions">
-      <thead className="text-[11px] uppercase tracking-wide text-slate-500">
+      <thead className="text-[11px] text-slate-500">
         <tr>
           <th className="px-4 py-2 font-semibold">Version</th>
           {/* Item 6: the versions of one record: "Quotation No." for a Sales quotation, "Inquiry No." for a VIP inquiry. */}

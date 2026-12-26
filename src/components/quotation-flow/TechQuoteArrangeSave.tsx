@@ -16,7 +16,7 @@ export const TechQuoteArrangeSave: React.FC<{ control: ContainerArrangeControl; 
   if (needReason && control.rationale.trim().length < 10) why.push('Give the reason for arranging it by hand (at least 10 characters).');
   if (calculatedOverManual && !control.replaceManual) why.push('Tick the box to replace your saved arrangement with the calculated plan.');
   return (
-    <section className="space-y-2 border border-[#ccdcec] bg-white p-3" data-testid="techquote-arrange-save-block">
+    <section className="space-y-2 border border-line bg-white p-3" data-testid="techquote-arrange-save-block">
       {control.stacked && (
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="eq-btn2 font-semibold" onClick={control.confirmStacking} disabled={!canEdit || control.confirmed || control.check?.state === 'INVALID'} data-testid="techquote-arrange-confirm-stacking">
@@ -28,7 +28,7 @@ export const TechQuoteArrangeSave: React.FC<{ control: ContainerArrangeControl; 
       {canEdit && needReason && (
         <label className="block text-[12px] font-semibold text-slate-700">
           Why you arranged it by hand (at least 10 characters)
-          <textarea className="mt-1 w-full border border-[#ccdcec] p-2 text-[12px] font-normal" rows={2} value={control.rationale} onChange={(e) => control.setRationale(e.target.value)} data-testid="techquote-arrange-rationale" />
+          <textarea className="mt-1 w-full border border-line p-2 text-[12px] font-normal" rows={2} value={control.rationale} onChange={(e) => control.setRationale(e.target.value)} data-testid="techquote-arrange-rationale" />
         </label>
       )}
       {canEdit && calculatedOverManual && (
@@ -55,7 +55,7 @@ export const TechQuoteArrangeSave: React.FC<{ control: ContainerArrangeControl; 
         </p>
       )}
       {control.saveError && (
-        <p className="text-[12px] text-[#f05335]" role="alert" data-testid="techquote-arrange-save-error">
+        <p className="text-[12px] text-accent-700" role="alert" data-testid="techquote-arrange-save-error">
           {control.saveError}
         </p>
       )}

@@ -108,7 +108,7 @@ export function CustomerInquiryFooterKpis({
             }`}
           >
             <div className="flex items-center gap-2.5 text-slate-500">
-              <span className={`inline-flex h-8 w-8 items-center justify-center rounded-none shrink-0 ${card.wrap}`}>
+              <span className={`inline-flex h-8 w-8 items-center justify-center rounded-chip shrink-0 ${card.wrap}`}>
                 <Icon className="h-4 w-4" />
               </span>
               <span className={`text-[12px] font-semibold leading-tight text-slate-600 ${card.isGrandTotal ? 'font-bold text-emerald-950' : ''}`}>

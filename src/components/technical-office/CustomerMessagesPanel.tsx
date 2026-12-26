@@ -67,7 +67,7 @@ export const CustomerMessagesPanel: React.FC<{ requestId: string; token: string 
       {messages.length === 0 && !error && <p className="text-[11px] text-slate-500">The customer has not written on this request.</p>}
       <ul className="space-y-1.5">
         {messages.map((m) => (
-          <li key={m.id} className={`rounded-none px-2 py-1.5 text-xs ${m.from === 'customer' ? 'bg-amber-50' : 'bg-slate-50'}`}>
+          <li key={m.id} className={`rounded-field px-2 py-1.5 text-xs ${m.from === 'customer' ? 'bg-amber-50' : 'bg-slate-50'}`}>
             <div className="flex items-start justify-between gap-2 text-[10px] text-slate-500">
               <UserIdentityText
                 fullName={m.from === 'customer' ? `${m.authorName} (customer)` : m.authorName}
@@ -76,7 +76,7 @@ export const CustomerMessagesPanel: React.FC<{ requestId: string; token: string 
                 titleClassName="text-[10px] font-medium text-slate-500"
                 suffix={
                   m.from === 'staff' ? (
-                    <span className="rounded-none border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">
+                    <span className="rounded-chip border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">
                       {staffRoleLabel(m.authorRole)}
                     </span>
                   ) : null
@@ -95,13 +95,13 @@ export const CustomerMessagesPanel: React.FC<{ requestId: string; token: string 
         maxLength={CUSTOMER_MESSAGE_MAX_LENGTH}
         placeholder="Reply to the customer"
         aria-label="Reply to the customer"
-        className="w-full rounded-none border border-slate-300 p-1.5 text-xs"
+        className="w-full rounded-field border border-slate-300 p-1.5 text-xs"
       />
       <button
         type="button"
         disabled={busy || !text.trim()}
         onClick={() => void reply()}
-        className="h-9 rounded-none border border-brand-600 bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+        className="h-9 rounded-btn border border-brand-600 bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
       >
         Send reply
       </button>

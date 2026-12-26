@@ -60,9 +60,9 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
         {list.openError && <p className="m-3 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{list.openError}</p>}
 
         {linkFilterText && (
-          <p className="flex flex-wrap items-center gap-2 border-b border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" data-testid="sales-link-filter">
+          <p className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-surface px-3 py-2 text-[13px] text-ink" data-testid="sales-link-filter">
             <span>Showing: {linkFilterText}</span>
-            <button type="button" className="text-[#0050a2] hover:underline" onClick={() => updateFilter({ whereNow: undefined, sentFrom: undefined, approval: undefined, state: undefined })}>
+            <button type="button" className="text-brand-500 hover:underline" onClick={() => updateFilter({ whereNow: undefined, sentFrom: undefined, approval: undefined, state: undefined })}>
               Clear
             </button>
           </p>
@@ -74,7 +74,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
             data-testid="sales-list-notice"
           >
             <span className="flex-1">{list.notice.text}</span>
-            <button type="button" className="text-[#0050a2] hover:underline" onClick={list.clearNotice}>Dismiss</button>
+            <button type="button" className="text-brand-500 hover:underline" onClick={list.clearNotice}>Dismiss</button>
           </p>
         )}
         {filters.approval && <UrgentRequestsPanel token={list.token} onOpenQuotation={onOpenQuotation} onChanged={list.reload} />}
@@ -90,7 +90,7 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
         )}
         {!page && list.listLoading && <p className="p-4 text-[13px] text-slate-500">Loading…</p>}
         {page && (
-          <div className="flex flex-wrap items-center border-t border-[#ccdcec]">
+          <div className="flex flex-wrap items-center border-t border-line">
             <div className="min-w-0 flex-1 [&>div]:border-t-0">
               <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={list.setPage} />
             </div>

@@ -57,7 +57,7 @@ export const LOGIN_PORTAL_CONFIG: Record<LoginPortalKind, LoginPortalConfig> = {
     defaultEmail: 'admin@energya.com',
     platformMode: 'internal',
     defaultInternalTab: 'user_management',
-    accentClass: 'text-accent-500',
+    accentClass: 'text-accent-700',
     buttonClass: 'bg-accent-500 hover:bg-accent-600',
   },
 };

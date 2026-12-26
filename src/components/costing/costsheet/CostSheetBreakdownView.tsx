@@ -12,14 +12,14 @@ const num = (value: number, digits = 2) =>
 const pct = (fraction: number, digits = 2) => `${num(fraction * 100, digits)} %`;
 
 const Th: React.FC<{ children: React.ReactNode; right?: boolean }> = ({ children, right }) => (
-  <th className={`px-2 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
+  <th className={`px-2 py-1.5 text-[10px] font-bold text-slate-500 ${right ? 'text-right' : 'text-left'}`}>{children}</th>
 );
 const Td: React.FC<{ children: React.ReactNode; right?: boolean; strong?: boolean }> = ({ children, right, strong }) => (
   <td className={`px-2 py-1.5 text-xs tabular-nums ${right ? 'text-right' : 'text-left'} ${strong ? 'font-semibold text-slate-900' : 'text-slate-700'}`}>{children}</td>
 );
 
 const Warning: React.FC<{ children: React.ReactNode; fix?: string }> = ({ children, fix }) => (
-  <p role="status" className="flex items-start gap-1.5 rounded-none border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+  <p role="status" className="flex items-start gap-1.5 rounded-panel border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
     <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
     <span>
       {children}
@@ -74,7 +74,7 @@ const SummaryRow: React.FC<{ label: string; value: string; strong?: boolean }> =
 
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className="space-y-1.5">
-    <h4 className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{title}</h4>
+    <h4 className="text-[11px] font-bold text-slate-500">{title}</h4>
     {children}
   </section>
 );
@@ -91,7 +91,7 @@ const DrumList: React.FC<{ drums: CostSheetDrums }> = ({ drums }) => (
 function DrumCost({ result, drums }: { result: CostSheetEstimateResult; drums: CostSheetDrums }) {
   return (
     <Section title={`Drums (${BASE} per km)`}>
-      <dl className="rounded-none border border-slate-200 bg-white px-3 py-1">
+      <dl className="rounded-panel border border-slate-200 bg-white px-3 py-1">
         <SummaryRow label="Drum cost per km" value={num(result.drumCostPerKm)} strong />
       </dl>
       {drums.length > 0 && <DrumList drums={drums} />}
@@ -109,7 +109,7 @@ function Breakdown({ result, preview }: { result: CostSheetEstimateResult & { ma
         <DrumCost result={result} drums={drums} />
       ) : (
       <Section title={`Bill of materials (${BASE} per km)`}>
-        <div className="overflow-x-auto rounded-none border border-slate-200">
+        <div className="overflow-x-auto rounded-panel border border-slate-200">
           <table className="w-full min-w-[420px] border-collapse">
             <thead className="bg-slate-50">
               <tr>
@@ -151,7 +151,7 @@ function Breakdown({ result, preview }: { result: CostSheetEstimateResult & { ma
       )}
 
       <Section title={`Cost and price (${q})`}>
-        <dl className="rounded-none border border-slate-200 bg-white px-3 py-1">
+        <dl className="rounded-panel border border-slate-200 bg-white px-3 py-1">
           <SummaryRow label="Material and drums per km" value={num(result.materialPerKmQuote)} />
           <SummaryRow label={`Overheads (${pct(result.overheadFraction)})`} value={num(result.costPerKm - result.materialPerKmQuote)} />
           <SummaryRow label="Cost per km" value={num(result.costPerKm)} strong />

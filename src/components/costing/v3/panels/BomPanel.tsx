@@ -48,7 +48,7 @@ function FilterSelect({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="border border-slate-200 rounded-none px-2.5 py-2 text-sm bg-white text-slate-800 min-w-[88px]"
+        className="border border-slate-200 rounded-field px-2.5 py-2 text-sm bg-white text-slate-800 min-w-[88px]"
       >
         <option value="">All</option>
         {options.map((opt) => (
@@ -256,7 +256,7 @@ export const BomPanel: React.FC<CostingPanelProps> = ({
                           <div className="flex items-center gap-0.5">
                             <button
                               type="button"
-                              className="p-1 text-[#0050a2] rounded-none hover:bg-blue-50"
+                              className="p-1 text-brand-500 rounded-btn hover:bg-blue-50"
                               onClick={() => openEdit(b)}
                               aria-label="Edit"
                             >
@@ -336,7 +336,7 @@ export const BomPanel: React.FC<CostingPanelProps> = ({
               type="checkbox"
               checked={draft.active}
               onChange={(e) => setDraft({ ...draft, active: e.target.checked })}
-              className="h-4 w-4 rounded-none border-slate-300"
+              className="h-4 w-4 rounded-field border-slate-300"
             />
           </CostingField>
         </CostingSidePanel>

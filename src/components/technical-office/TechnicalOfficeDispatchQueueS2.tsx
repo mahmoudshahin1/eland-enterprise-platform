@@ -129,26 +129,26 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
       {(error || assignment.error) && (
         <ErrorState title="VIP assign could not be loaded or updated" message={error || assignment.error || ''} next="Press Refresh to try again." />
       )}
-      {(notice || assignment.notice) && <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]">{notice || assignment.notice}</div>}
+      {(notice || assignment.notice) && <div className="border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-brand-500">{notice || assignment.notice}</div>}
 
       <div className="eq-card eq-panel-pad flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="h-4 w-4 absolute left-2.5 top-2.5 text-[#3373b5]" aria-hidden />
+            <Search className="h-4 w-4 absolute left-2.5 top-2.5 text-muted" aria-hidden />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search inquiry, request, customer, engineer..."
               aria-label="Search VIP custom cables"
-              className="border border-[#ccdcec] pl-8 pr-3 py-1.5 text-[13px] w-64"
+              className="border border-line pl-8 pr-3 py-1.5 text-[13px] w-64"
             />
           </div>
           <select
             aria-label="Filter by state"
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value)}
-            className="border border-[#ccdcec] px-2.5 py-1.5 text-[13px]"
+            className="border border-line px-2.5 py-1.5 text-[13px]"
           >
             <option value="ALL">All States ({requests.length})</option>
             {['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'CABLE_CREATED', 'RETURNED_TO_TO'].map((state) => (
@@ -164,14 +164,14 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
       </div>
 
       {delegateTarget && (
-        <form onSubmit={handleCreateSingleDelegation} className="eq-card eq-panel-pad space-y-3 border-2 border-[#0050a2]">
+        <form onSubmit={handleCreateSingleDelegation} className="eq-card eq-panel-pad space-y-3 border-2 border-brand-500">
           <h3 className="eq-h2">Create Single-Request Delegation</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <select
               required
               value={delegateUserId}
               onChange={(e) => setDelegateUserId(e.target.value)}
-              className="border border-[#ccdcec] px-3 py-1.5 text-[13px]"
+              className="border border-line px-3 py-1.5 text-[13px]"
             >
               <option value="">Select delegate engineer...</option>
               {engineers
@@ -186,7 +186,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
               value={delegateReason}
               onChange={(e) => setDelegateReason(e.target.value)}
               placeholder="Reason for delegation (English only)"
-              className="border border-[#ccdcec] px-3 py-1.5 text-[13px]"
+              className="border border-line px-3 py-1.5 text-[13px]"
             />
           </div>
           <div className="flex items-center gap-2">
@@ -215,8 +215,8 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                 <tr><td colSpan={6}><LoadingState inline text="Loading queue..." className="justify-center" /></td></tr>
               ) : groups.map((g) => (
                 <React.Fragment key={g.key}>
-                <tr className="bg-[#f4f8fc]" data-testid="vip-queue-group">
-                  <td colSpan={5} className="font-semibold text-[#002f60]">
+                <tr className="bg-brand-surface" data-testid="vip-queue-group">
+                  <td colSpan={5} className="font-semibold text-ink">
                     {g.inquiryNumber || 'No inquiry'} · {safeCustomerDisplayName({ name: g.customerName })}
                     <span className="eq-muted ml-2 font-normal">
                       {g.requests.length} cable{g.requests.length === 1 ? '' : 's'} · {g.openCount} to build · {g.waitingCount} waiting for approval
@@ -233,7 +233,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                   <td className="font-semibold">
                     <button
                       type="button"
-                      className="text-[#0050a2] hover:underline"
+                      className="text-brand-500 hover:underline"
                       onClick={() => navigate(`/internal/technical-office/requests/${encodeURIComponent(r.id)}`)}
                     >
                       {r.requestNumber}

@@ -73,7 +73,7 @@ export const UploadStep: React.FC<StepProps> = ({ token, batchId, detail, caps, 
         ) : (
           <ul className="space-y-2">
             {detail.files.map((f) => (
-              <li key={f.id} className="flex flex-wrap items-center gap-3 border border-[#ccdcec] px-3 py-2 text-[13px]">
+              <li key={f.id} className="flex flex-wrap items-center gap-3 border border-line px-3 py-2 text-[13px]">
                 <span className="font-semibold">{f.fileName}</span>
                 <Badge tone="neutral">{formatBytes(f.sizeBytes)}</Badge>
                 <code className="text-[11px] text-slate-600" title={f.sha256}>

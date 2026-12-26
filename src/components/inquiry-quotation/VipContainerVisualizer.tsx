@@ -53,7 +53,7 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
 
   if (!currentContainer) {
     return (
-      <div className="p-8 text-center bg-slate-50 border border-slate-200 rounded-none">
+      <div className="p-8 text-center bg-slate-50 border border-slate-200 rounded-panel">
         <Package className="h-8 w-8 text-slate-400 mx-auto mb-2" />
         <p className="text-slate-600 font-semibold text-sm">No drums allocated to container study.</p>
         <p className="text-slate-400 text-xs mt-1">Configure cutting lengths and drum schedule to view loading.</p>
@@ -81,17 +81,17 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
   return (
     <div className="space-y-4">
       {/* Main Container Card: Navigation & Visual Blueprint */}
-      <div className="rounded-none border border-slate-200 bg-white p-4 shadow-sm space-y-4">
+      <div className="rounded-panel border border-slate-200 bg-white p-4 shadow-sm space-y-4">
         {/* Container Switcher & Mode Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
           {/* Container Selector Tabs (if multiple containers) */}
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold text-slate-800">Container:</span>
-              <span className="rounded-none bg-blue-50 text-blue-700 px-2.5 py-1 text-xs font-mono font-bold border border-blue-200">
+              <span className="rounded-chip bg-blue-50 text-blue-700 px-2.5 py-1 text-xs font-mono font-bold border border-blue-200">
                 #{currentContainer.containerIndex} of {studySummary.totalContainers}
               </span>
-              <span className="rounded-none bg-slate-100 text-slate-700 px-2 py-1 text-xs font-bold">
+              <span className="rounded-chip bg-slate-100 text-slate-700 px-2 py-1 text-xs font-bold">
                 {currentContainer.containerType}
               </span>
             </div>
@@ -102,7 +102,7 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
                   type="button"
                   disabled={activeContainerIdx === 0}
                   onClick={() => setActiveContainerIdx((i) => Math.max(0, i - 1))}
-                  className="p-1 rounded-none border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30 disabled:pointer-events-none"
+                  className="p-1 rounded-btn border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30 disabled:pointer-events-none"
                   title="Previous Container"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -111,7 +111,7 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
                   type="button"
                   disabled={activeContainerIdx === studySummary.totalContainers - 1}
                   onClick={() => setActiveContainerIdx((i) => Math.min(studySummary.totalContainers - 1, i + 1))}
-                  className="p-1 rounded-none border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30 disabled:pointer-events-none"
+                  className="p-1 rounded-btn border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-30 disabled:pointer-events-none"
                   title="Next Container"
                 >
                   <ChevronRight className="h-4 w-4" />
@@ -125,11 +125,11 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
             {/* Stuffing selector */}
             <div className="flex items-center gap-1.5 text-xs">
               <span className="text-slate-500 font-medium">Stuffing Mode:</span>
-              <div className="inline-flex rounded-none bg-slate-100 p-0.5 border border-slate-200">
+              <div className="inline-flex rounded-field bg-slate-100 p-0.5 border border-slate-200">
                 <button
                   type="button"
                   onClick={() => onChangeStuffingMethod('Rolling')}
-                  className={`px-2.5 py-1 rounded-none text-xs font-bold transition-all ${
+                  className={`px-2.5 py-1 rounded-btn text-xs font-bold transition-all ${
                     stuffingMethod === 'Rolling'
                       ? 'bg-white text-blue-700 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -140,7 +140,7 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeStuffingMethod('Forklifting')}
-                  className={`px-2.5 py-1 rounded-none text-xs font-bold transition-all ${
+                  className={`px-2.5 py-1 rounded-btn text-xs font-bold transition-all ${
                     stuffingMethod === 'Forklifting'
                       ? 'bg-white text-blue-700 shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900'
@@ -152,13 +152,13 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
             </div>
 
             {/* View Mode Toggle */}
-            <div className="inline-flex rounded-none bg-slate-100 p-0.5 border border-slate-200 text-xs">
+            <div className="inline-flex rounded-field bg-slate-100 p-0.5 border border-slate-200 text-xs">
               {CONTAINER_VIEW_PRESETS.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setPreset(item.id)}
-                  className={`px-2 py-1 rounded-none font-bold text-xs ${
+                  className={`px-2 py-1 rounded-btn font-bold text-xs ${
                     preset === item.id
                       ? 'bg-white text-slate-900 shadow-2xs'
                       : 'text-slate-500 hover:text-slate-800'
@@ -172,15 +172,15 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
         </div>
 
         {/* Live Gauges Bar */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-none border border-slate-200/80 text-xs">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-panel border border-slate-200/80 text-xs">
           <div>
             <div className="flex justify-between text-slate-500 text-[11px] mb-1">
               <span>Weight Load (CWLE):</span>
               <strong className="text-slate-900 font-mono font-bold">{currentContainer.cwlePercent}%</strong>
             </div>
-            <div className="w-full bg-slate-200 rounded-none h-2 overflow-hidden">
+            <div className="w-full bg-slate-200 rounded-chip h-2 overflow-hidden">
               <div
-                className={`h-full rounded-none transition-all duration-500 ${
+                className={`h-full rounded-field transition-all duration-500 ${
                   currentContainer.cwlePercent > 90
                     ? 'bg-amber-500'
                     : currentContainer.cwlePercent > 50
@@ -200,9 +200,9 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
               <span>Length Load (CLLE):</span>
               <strong className="text-slate-900 font-mono font-bold">{currentContainer.cllePercent}%</strong>
             </div>
-            <div className="w-full bg-slate-200 rounded-none h-2 overflow-hidden">
+            <div className="w-full bg-slate-200 rounded-chip h-2 overflow-hidden">
               <div
-                className="h-full bg-brand-500 rounded-none transition-all duration-500"
+                className="h-full bg-brand-500 rounded-field transition-all duration-500"
                 style={{ width: `${Math.min(100, currentContainer.cllePercent)}%` }}
               />
             </div>
@@ -234,7 +234,7 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
 
         {/* 2D Container Loading Blueprint (SVG Interactive Floor Plan) */}
         {webgl ? (
-          <div className="overflow-hidden rounded-none border-2 border-slate-800 bg-brand-900">
+          <div className="overflow-hidden rounded-panel border-2 border-slate-800 bg-brand-900">
             <Suspense
               fallback={
                 <div className="flex h-[600px] items-center justify-center text-xs font-semibold text-slate-300">
@@ -259,7 +259,7 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between text-[11px] text-slate-500 px-1">
               <span className="flex items-center gap-1.5 font-medium">
-                <span className="inline-block w-2.5 h-2.5 rounded-none bg-amber-500" />
+                <span className="inline-block w-2.5 h-2.5 rounded-chip bg-amber-500" />
                 <span>Bulkhead (Front)</span>
                 <span className="text-slate-300">───────────►</span>
               </span>
@@ -269,11 +269,11 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
               <span className="flex items-center gap-1.5 font-medium">
                 <span className="text-slate-300">◄───────────</span>
                 <span>Container Doors (Loading End)</span>
-                <span className="inline-block w-2.5 h-2.5 rounded-none bg-blue-600" />
+                <span className="inline-block w-2.5 h-2.5 rounded-chip bg-blue-600" />
               </span>
             </div>
 
-            <div className="relative border-2 border-slate-800 rounded-none bg-brand-900 p-4 overflow-x-auto">
+            <div className="relative border-2 border-slate-800 rounded-panel bg-brand-900 p-4 overflow-x-auto">
               <svg
                 viewBox={`0 0 ${viewBoxWidth} ${viewBoxHeight}`}
                 className="w-full h-auto min-w-[700px] select-none"
@@ -577,7 +577,7 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
           </div>
         ) : (
           /* Cross-Section Elevation (Door Height View) */
-          <div className="p-6 bg-brand-900 rounded-none border border-slate-800 text-white space-y-4">
+          <div className="p-6 bg-brand-900 rounded-panel border border-slate-800 text-white space-y-4">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-slate-300">Container Rear Door Elevation (Cross-Section)</span>
               <span className="font-mono text-blue-400">
@@ -585,11 +585,11 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
               </span>
             </div>
 
-            <div className="relative border-2 border-slate-700 rounded-none bg-brand-900 h-52 flex items-end justify-center gap-6 p-4">
+            <div className="relative border-2 border-slate-700 rounded-panel bg-brand-900 h-52 flex items-end justify-center gap-6 p-4">
               {currentContainer.rows[0]?.drums.map((drum, idx) => (
                 <div key={idx} className="flex flex-col items-center">
                   <div
-                    className="rounded-none bg-amber-700 border-2 border-amber-400 flex flex-col items-center justify-center p-2 text-center text-white"
+                    className="rounded-field bg-amber-700 border-2 border-amber-400 flex flex-col items-center justify-center p-2 text-center text-white"
                     style={{
                       height: `${Math.min(150, Math.round((drum.flangeMm / 2500) * 140))}px`,
                       width: `${Math.min(120, Math.round((drum.widthMm / 2350) * 200))}px`,
@@ -610,11 +610,11 @@ export const VipContainerVisualizer: React.FC<VipContainerVisualizerProps> = ({
 
         {/* Hovered Drum Details Tooltip Card */}
         {hoveredDrum && (
-          <div className="p-3.5 bg-blue-50/80 border border-blue-200 rounded-none flex flex-wrap items-center justify-between gap-4 text-xs animate-in fade-in duration-200">
+          <div className="p-3.5 bg-blue-50/80 border border-blue-200 rounded-field flex flex-wrap items-center justify-between gap-4 text-xs animate-in fade-in duration-200">
             <div className="space-y-0.5">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-blue-900">{hoveredDrum.drumCode}</span>
-                <span className="bg-blue-200/80 text-blue-800 text-[10px] font-bold px-1.5 py-0.5 rounded-none">
+                <span className="bg-blue-200/80 text-blue-800 text-[10px] font-bold px-1.5 py-0.5 rounded-chip">
                   Row #{hoveredDrum.rowIdx} · {hoveredDrum.lineIdx === 1 ? 'Line 1 (Port)' : 'Line 2 (Starboard)'}
                 </span>
                 {hoveredDrum.cuttingLengthM && (

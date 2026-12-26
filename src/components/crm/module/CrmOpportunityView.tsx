@@ -83,13 +83,13 @@ export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
         <div className="flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div className="text-xs text-[#3373b5]"><Btn kind="link" onClick={() => nav.go('pipeline')}>Pipeline</Btn> / {o.number}</div>
-              <h2 className="text-2xl text-[#0050a2]">{o.name}</h2>
+              <div className="text-xs text-muted"><Btn kind="link" onClick={() => nav.go('pipeline')}>Pipeline</Btn> / {o.number}</div>
+              <h2 className="text-2xl text-brand-500">{o.name}</h2>
               <div className="text-sm">{o.customer?.name} ({o.customer?.code}) · owner {o.ownerName || 'unassigned'} · {CRM_PIPELINE_LABELS[o.pipeline as keyof typeof CRM_PIPELINE_LABELS] || o.pipeline}</div>
             </div>
             <div className="text-right">
-              <div className="text-xs text-[#3373b5]">Value · probability · weighted</div>
-              <div className="text-xl text-[#0050a2]">{money(o.estimatedValue, o.currency)} · {o.effectiveProbability}% · {money(weighted, o.currency)}</div>
+              <div className="text-xs text-muted">Value · probability · weighted</div>
+              <div className="text-xl text-brand-500">{money(o.estimatedValue, o.currency)} · {o.effectiveProbability}% · {money(weighted, o.currency)}</div>
               <div className="text-xs">Expected close {day(o.expectedCloseDate)}</div>
             </div>
           </div>
@@ -129,7 +129,7 @@ export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
             {o.stage !== 'LOST' && o.stage !== 'WON' ? <Btn kind="secondary" onClick={() => setLosing(true)}>Mark lost</Btn> : null}
           </div>
           {edit ? (
-            <div className="flex flex-wrap items-end gap-3 border border-[#0050a2] p-3">
+            <div className="flex flex-wrap items-end gap-3 border border-brand-500 p-3">
               <label className={`${lbl} flex-1 min-w-[200px]`}>Name<input className={field} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
               <label className={lbl}>Value ({o.currency})<input className={field} value={edit.value} onChange={(e) => setEdit({ ...edit, value: e.target.value })} /></label>
               <label className={lbl}>Expected close<input type="date" className={field} value={edit.close} onChange={(e) => setEdit({ ...edit, close: e.target.value })} /></label>
@@ -142,7 +142,7 @@ export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
             </div>
           ) : null}
           {losing ? (
-            <div className="flex flex-wrap items-end gap-3 border-2 border-[#b93a22] p-3">
+            <div className="flex flex-wrap items-end gap-3 border-2 border-accent-700 p-3">
               <label className={lbl}>Lost reason *<select className={field} value={lost.reason} onChange={(e) => setLost({ ...lost, reason: e.target.value })}>{d.settings.lossReasons.map((r) => <option key={r}>{r}</option>)}</select></label>
               <label className={lbl}>Competitor<select className={field} value={lost.competitor} onChange={(e) => setLost({ ...lost, competitor: e.target.value })}><option value="">—</option>{d.settings.competitors.map((c) => <option key={c}>{c}</option>)}</select></label>
               <label className={lbl}>Price gap %<input className={`${field} w-24`} value={lost.gap} onChange={(e) => setLost({ ...lost, gap: e.target.value })} /></label>
@@ -187,7 +187,7 @@ export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
 
           <Card title="Timeline">
             {o.activities.length === 0 ? <Empty>No activity yet.</Empty> : (
-              <ol className="divide-y divide-[#eef4fa] px-4">
+              <ol className="divide-y divide-brand-50 px-4">
                 {o.activities.map((a) => (
                   <li key={a.id} className="grid grid-cols-[90px_1fr] gap-3 py-2 text-sm">
                     <Chip bg={a.type === 'NOTE' ? '#fcddd7' : '#eef4fa'} fg="#000">{a.type}</Chip>
@@ -207,7 +207,7 @@ export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
             <div className="space-y-2 p-4 text-sm">
               {open.length === 0 ? <p className="text-slate-600">Nothing scheduled. Plan the next step.</p> : null}
               {open.map((a) => (
-                <div key={a.id} className="flex items-start justify-between gap-2 border-t border-[#eef4fa] pt-2">
+                <div key={a.id} className="flex items-start justify-between gap-2 border-t border-brand-50 pt-2">
                   <span><strong>{a.type}</strong> · {a.subject}<span className="block text-xs text-slate-600">{dayTime(a.dueAt)}</span></span>
                   <Btn kind="secondary" disabled={busy} onClick={() => void act(() => crmApi.completeActivity(jwtToken, a.id))}>Done</Btn>
                 </div>
@@ -216,12 +216,12 @@ export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
           </Card>
           <Card title="Details">
             <dl className="grid grid-cols-[130px_1fr] gap-2 p-4 text-sm">
-              <dt className="text-[#3373b5]">Inquiry</dt><dd>{d.inquiry ? `${d.inquiry.inquiryNumber} · ${d.inquiry.status}` : '—'}</dd>
-              <dt className="text-[#3373b5]">Quotation</dt><dd>{o.quotationNumber || '—'}</dd>
-              <dt className="text-[#3373b5]">Project</dt><dd>{o.project ? <Btn kind="link" onClick={() => nav.go('projects')}>{o.project.name}</Btn> : '—'}</dd>
-              <dt className="text-[#3373b5]">Source</dt><dd>{o.source || '—'}</dd>
-              <dt className="text-[#3373b5]">Competitor</dt><dd>{o.competitor || '—'}</dd>
-              <dt className="text-[#3373b5]">Created</dt><dd>{day(o.createdAt)}</dd>
+              <dt className="text-muted">Inquiry</dt><dd>{d.inquiry ? `${d.inquiry.inquiryNumber} · ${d.inquiry.status}` : '—'}</dd>
+              <dt className="text-muted">Quotation</dt><dd>{o.quotationNumber || '—'}</dd>
+              <dt className="text-muted">Project</dt><dd>{o.project ? <Btn kind="link" onClick={() => nav.go('projects')}>{o.project.name}</Btn> : '—'}</dd>
+              <dt className="text-muted">Source</dt><dd>{o.source || '—'}</dd>
+              <dt className="text-muted">Competitor</dt><dd>{o.competitor || '—'}</dd>
+              <dt className="text-muted">Created</dt><dd>{day(o.createdAt)}</dd>
             </dl>
           </Card>
           <Card title="Credit (Finance)">
@@ -241,7 +241,7 @@ export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
             <div className="space-y-1 p-4 text-sm">
               {(o.customer?.contacts || []).length === 0 ? <p className="text-slate-600">No contacts on the account.</p> : null}
               {(o.customer?.contacts || []).map((c) => (
-                <div key={c.id} className="border-t border-[#eef4fa] pt-1">
+                <div key={c.id} className="border-t border-brand-50 pt-1">
                   <strong>{c.name}</strong>{c.isPrimary ? ' · primary' : ''}{c.crmRole ? ` · ${c.crmRole}` : ''}
                   <span className="block text-xs text-slate-600">{[c.jobTitle, c.email, c.phone].filter(Boolean).join(' · ')}</span>
                 </div>

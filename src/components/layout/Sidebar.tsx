@@ -14,13 +14,11 @@ import { ENABLE_AI_QUOTATION_ASSISTANT } from '../../config/featureFlags';
 import {
   FileCheck,
   FileText,
-  DollarSign,
-  ChevronLeft,
-  ChevronRight,
   ChevronDown,
   ChevronUp,
-  ShieldCheck,
   Bot,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
   ShoppingCart,
   UserRound,
@@ -42,18 +40,23 @@ interface SidebarProps {
 
 const SIDEBAR_COLLAPSED_STORAGE_PREFIX = 'energya.sidebar.collapsed.';
 
-function readCollapsedState(platformMode: PlatformMode): boolean {
+/** The menu stays open or closed as this user left it, on every page and at the next sign-in on this device. */
+function collapsedKey(platformMode: PlatformMode, userId?: string): string {
+  return `${SIDEBAR_COLLAPSED_STORAGE_PREFIX}${platformMode}${userId ? `.${userId}` : ''}`;
+}
+
+function readCollapsedState(platformMode: PlatformMode, userId?: string): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    return window.localStorage.getItem(`${SIDEBAR_COLLAPSED_STORAGE_PREFIX}${platformMode}`) === '1';
+    return (window.localStorage.getItem(collapsedKey(platformMode, userId)) ?? window.localStorage.getItem(collapsedKey(platformMode))) === '1';
   } catch {
     return false;
   }
 }
 
-function writeCollapsedState(platformMode: PlatformMode, collapsed: boolean) {
+function writeCollapsedState(platformMode: PlatformMode, collapsed: boolean, userId?: string) {
   try {
-    window.localStorage.setItem(`${SIDEBAR_COLLAPSED_STORAGE_PREFIX}${platformMode}`, collapsed ? '1' : '0');
+    window.localStorage.setItem(collapsedKey(platformMode, userId), collapsed ? '1' : '0');
   } catch {
     /* ignore quota / private mode */
   }
@@ -67,7 +70,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setIsOpenMobile,
   onOpenAiModal,
 }) => {
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => readCollapsedState(platformMode));
   const [costingPage, setCostingPage] = useState<CostingV3Page>('dashboard');
   // The Costing box (?tab=quotation_box) is not a costing page; it has its own sidebar entry.
   const [costingBoxActive, setCostingBoxActive] = useState(false);
@@ -75,6 +77,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     Object.fromEntries(COSTING_NAV_GROUPS.map((g) => [g.title, g.defaultOpen !== false]))
   );
   const { currentUser, hasPermission, jwtToken } = useAuth();
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => readCollapsedState(platformMode, currentUser?.id));
+  useEffect(() => setIsCollapsed(readCollapsedState(platformMode, currentUser?.id)), [platformMode, currentUser?.id]);
   const navigate = useNavigate();
   const location = useLocation();
   const costingNavy = platformMode === 'internal' && activeInternalTab === 'costing_pricing';
@@ -98,10 +102,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     activeCustomerTab === 'price_estimation' &&
     Boolean((location.state as { status?: string } | null)?.status === 'QUOTED');
 
+  // Closed, the menu shows icons only; the phone drawer always shows the words.
+  const showText = !isCollapsed || isOpenMobile;
+
   const toggleCollapsed = () => {
     setIsCollapsed((prev) => {
       const next = !prev;
-      writeCollapsedState(platformMode, next);
+      writeCollapsedState(platformMode, next, currentUser?.id);
       return next;
     });
   };
@@ -149,132 +156,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
 
-      {/* Main Sidebar Wrapper */}
+      {/* The side menu: a white card beside the page; closed it shows the icons only. On a phone it is a drawer. */}
       <aside
-        className={`fixed top-0 bottom-0 start-0 z-40 transition-all duration-300 ease-in-out flex flex-col lg:static lg:z-auto ${
-          isOpenMobile ? 'translate-x-0 w-64 rtl:-translate-x-0' : '-translate-x-full rtl:translate-x-full lg:translate-x-0 lg:rtl:translate-x-0'
-        } ${
-          customerChrome
-            ? `${isCollapsed ? 'lg:w-20' : 'lg:w-[14.5rem]'} bg-[#002f60] text-white lg:sticky lg:top-0 lg:h-screen lg:min-h-screen overflow-hidden`
-            : `${isCollapsed ? 'lg:w-20' : 'lg:w-[14.5rem]'} bg-[#002f60] text-white lg:sticky lg:top-0 lg:h-screen lg:min-h-screen overflow-hidden`
+        aria-label="Main menu"
+        data-closed={isCollapsed && !isOpenMobile ? 'true' : undefined}
+        className={`eq-side max-lg:fixed max-lg:inset-y-0 max-lg:start-0 max-lg:z-50 max-lg:w-72 max-lg:p-3 max-lg:transition-transform lg:z-20 ${
+          isOpenMobile ? 'max-lg:translate-x-0 max-lg:shadow-overlay' : 'max-lg:-translate-x-full max-lg:rtl:translate-x-full max-lg:invisible'
         }`}
       >
-        {customerChrome ? (
-          <div className={`pt-5 pb-2 ${isCollapsed ? 'px-2' : 'px-3'}`}>
-            <div className={`flex items-center pb-3 ${isCollapsed ? 'justify-center' : 'justify-between gap-2 px-2'}`}>
-              {isCollapsed ? (
-                <span className="text-[11px] font-semibold tracking-[0.18em] text-[#99b9da]">EQ</span>
-              ) : (
-                <span className="text-[11px] font-semibold tracking-[0.18em] text-[#99b9da]">CUSTOMER PORTAL</span>
-              )}
-              <button
-                onClick={() => setIsOpenMobile(false)}
-                className="lg:hidden p-1.5 rounded-none text-white/80 hover:text-white bg-white/10 shrink-0"
-                title="Close navigation"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              title={isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
-              aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              aria-expanded={!isCollapsed}
-              className="hidden lg:flex items-center justify-center w-full py-1.5 text-xs font-semibold transition-colors text-[#99b9da] hover:text-white hover:bg-[#003d7c] border border-[#003d7c]"
-            >
-              {isCollapsed ? (
-                <ChevronRight className="h-4 w-4 rtl:-scale-x-100" />
-              ) : (
-                <div className="flex items-center gap-2">
-                  <ChevronLeft className="h-4 w-4 rtl:-scale-x-100" />
-                  <span>Collapse</span>
-                </div>
-              )}
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className={`flex p-4 border-b border-white/10 lg:hidden ${isCollapsed ? 'justify-center' : ''}`}>
-              <BrandLogo className={isCollapsed ? 'h-7' : 'h-9'} onDark />
-            </div>
-            <div className="flex items-center justify-between p-4 border-b border-white/10 lg:hidden">
-              <span className="font-display font-extrabold text-sm text-white">
-                Navigation Menu
-              </span>
-              <button
-                onClick={() => setIsOpenMobile(false)}
-                className="p-1.5 rounded-none text-white/80 hover:text-white bg-white/10"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-          </>
-        )}
-
-        {platformMode !== 'customer' && (
-        <div className={`pt-5 pb-3 ${isCollapsed ? 'px-2 text-center' : 'px-[22px]'}`}>
-          {!costingNavy && (
-            <span className="block text-[11px] font-semibold tracking-[0.18em] text-[#99b9da]">
-              {isCollapsed ? 'EQ' : 'INTERNAL WORKSPACE'}
-            </span>
-          )}
-          {costingNavy ? (
-            <div className={`flex items-center ${isCollapsed ? 'justify-center' : 'gap-2.5'}`}>
-              <div className="w-8 h-8 rounded-none bg-accent-500 flex items-center justify-center shrink-0 shadow-sm">
-                <DollarSign className="h-4 w-4 text-white" strokeWidth={2.5} />
-              </div>
-              {!isCollapsed && (
-                <p className="font-display text-[13px] font-extrabold text-white leading-tight tracking-wide uppercase">
-                  Production Costing
-                </p>
-              )}
-            </div>
-          ) : !isCollapsed ? (
-            <div className="hidden">
-              <div
-                className="w-8 h-8 rounded-none flex items-center justify-center text-xs font-black shadow-sm shrink-0 bg-accent-600 text-white"
-              >
-                {currentUser?.fullName ? currentUser.fullName.charAt(0) : 'E'}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-extrabold text-sm truncate text-white">
-                  {currentUser?.fullName || 'Energya User'}
-                </p>
-                <div className="flex items-center gap-1 text-[10px] font-medium truncate text-white/70">
-                  <ShieldCheck className="h-3 w-3 text-emerald-500 shrink-0" />
-                  <span className="truncate">
-                    {currentUser?.role || 'Guest'}
-                  </span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="hidden">
-              <div
-                className={`w-8 h-8 rounded-none flex items-center justify-center text-xs font-black shadow-sm ${
-                  'bg-accent-500 text-white'
-                }`}
-                title={currentUser?.fullName || 'User'}
-              >
-                {currentUser?.fullName ? currentUser.fullName.charAt(0) : 'E'}
-              </div>
-            </div>
-          )}
+        <div className="mb-2 flex items-center justify-between gap-2 px-2 pt-1 lg:hidden">
+          {customerChrome ? <span className="font-semibold text-ink">Customer portal</span> : <BrandLogo className="h-9" />}
+          <button
+            type="button"
+            onClick={() => setIsOpenMobile(false)}
+            className="grid h-10 w-10 place-items-center rounded-btn text-muted hover:bg-tint hover:text-brand-500"
+            title="Close navigation"
+            aria-label="Close navigation"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
-        )}
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          title={isCollapsed ? 'Open menu' : undefined}
+          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-expanded={!isCollapsed}
+          className="eq-side-item eq-side-toggle max-lg:hidden"
+        >
+          {isCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          {!isCollapsed && <span className="eq-side-text">Close menu</span>}
+        </button>
 
-        {/* Sidebar Nav Links Body */}
-        <div className="flex-1 overflow-y-auto py-2 space-y-0.5 no-scrollbar">
-          {false && !isCollapsed && platformMode !== 'customer' && !costingNavy && (
-            <div className="px-2 py-1 flex items-center justify-between text-[11px] font-extrabold uppercase text-white/40">
-              <span>Authorized Modules</span>
-              <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-none font-mono font-bold">
-                {`${authorizedInternalNavItems.length} Allowed`}
-              </span>
-            </div>
-          )}
-
+        <div className="eq-side-list flex-1">
           {/* CUSTOMER PORTAL ITEMS */}
           {customerChrome &&
             CUSTOMER_HOME_NAV_ITEMS.map((item) => {
@@ -311,16 +225,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           ? 'nav-sales-orders'
                           : undefined
                   }
-                  className={`group w-full flex items-center ${
-                    isCollapsed ? 'justify-center px-2' : 'gap-3 px-[22px]'
-                  } py-2 text-[14px] transition-colors ${
-                    active
-                      ? 'bg-[#0050a2] text-white font-semibold'
-                      : 'text-white hover:bg-[#003d7c]'
-                  }`}
+                  className="eq-side-item"
                 >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-white' : 'text-[#99b9da] group-hover:text-white'}`} />
-                  {!isCollapsed && <span className="truncate">{item.label}</span>}
+                  <Icon />
+                  {showText && <span className="eq-side-text">{item.label}</span>}
                 </button>
               );
             })}
@@ -331,19 +239,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 const expanded = expandedGroups[group.title] !== false;
                 return (
                   <div key={group.title || `g-${gi}`} className={gi > 0 ? 'mt-1' : ''}>
-                    {!isCollapsed && group.title && (
+                    {showText && group.title && (
                       <button
                         type="button"
                         onClick={() =>
                           setExpandedGroups((prev) => ({ ...prev, [group.title]: !expanded }))
                         }
-                        className="w-full px-3 pt-2.5 pb-1 flex items-center justify-between text-[10px] uppercase tracking-wider text-white/50 font-bold hover:text-white/70"
+                        className="eq-side-group flex w-full items-center justify-between rounded-field hover:text-ink"
                       >
                         <span>{group.title}</span>
                         {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                       </button>
                     )}
-                    {(expanded || isCollapsed) &&
+                    {(expanded || !showText) &&
                       group.items.filter((item) => !item.requiresQuotationBox || canSeeCostingBox).map((item) => {
                         const Icon = item.icon;
                         const active =
@@ -381,16 +289,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               );
                               setIsOpenMobile(false);
                             }}
-                            className={`w-full flex items-center ${
-                              isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-3'
-                            } py-2 text-[13px] font-medium transition-colors border-s-4 ${
-                              active
-                                ? 'bg-[#0050a2] text-white border-[#f05335] font-semibold'
-                                : 'text-white hover:bg-[#003d7c] border-transparent'
-                            }`}
+                            aria-current={active ? 'page' : undefined}
+                            className="eq-side-item"
                           >
-                            <Icon className="h-4 w-4 shrink-0" />
-                            {!isCollapsed && <span className="truncate text-left">{item.label}</span>}
+                            <Icon />
+                            {showText && <span className="eq-side-text">{item.label}</span>}
                           </button>
                         );
                       })}
@@ -404,7 +307,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             // Beside the Costing navigation the main menu stays reachable (it used to disappear there).
             <InternalNavLinks
               items={authorizedInternalNavItems}
-              collapsed={isCollapsed}
+              collapsed={!showText}
               badges={navBadges}
               onNavigate={() => setIsOpenMobile(false)}
               groupTitle={costingNavy ? 'Main menu' : undefined}
@@ -416,81 +319,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
               to={profilePathForUser(currentUser)}
               onClick={() => setIsOpenMobile(false)}
               title="Profile"
-              className={({ isActive }) =>
-                `w-full flex items-center ${
-                  isCollapsed ? 'justify-center px-2' : 'justify-between px-[22px]'
-                } py-2 text-[14px] transition-colors ${
-                  costingNavy
-                      ? isActive
-                        ? 'bg-white/15 text-white shadow-sm'
-                        : 'text-white/80 hover:bg-white/10 hover:text-white'
-                      : isActive
-                        ? 'bg-[#0050a2] text-white font-semibold shadow-[inset_4px_0_0_#f05335]'
-                        : 'text-white hover:bg-[#003d7c]'
-                }`
-              }
+              className="eq-side-item"
             >
-              {({ isActive }) => (
-                <div className="flex items-center gap-3 truncate">
-                  <UserRound
-                    className={`h-4 w-4 shrink-0 ${
-                      isActive || costingNavy
-                          ? 'text-white'
-                          : 'text-white/60'
-                    }`}
-                  />
-                  {!isCollapsed && <span className="truncate">Profile</span>}
-                </div>
-              )}
+              <UserRound />
+              {showText && <span className="eq-side-text">Profile</span>}
             </NavLink>
           )}
         </div>
 
-        {/* Customer tagline / Internal AI Copilot & Collapse Toggle Footer */}
-        <div
-          className={`p-3 space-y-2 ${
-            customerChrome
-              ? `${isCollapsed ? 'px-3 pb-4 pt-3' : 'pt-4 pb-4 px-[22px]'}`
-              : `${isCollapsed ? 'px-3 pb-4 pt-3' : 'pt-4 pb-4 px-[22px]'}`
-          }`}
-        >
-          {customerChrome && !isCollapsed && (
-            <p className="text-[12px] leading-normal text-[#99b9da]">Energya Business Platform</p>
-          )}
-          {ENABLE_AI_QUOTATION_ASSISTANT && onOpenAiModal && !costingNavy && !customerChrome && (
-            <button
-              onClick={onOpenAiModal}
-              title="AI Cable Engineering Copilot"
-              className="w-full flex items-center justify-center gap-2 py-2 text-white text-[13px] font-semibold border border-[#0050a2] hover:bg-[#003d7c] transition-colors"
-            >
-              <Bot className="h-4 w-4 text-[#99b9da] shrink-0" />
-              {!isCollapsed && <span>AI Copilot</span>}
-            </button>
-          )}
-
-          {!customerChrome && (
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              title={isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
-              aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              aria-expanded={!isCollapsed}
-              className="hidden lg:flex items-center justify-center w-full py-1.5 text-xs font-semibold transition-colors text-[#99b9da] hover:text-white hover:bg-[#003d7c] border border-[#003d7c]"
-            >
-              {isCollapsed ? (
-                <ChevronRight className="h-4 w-4 rtl:-scale-x-100" />
-              ) : (
-                <div className="flex items-center gap-2">
-                  <ChevronLeft className="h-4 w-4 rtl:-scale-x-100" />
-                  <span>Collapse</span>
-                </div>
-              )}
-            </button>
-          )}
-          {!customerChrome && !isCollapsed && (
-            <p className="text-[12px] leading-normal text-[#99b9da]">Energya Business Platform</p>
-          )}
-        </div>
+        {ENABLE_AI_QUOTATION_ASSISTANT && onOpenAiModal && !costingNavy && !customerChrome && (
+          <button type="button" onClick={onOpenAiModal} title="AI Cable Engineering Copilot" className="eq-side-item mt-2">
+            <Bot />
+            {showText && <span className="eq-side-text">AI Copilot</span>}
+          </button>
+        )}
       </aside>
     </>
   );

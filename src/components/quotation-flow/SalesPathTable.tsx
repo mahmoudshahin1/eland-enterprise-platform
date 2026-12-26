@@ -98,15 +98,15 @@ export const SalesPathTable: React.FC<{
                   tabIndex={0}
                   onClick={() => onSelect(r.inquiryId)}
                   onKeyDown={rowKeys(r.inquiryId)}
-                  className={`cursor-pointer ${selected ? 'bg-[#e6eef7]' : urgent ? 'bg-[#fdf0ed] hover:bg-[#fbe3dd]' : `${lateRowClass(r)} hover:bg-[#f2f6fb]`}`}
+                  className={`cursor-pointer ${selected ? 'bg-line' : urgent ? 'bg-accent-50 hover:bg-accent-50' : `${lateRowClass(r)} hover:bg-brand-surface`}`}
                   data-late={r.late ? 'true' : undefined}
                   style={urgent ? { boxShadow: 'inset 4px 0 0 #f05335' } : undefined}
                 >
-                  <td className="whitespace-nowrap font-semibold text-[#002f60]">
+                  <td className="whitespace-nowrap font-semibold text-ink">
                     {older.length > 0 ? (
                       <button
                         type="button"
-                        className="mr-1 inline-flex h-5 w-5 items-center justify-center border border-[#ccdcec] bg-white text-[11px] text-[#0050a2] hover:border-[#0050a2]"
+                        className="mr-1 inline-flex h-5 w-5 items-center justify-center border border-line bg-white text-[11px] text-brand-500 hover:border-brand-500"
                         aria-expanded={open}
                         aria-label={`${open ? 'Hide' : 'Show'} versions of ${r.inquiryNumber}`}
                         title={`${older.length + 1} versions`}
@@ -122,7 +122,7 @@ export const SalesPathTable: React.FC<{
                       <span className="mr-1 inline-block w-5" aria-hidden />
                     )}
                     {r.inquiryNumber} <span className="font-normal text-slate-500">V{r.versionNo}</span>
-                    {r.isUpdate && <span className="ml-1 text-[11px] font-normal text-[#0050a2]">update</span>}
+                    {r.isUpdate && <span className="ml-1 text-[11px] font-normal text-brand-500">update</span>}
                   </td>
                   <td>{r.customerName ?? '—'}</td>
                   <td>{r.projectName ?? '—'}</td>
@@ -141,14 +141,14 @@ export const SalesPathTable: React.FC<{
                       r.salesOwnerName ?? '—'
                     )}
                   </td>
-                  <td className="whitespace-nowrap">{r.marketRegionLabel ?? <span className="text-[#f05335]">Not set</span>}</td>
+                  <td className="whitespace-nowrap">{r.marketRegionLabel ?? <span className="text-accent-700">Not set</span>}</td>
                   <td><PriorityBadge priority={r.priority} /></td>
                   <td><StatusText label={salesWhereNow(r)} tone={toStatusTone(r.toStatus)} /><LateBadge late={r.late} lateDepartment={r.lateDepartment} /></td>
                   <td className="whitespace-nowrap tabular-nums">
                     {r.departmentNow?.label ? (
                       <>
                         <span className="text-slate-600">{r.departmentNow.label}</span>{' '}
-                        <span className="font-semibold text-[#002f60]">{fmtDays(r.departmentNow.workingDays)}</span>
+                        <span className="font-semibold text-ink">{fmtDays(r.departmentNow.workingDays)}</span>
                       </>
                     ) : (
                       '—'
@@ -170,10 +170,10 @@ export const SalesPathTable: React.FC<{
                       tabIndex={0}
                       onClick={() => onSelect(v.id)}
                       onKeyDown={rowKeys(v.id)}
-                      className={`cursor-pointer text-slate-600 ${v.id === selectedId ? 'bg-[#e6eef7]' : 'bg-[#f7f9fc] hover:bg-[#f2f6fb]'}`}
+                      className={`cursor-pointer text-slate-600 ${v.id === selectedId ? 'bg-line' : 'bg-brand-surface hover:bg-brand-surface'}`}
                     >
                       <td className="whitespace-nowrap pl-8">
-                        <span className="border-l-2 border-[#ccdcec] pl-2">V{v.versionNo}</span>
+                        <span className="border-l-2 border-line pl-2">V{v.versionNo}</span>
                       </td>
                       <td colSpan={6} className="text-[12px]">Created {when(v.createdAt)}</td>
                       <td colSpan={COLUMNS - 7} className="text-[12px]">{v.whereNow}</td>

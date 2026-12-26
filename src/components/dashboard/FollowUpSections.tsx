@@ -13,7 +13,7 @@ const num = (v: number | null, unit: string) => (v == null ? '—' : `${v} ${uni
 
 export const FollowSection: React.FC<{ title: string; note?: string; children: React.ReactNode; testId?: string }> = ({ title, note, children, testId }) => (
   <section className="space-y-2" aria-label={title} data-testid={testId}>
-    <h3 className="text-[15px] font-semibold text-[#002f60]">
+    <h3 className="text-[15px] font-semibold text-ink">
       {title}
       {note && <span className="ml-2 text-[12px] font-normal text-slate-600">{note}</span>}
     </h3>
@@ -43,11 +43,11 @@ export const NowSection: React.FC<{ page: FollowUpPage; onPick: (card: NowCard) 
       </Grid>
       {n.oldest.length > 0 && (
         <div className="eq-panel p-3">
-          <h4 className="mb-1 text-[13px] font-semibold text-[#002f60]">Oldest open</h4>
-          <ul className="divide-y divide-[#ccdcec] text-[13px]">
+          <h4 className="mb-1 text-[13px] font-semibold text-ink">Oldest open</h4>
+          <ul className="divide-y divide-line text-[13px]">
             {n.oldest.map((o) => (
               <li key={o.inquiryId} className="flex flex-wrap items-center gap-2 py-1">
-                <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => onOpenQuotation(o.inquiryId)}>
+                <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => onOpenQuotation(o.inquiryId)}>
                   {o.number}
                 </button>
                 <span className="text-slate-700">{o.customerName}</span>
@@ -112,13 +112,13 @@ export const TimeQualitySection: React.FC<{ page: FollowUpPage }> = ({ page }) =
 const STATE_LABEL: Record<FollowUpLoadRow['state'], { text: string; cls: string }> = {
   overloaded: { text: 'Overloaded', cls: 'border-red-600 text-red-700' },
   room: { text: 'Has room', cls: 'border-green-600 text-green-700' },
-  balanced: { text: 'Balanced', cls: 'border-[#ccdcec] text-slate-700' },
+  balanced: { text: 'Balanced', cls: 'border-line text-slate-700' },
 };
 
 export const LoadSection: React.FC<{ page: FollowUpPage; onOpenEngineer: (id: string) => void }> = ({ page, onOpenEngineer }) => (
   <FollowSection title="Load balance" note={`Average open: ${page.load.averageOpen}`} testId="follow-load">
     {page.load.next && (
-      <p className="border border-[#00b894] bg-[#eefaf6] px-3 py-2 text-[13px] text-slate-800">
+      <p className="border border-success-500 bg-success-50 px-3 py-2 text-[13px] text-slate-800">
         Next assignment: <strong>{page.load.next.name}</strong> has the least open work ({page.load.next.open}).
       </p>
     )}
@@ -142,7 +142,7 @@ export const LoadSection: React.FC<{ page: FollowUpPage; onOpenEngineer: (id: st
           {page.load.rows.map((r) => (
             <tr key={r.id} data-testid="follow-engineer-row">
               <td>
-                <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => onOpenEngineer(r.id)}>
+                <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => onOpenEngineer(r.id)}>
                   {r.name}
                 </button>
                 {r.teamName && <span className="ml-1 text-slate-500">{r.teamName}</span>}
@@ -192,7 +192,7 @@ export const TeamsSection: React.FC<{ page: FollowUpPage; onOpenTeam: (region: s
             {page.teams.map((t) => (
               <tr key={t.region}>
                 <td>
-                  <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => onOpenTeam(t.region)}>
+                  <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => onOpenTeam(t.region)}>
                     {t.label}
                   </button>
                 </td>

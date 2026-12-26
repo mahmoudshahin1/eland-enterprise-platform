@@ -71,10 +71,10 @@ export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: str
 
   const pending = view.pending;
   return (
-    <section className="border border-[#ccdcec] bg-white p-3 space-y-3 text-[12px]" aria-label="Sales Order revisions" data-testid="so-revisions">
+    <section className="border border-line bg-white p-3 space-y-3 text-[12px]" aria-label="Sales Order revisions" data-testid="so-revisions">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-bold text-[#002f60]">Revisions of {view.salesOrderNumber}</h3>
-        <span className="border border-[#ccdcec] px-2 py-0.5 font-semibold" data-testid="so-revisions-current">Now {view.currentLabel}</span>
+        <h3 className="font-bold text-ink">Revisions of {view.salesOrderNumber}</h3>
+        <span className="border border-line px-2 py-0.5 font-semibold" data-testid="so-revisions-current">Now {view.currentLabel}</span>
       </div>
       {notice && <p className="border border-green-200 bg-green-50 px-3 py-2 text-green-800" role="status" data-testid="so-revisions-notice">{notice}</p>}
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert" data-testid="so-revisions-error">{error}</p>}
@@ -96,7 +96,7 @@ export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: str
       </table>
 
       {pending && view.orderRefusal && (
-        <p className="border border-[#ccdcec] bg-slate-50 p-3 text-slate-700" data-testid="so-amendment-blocked">{view.orderRefusal}</p>
+        <p className="border border-line bg-slate-50 p-3 text-slate-700" data-testid="so-amendment-blocked">{view.orderRefusal}</p>
       )}
       {pending && view.sentToErp && (
         <p className="text-slate-600" data-testid="so-amendment-origin">
@@ -105,8 +105,8 @@ export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: str
       )}
 
       {pending && !view.orderRefusal && (
-        <div className="border border-[#f05335] bg-[#fff6f3] p-3 space-y-2" data-testid="so-amendment-pending">
-          <p className="font-semibold text-[#002f60]">
+        <div className="border border-accent-500 bg-accent-50 p-3 space-y-2" data-testid="so-amendment-pending">
+          <p className="font-semibold text-ink">
             Amendment waiting: {view.salesOrderNumber} would become Rev.{(view.currentRevNo ?? 0) + 1} from {pending.toQuotationNumber ?? 'the revised quotation'}{pending.toQuotationVersionNo ? ` V${pending.toQuotationVersionNo}` : ''}.
           </p>
           <p className="text-slate-700">
