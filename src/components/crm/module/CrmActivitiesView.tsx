@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { CalendarClock, CheckCircle2, ChevronLeft, ChevronRight, List, TriangleAlert } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { crmApi, type CrmActivityRow } from '../../../services/crmModuleApiService';
-import { Btn, Card, Chip, Empty, ErrorLine, Kpi, dayTime, td, th } from './crmUi';
-import type { CrmNav } from './CrmModule';
+import { Badge, Button, Card, EmptyState, ErrorState, Select, StatCard, Table, Tabs, TBody, Td, Th, THead, Tr } from '../../ui';
+import { TABLE_IN_CARD, dayTime, dueTone, words } from './crmUi';
+import { CrmPage, type CrmNav } from './CrmPage';
 
 const DAY = 86_400_000;
 function startOfWeek(d: Date) {
@@ -34,92 +36,114 @@ export function CrmActivitiesView({ nav }: { nav: CrmNav }) {
   }, [jwtToken, view, week, owner]);
   useEffect(load, [load]);
 
-  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => new Date(week.getTime() + i * DAY)), [week]);
   const done = async (id: string) => {
     await crmApi.completeActivity(jwtToken, id).catch(() => undefined);
     load();
   };
-  const now = Date.now();
-
-  const item = (a: CrmActivityRow) => (
-    <div key={a.id} className={`border-l-4 p-1.5 text-xs ${a.completedAt ? 'border-line-strong bg-brand-surface text-slate-500' : 'border-brand-500 bg-brand-50'}`}>
-      <strong>{a.type}</strong> {a.subject}
-      <span className="block">{a.dueAt ? new Date(a.dueAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''} · {a.opportunity ? <button type="button" className="text-brand-500 underline" onClick={() => nav.openOpportunity(a.opportunity!.id)}>{a.opportunity.number}</button> : a.customer?.name}</span>
-      {!a.completedAt ? <button type="button" className="mt-1 text-brand-500 underline" onClick={() => void done(a.id)}>Mark done</button> : null}
-    </div>
-  );
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Kpi label="Due today" value={counts.dueToday} />
-        <Kpi label="Overdue" value={counts.overdue} color="#b93a22" />
-        <Kpi label="In this view" value={rows.length} color="#3373b5" />
-        <Kpi label="Done in the last 7 days" value={counts.done7} color="#99b9da" />
-      </div>
-      <div className="flex flex-wrap items-center gap-2 border border-line bg-white p-3">
-        <div role="group" aria-label="View" className="flex">
-          <Btn kind={view === 'week' ? 'primary' : 'secondary'} onClick={() => setView('week')}>Week</Btn>
-          <Btn kind={view === 'list' ? 'primary' : 'secondary'} onClick={() => setView('list')}>Open list</Btn>
-        </div>
-        <div role="group" aria-label="Owner" className="flex">
-          <Btn kind={owner === 'me' ? 'primary' : 'secondary'} onClick={() => setOwner('me')}>Mine</Btn>
-          <Btn kind={owner === 'all' ? 'primary' : 'secondary'} onClick={() => setOwner('all')}>Everyone</Btn>
-        </div>
-        {view === 'week' ? (
-          <span className="ms-auto flex items-center gap-2 text-sm">
-            <Btn kind="secondary" aria-label="Previous week" onClick={() => setWeek(new Date(week.getTime() - 7 * DAY))}>◀</Btn>
-            {days[0].toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} – {days[6].toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-            <Btn kind="secondary" aria-label="Next week" onClick={() => setWeek(new Date(week.getTime() + 7 * DAY))}>▶</Btn>
-            <Btn kind="secondary" onClick={() => setWeek(startOfWeek(new Date()))}>This week</Btn>
+    <CrmPage
+      nav={nav}
+      section="activities"
+      title="Activities"
+      description="Schedule activities from an opportunity (Log or schedule). Outlook calendar sync comes when Microsoft 365 is connected."
+      actions={
+        <label className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+          Owner
+          <span className="block w-32">
+            <Select value={owner} onChange={(e) => setOwner(e.target.value as 'me' | 'all')}>
+              <option value="me">Mine</option>
+              <option value="all">Everyone</option>
+            </Select>
           </span>
-        ) : null}
+        </label>
+      }
+    >
+      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+        <StatCard icon={CalendarClock} tone="near" label="Due today" value={counts.dueToday} />
+        <StatCard icon={TriangleAlert} tone={counts.overdue ? 'late' : 'info'} label="Overdue" value={counts.overdue} />
+        <StatCard icon={List} label="In this view" value={rows.length} />
+        <StatCard icon={CheckCircle2} tone="done" label="Done in the last 7 days" value={counts.done7} />
       </div>
-      <ErrorLine error={error} />
-      <p className="text-xs text-slate-600">Schedule activities from an opportunity (Log or schedule). Outlook calendar sync comes when Microsoft 365 is connected.</p>
+      <Tabs label="View" items={[{ id: 'week', label: 'Week' }, { id: 'list', label: 'Open list' }]} activeId={view} onChange={(id) => setView(id as 'week' | 'list')} />
+      {error ? <ErrorState title={error} /> : null}
+      {view === 'week' ? <Week week={week} onWeek={setWeek} rows={rows} nav={nav} onDone={(id) => void done(id)} /> : <OpenList rows={rows} nav={nav} onDone={(id) => void done(id)} />}
+    </CrmPage>
+  );
+}
 
-      {view === 'week' ? (
-        <div className="overflow-x-auto">
-          <div className="grid min-w-[900px] grid-cols-7 border border-line bg-white">
-            {days.map((d) => {
-              const list = rows.filter((a) => a.dueAt && new Date(a.dueAt).toDateString() === d.toDateString());
-              const today = d.toDateString() === new Date().toDateString();
-              const weekend = d.getDay() === 5 || d.getDay() === 6;
-              return (
-                <div key={d.toISOString()} className={`min-h-[320px] border-l border-line ${weekend ? 'bg-brand-surface' : ''}`}>
-                  <div className={`p-2 text-xs font-bold ${today ? 'bg-brand-500 text-white' : 'bg-brand-50 text-brand-700'}`}>{d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</div>
-                  <div className="space-y-1 p-1">{list.map(item)}</div>
-                </div>
-              );
-            })}
-          </div>
+const short = (d: Date, withYear = false) => d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', ...(withYear ? { year: 'numeric' as const } : {}) });
+
+function Week({ week, onWeek, rows, nav, onDone }: { week: Date; onWeek: (w: Date) => void; rows: CrmActivityRow[]; nav: CrmNav; onDone: (id: string) => void }) {
+  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => new Date(week.getTime() + i * DAY)), [week]);
+  const today = new Date().toDateString();
+  return (
+    <Card
+      flushBody
+      title={`${short(days[0])} – ${short(days[6], true)}`}
+      action={
+        <div className="flex items-center gap-1.5">
+          <Button size="sm" variant="tertiary" className="!px-2" aria-label="Previous week" onClick={() => onWeek(new Date(week.getTime() - 7 * DAY))}><ChevronLeft className="h-4 w-4" aria-hidden /></Button>
+          <Button size="sm" variant="tertiary" className="!px-2" aria-label="Next week" onClick={() => onWeek(new Date(week.getTime() + 7 * DAY))}><ChevronRight className="h-4 w-4" aria-hidden /></Button>
+          <Button size="sm" variant="secondary" onClick={() => onWeek(startOfWeek(new Date()))}>This week</Button>
         </div>
-      ) : (
-        <Card>
-          {rows.length === 0 ? <Empty>No open activities.</Empty> : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm">
-                <thead><tr><th className={th} /><th className={th}>Type</th><th className={th}>Activity</th><th className={th}>Related to</th><th className={th}>Owner</th><th className={th}>Due</th></tr></thead>
-                <tbody>
-                  {rows.map((a) => {
-                    const late = a.dueAt && new Date(a.dueAt).getTime() < now;
-                    return (
-                      <tr key={a.id}>
-                        <td className={td}><input type="checkbox" aria-label={`Mark ${a.subject} done`} onChange={() => void done(a.id)} /></td>
-                        <td className={td}><Chip>{a.type}</Chip></td>
-                        <td className={td}>{a.subject}</td>
-                        <td className={td}>{a.opportunity ? <Btn kind="link" onClick={() => nav.openOpportunity(a.opportunity!.id)}>{a.opportunity.number} · {a.opportunity.name}</Btn> : a.customer?.name}</td>
-                        <td className={td}>{a.ownerName || '—'}</td>
-                        <td className={td} style={{ color: late ? '#b93a22' : undefined, fontWeight: late ? 700 : 400 }}>{a.dueAt ? dayTime(a.dueAt) : 'No date'}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
-      )}
-    </div>
+      }
+    >
+      <div className="mt-3 overflow-x-auto">
+        <div className="grid min-w-[900px] grid-cols-7 divide-x divide-line border-t border-line">
+          {days.map((d) => {
+            const list = rows.filter((a) => a.dueAt && new Date(a.dueAt).toDateString() === d.toDateString());
+            const isToday = d.toDateString() === today;
+            const weekend = d.getDay() === 5 || d.getDay() === 6;
+            return (
+              <section key={d.toISOString()} aria-label={d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} className={`min-h-[260px] ${weekend ? 'bg-brand-surface' : ''}`}>
+                <h4 className={`px-3 py-2.5 text-[13px] font-semibold ${isToday ? 'bg-tint text-brand-500' : 'bg-brand-50 text-muted'}`}>
+                  {d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}{isToday ? ' · today' : ''}
+                </h4>
+                <ul className="divide-y divide-line">{list.map((a) => <WeekItem key={a.id} activity={a} nav={nav} onDone={onDone} />)}</ul>
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function WeekItem({ activity: a, nav, onDone }: { activity: CrmActivityRow; nav: CrmNav; onDone: (id: string) => void }) {
+  return (
+    <li className="space-y-1 px-3 py-2.5 text-[13px]">
+      <p className={a.completedAt ? 'text-muted' : 'text-ink'}><strong className="font-semibold">{words(a.type)}</strong> {a.subject}</p>
+      <p className="text-[12px] text-muted">
+        {a.dueAt ? new Date(a.dueAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''} · {a.opportunity ? <button type="button" className="eq-link" onClick={() => nav.openOpportunity(a.opportunity!.id)}>{a.opportunity.number}</button> : a.customer?.name}
+      </p>
+      {a.completedAt ? <Badge tone="success">Done</Badge> : <button type="button" className="eq-link" onClick={() => onDone(a.id)}>Mark done</button>}
+    </li>
+  );
+}
+
+function OpenList({ rows, nav, onDone }: { rows: CrmActivityRow[]; nav: CrmNav; onDone: (id: string) => void }) {
+  if (rows.length === 0) return <EmptyState title="No open activities." />;
+  return (
+    <Card title="Open activities" flushBody>
+      <Table className={TABLE_IN_CARD} minWidth={760}>
+        <THead><Tr><Th><span className="sr-only">Done</span></Th><Th>Type</Th><Th>Activity</Th><Th>Related to</Th><Th>Owner</Th><Th>Due</Th></Tr></THead>
+        <TBody>
+          {rows.map((a) => {
+            const tone = dueTone(a.dueAt);
+            return (
+              <Tr key={a.id}>
+                <Td><input type="checkbox" aria-label={`Mark ${a.subject} done`} onChange={() => onDone(a.id)} /></Td>
+                <Td><Badge tone="info">{words(a.type)}</Badge></Td>
+                <Td className="font-medium">{a.subject}</Td>
+                <Td>{a.opportunity ? <button type="button" className="eq-link" onClick={() => nav.openOpportunity(a.opportunity!.id)}>{a.opportunity.number} · {a.opportunity.name}</button> : a.customer?.name}</Td>
+                <Td>{a.ownerName || '—'}</Td>
+                <Td className="whitespace-nowrap">{!a.dueAt ? 'No date' : tone ? <Badge tone={tone}>{dayTime(a.dueAt)}</Badge> : dayTime(a.dueAt)}</Td>
+              </Tr>
+            );
+          })}
+        </TBody>
+      </Table>
+    </Card>
   );
 }

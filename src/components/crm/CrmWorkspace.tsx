@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Coins, Inbox, PieChart } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
   completeCrmActivity,
@@ -12,38 +13,26 @@ import {
   type CrmAccountRow,
   type CrmOpportunityDto,
 } from '../../services/crmApiService';
+import { Button, Card, EmptyState, ErrorState, Field, Input, StatCard, Tabs } from '../ui';
+import { CrmPage, type CrmNav } from './module/CrmPage';
+import { AccountActivities, AccountContacts, AccountLosses, AccountOpportunities, AccountRequests, moneyByCurrency } from './module/CrmAccountParts';
+import { AccountActivityDialog, AccountLostDialog, AccountOpportunityDialog } from './module/CrmAccountDialogs';
 
-/** Energya Quotation — lean CRM: account list and account 360. Internal users only. */
-
-const BLUE = '#0050a2';
-const STAGES: CrmOpportunityDto['stage'][] = ['QUALIFYING', 'TECHNICAL_REVIEW', 'QUOTING', 'NEGOTIATION', 'WON', 'LOST'];
-const STAGE_LINE: Record<string, string> = { QUALIFYING: '#99b9da', TECHNICAL_REVIEW: '#3373b5', QUOTING: '#0050a2', NEGOTIATION: '#3373b5', WON: '#f05335', LOST: '#000000' };
 const TABS = ['Opportunities', 'Activities', 'Contacts', 'Win / loss', 'Requests'] as const;
+type AccountTab = (typeof TABS)[number];
+type OpenDialog = { kind: 'opportunity' } | { kind: 'activity' } | { kind: 'lost'; opportunity: CrmOpportunityDto } | null;
 
-const money = (m: Record<string, number>) =>
-  Object.keys(m).length === 0 ? '—' : Object.entries(m).map(([c, v]) => `${c} ${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`).join(' · ');
-const day = (s: string | null) => (s ? new Date(s).toLocaleDateString() : '—');
-
-const fieldCls = 'border border-line-strong rounded-panel px-3 py-2 text-sm bg-white text-ink';
-const btnPrimary = 'rounded-panel px-4 py-2 text-sm font-semibold text-white disabled:opacity-60';
-const btnGhost = 'rounded-panel border px-3 py-2 text-sm';
-
-interface Props {
-  onOpenInquiry?: (inquiryId: string) => void;
-}
-
-export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
+/** Accounts & contacts: the customer list and one customer's 360 view. Internal users only. */
+export const CrmWorkspace: React.FC<{ nav: CrmNav }> = ({ nav }) => {
   const { jwtToken } = useAuth();
   const [q, setQ] = useState('');
   const [accounts, setAccounts] = useState<CrmAccountRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CrmAccountDetail | null>(null);
-  const [tab, setTab] = useState<(typeof TABS)[number]>('Opportunities');
+  const [tab, setTab] = useState<AccountTab>('Opportunities');
   const [lossReasons, setLossReasons] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [newOpp, setNewOpp] = useState<{ name: string; value: string; close: string } | null>(null);
-  const [newAct, setNewAct] = useState<{ type: string; subject: string; due: string } | null>(null);
-  const [losing, setLosing] = useState<{ id: string; reason: string; note: string } | null>(null);
+  const [dialog, setDialog] = useState<OpenDialog>(null);
 
   useEffect(() => {
     getCrmMeta(jwtToken).then((m) => setLossReasons(m.lossReasons)).catch(() => setLossReasons([]));
@@ -73,238 +62,135 @@ export const CrmWorkspace: React.FC<Props> = ({ onOpenInquiry }) => {
 
   useEffect(reload, [reload]);
 
-  const run = async (fn: () => Promise<unknown>) => {
+  /** True when it was saved. */
+  const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
     try {
       await fn();
+      setError(null);
       reload();
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The change could not be saved.');
+      return false;
     }
+  };
+  /** Saves from a dialog: it closes only once the change is saved. */
+  const saveDialog = (fn: () => Promise<unknown>) => void run(fn).then((saved) => saved && setDialog(null));
+  const open = (next: OpenDialog, onTab: AccountTab) => {
+    setError(null);
+    setTab(onTab);
+    setDialog(next);
   };
 
   const changeStage = (o: CrmOpportunityDto, stage: string) => {
-    if (stage === 'LOST') {
-      setLosing({ id: o.id, reason: lossReasons[0] || '', note: '' });
-      return;
-    }
-    void run(() => updateCrmOpportunity(jwtToken, o.id, { stage }));
+    if (stage === 'LOST') open({ kind: 'lost', opportunity: o }, 'Opportunities');
+    else void run(() => updateCrmOpportunity(jwtToken, o.id, { stage }));
   };
 
+  const account = detail?.account;
   const s = detail?.summary;
 
   return (
-    <div className="flex flex-wrap gap-5 items-start text-ink" style={{ fontFamily: '"Segoe UI", Arial, sans-serif' }}>
-      <aside className="flex flex-col gap-2" style={{ flex: '1 1 260px', maxWidth: 320 }}>
-        <h1 className="m-0 text-2xl font-normal" style={{ color: BLUE }}>CUSTOMERS</h1>
-        <input aria-label="Search customers" placeholder="Search name or code" className={fieldCls} value={q} onChange={(e) => setQ(e.target.value)} />
-        <ul className="m-0 p-0 list-none border border-line max-h-[70vh] overflow-auto">
-          {accounts.map((a) => (
-            <li key={a.id}>
-              <button
-                type="button"
-                onClick={() => { setSelectedId(a.id); setTab('Opportunities'); }}
-                className={`w-full text-left px-3 py-2.5 border-t border-line text-sm ${a.id === selectedId ? 'bg-line' : 'hover:bg-brand-surface'}`}
-              >
-                <div className="font-semibold">{a.name}</div>
-                <div className="text-xs text-muted">{a.code}{a.workflow === 'VIP' ? ' · VIP' : ''} · {a.openOpportunities} open · {money(a.openByCurrency)}</div>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </aside>
-
-      <section className="flex flex-col gap-4 min-w-0" style={{ flex: '999 1 640px' }}>
-        {error && <div role="alert" className="border border-accent-500 bg-accent-50 px-4 py-3 text-sm">{error}</div>}
-        {!detail ? (
-          <p className="text-sm">Choose a customer.</p>
-        ) : (
+    <CrmPage
+      nav={nav}
+      section="accounts"
+      title={account?.name ?? 'Accounts & contacts'}
+      description={
+        account
+          ? `Customer ${account.code} · ${account.workflow === 'VIP' ? 'VIP self-service for its own inquiries; sales-created inquiries run the Standard workflow' : 'Standard workflow (sales-led)'}${account.paymentTerms ? ` · ${account.paymentTerms}` : ''}${account.currency ? ` · ${account.currency}` : ''}`
+          : undefined
+      }
+      actions={
+        account ? (
           <>
-            <header className="flex flex-wrap gap-4 items-start">
-              <div className="w-14 h-14 flex items-center justify-center text-white text-xl" style={{ background: BLUE }} aria-hidden="true">
-                {detail.account.name.split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
-              </div>
-              <div style={{ flex: '1 1 320px' }}>
-                <h2 className="m-0 text-2xl font-normal" style={{ color: BLUE }}>{detail.account.name}</h2>
-                <div className="text-sm mt-1">
-                  Customer {detail.account.code} · {detail.account.workflow === 'VIP' ? 'VIP self-service for its own inquiries; sales-created inquiries run the Standard workflow' : 'Standard workflow (sales-led)'}
-                  {detail.account.paymentTerms ? ` · ${detail.account.paymentTerms}` : ''}{detail.account.currency ? ` · ${detail.account.currency}` : ''}
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={btnGhost} style={{ borderColor: BLUE, color: BLUE }} onClick={() => { setTab('Activities'); setNewAct({ type: 'CALL', subject: '', due: '' }); }}>Log activity</button>
-                <button type="button" className={btnPrimary} style={{ background: BLUE }} onClick={() => { setTab('Opportunities'); setNewOpp({ name: '', value: '', close: '' }); }}>+ New opportunity</button>
-              </div>
-            </header>
-
-            <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))' }}>
-              {[
-                ['OPEN PIPELINE', money(s!.openByCurrency), `${s!.openCount} opportunities`],
-                ['WON, 12 MONTHS', money(s!.wonByCurrency12m), `${s!.wonCount12m} won`],
-                ['WIN RATE', s!.winRate12m == null ? '—' : `${s!.winRate12m}%`, `${s!.lostCount12m} lost`],
-                ['REQUESTS', String(detail.inquiries.length), 'latest 10 shown'],
-              ].map(([k, v, sub]) => (
-                <div key={k} className="border border-line p-3.5">
-                  <div className="text-xs text-muted">{k}</div>
-                  <div className="text-xl mt-1" style={{ color: BLUE }}>{v}</div>
-                  <div className="text-xs">{sub}</div>
-                </div>
-              ))}
-            </div>
-
-            <div role="tablist" className="flex flex-wrap border-b border-line">
-              {TABS.map((t) => (
-                <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)}
-                  className="px-3.5 py-2.5 text-sm border-b-[3px]"
-                  style={{ borderBottomColor: tab === t ? BLUE : 'transparent', color: tab === t ? BLUE : '#000', fontWeight: tab === t ? 600 : 400 }}>
-                  {t}
-                </button>
-              ))}
-            </div>
-
-            {tab === 'Opportunities' && (
-              <div className="flex flex-col gap-3">
-                {newOpp && (
-                  <form className="flex flex-wrap gap-2 items-end border border-line p-3"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void run(async () => {
-                        await createCrmOpportunity(jwtToken, { customerId: detail.account.id, name: newOpp.name, estimatedValue: newOpp.value || null, expectedCloseDate: newOpp.close || null, currency: detail.account.currency || 'USD' });
-                        setNewOpp(null);
-                      });
-                    }}>
-                    <label className="flex flex-col gap-1 text-xs text-brand-500" style={{ flex: '2 1 240px' }}>NAME<input required className={fieldCls} value={newOpp.name} onChange={(e) => setNewOpp({ ...newOpp, name: e.target.value })} /></label>
-                    <label className="flex flex-col gap-1 text-xs text-brand-500">ESTIMATED VALUE<input inputMode="decimal" className={fieldCls} value={newOpp.value} onChange={(e) => setNewOpp({ ...newOpp, value: e.target.value })} /></label>
-                    <label className="flex flex-col gap-1 text-xs text-brand-500">EXPECTED CLOSE<input type="date" className={fieldCls} value={newOpp.close} onChange={(e) => setNewOpp({ ...newOpp, close: e.target.value })} /></label>
-                    <button type="submit" className={btnPrimary} style={{ background: BLUE }}>Save</button>
-                    <button type="button" className={btnGhost} onClick={() => setNewOpp(null)}>Cancel</button>
-                  </form>
-                )}
-                {losing && (
-                  <form className="flex flex-wrap gap-2 items-end border border-accent-500 p-3"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void run(async () => {
-                        await updateCrmOpportunity(jwtToken, losing.id, { stage: 'LOST', lossReason: losing.reason, lossNote: losing.note });
-                        setLosing(null);
-                      });
-                    }}>
-                    <label className="flex flex-col gap-1 text-xs">WHY WAS IT LOST?
-                      <select className={fieldCls} value={losing.reason} onChange={(e) => setLosing({ ...losing, reason: e.target.value })}>
-                        {lossReasons.map((r) => <option key={r}>{r}</option>)}
-                      </select>
-                    </label>
-                    <label className="flex flex-col gap-1 text-xs" style={{ flex: '2 1 260px' }}>NOTE (WHO WON, AT WHAT PRICE)<input className={fieldCls} value={losing.note} onChange={(e) => setLosing({ ...losing, note: e.target.value })} /></label>
-                    <button type="submit" className={btnPrimary} style={{ background: BLUE }}>Close as lost</button>
-                    <button type="button" className={btnGhost} onClick={() => setLosing(null)}>Cancel</button>
-                  </form>
-                )}
-                <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))' }}>
-                  {detail.opportunities.length === 0 && <p className="text-sm">No opportunities yet.</p>}
-                  {detail.opportunities.map((o) => (
-                    <article key={o.id} className="border border-line p-3.5 flex flex-col gap-1.5" style={{ borderTop: `4px solid ${STAGE_LINE[o.stage]}` }}>
-                      <label className="text-xs text-muted flex items-center gap-2">
-                        <span className="sr-only">Stage for {o.name}</span>
-                        <select className="border border-line-strong px-1 py-0.5 text-xs" value={o.stage} onChange={(e) => changeStage(o, e.target.value)}>
-                          {STAGES.map((st) => <option key={st} value={st}>{st}</option>)}
-                        </select>
-                        <span>{o.number}</span>
-                      </label>
-                      <div className="font-semibold">{o.name}</div>
-                      <div className="text-sm">{o.estimatedValue != null ? `${o.currency} ${o.estimatedValue.toLocaleString()}` : 'No value yet'} · close {day(o.expectedCloseDate)}</div>
-                      {o.stage === 'LOST' && <div className="text-xs">Lost: {o.lossReason}{o.lossNote ? ` — ${o.lossNote}` : ''}</div>}
-                      {o.inquiryId && onOpenInquiry && (
-                        <button type="button" className="self-start text-sm font-semibold" style={{ color: BLUE }} onClick={() => onOpenInquiry(o.inquiryId!)}>Open request →</button>
-                      )}
-                    </article>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {tab === 'Activities' && (
-              <div className="flex flex-col gap-2">
-                {newAct && (
-                  <form className="flex flex-wrap gap-2 items-end border border-line p-3"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void run(async () => {
-                        await createCrmActivity(jwtToken, { customerId: detail.account.id, type: newAct.type, subject: newAct.subject, dueAt: newAct.due || null });
-                        setNewAct(null);
-                      });
-                    }}>
-                    <label className="flex flex-col gap-1 text-xs text-brand-500">TYPE
-                      <select className={fieldCls} value={newAct.type} onChange={(e) => setNewAct({ ...newAct, type: e.target.value })}>
-                        {['CALL', 'EMAIL', 'MEETING', 'VISIT', 'TASK', 'NOTE'].map((t) => <option key={t}>{t}</option>)}
-                      </select>
-                    </label>
-                    <label className="flex flex-col gap-1 text-xs text-brand-500" style={{ flex: '2 1 280px' }}>WHAT HAPPENED / TO DO<input required className={fieldCls} value={newAct.subject} onChange={(e) => setNewAct({ ...newAct, subject: e.target.value })} /></label>
-                    <label className="flex flex-col gap-1 text-xs text-brand-500">DUE<input type="date" className={fieldCls} value={newAct.due} onChange={(e) => setNewAct({ ...newAct, due: e.target.value })} /></label>
-                    <button type="submit" className={btnPrimary} style={{ background: BLUE }}>Save</button>
-                    <button type="button" className={btnGhost} onClick={() => setNewAct(null)}>Cancel</button>
-                  </form>
-                )}
-                {detail.activities.length === 0 && <p className="text-sm">No activities yet.</p>}
-                {detail.activities.map((a) => (
-                  <div key={a.id} className="flex flex-wrap gap-3.5 py-3 border-t border-line text-sm items-center">
-                    <span className="min-w-[90px] text-muted">{day(a.createdAt)}</span>
-                    <span className="min-w-[80px] font-semibold">{a.type}</span>
-                    <span className="flex-1">{a.subject}{a.dueAt ? ` · due ${day(a.dueAt)}` : ''}</span>
-                    {a.type === 'TASK' && !a.completedAt && (
-                      <button type="button" className={btnGhost} onClick={() => void run(() => completeCrmActivity(jwtToken, a.id))}>Mark done</button>
-                    )}
-                    {a.completedAt && <span className="text-xs">Done {day(a.completedAt)}</span>}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {tab === 'Contacts' && (
-              <div className="overflow-x-auto border border-line">
-                <table className="w-full border-collapse text-sm" style={{ minWidth: 560 }}>
-                  <thead><tr className="bg-line text-left"><th className="p-2.5">Name</th><th className="p-2.5">Email</th><th className="p-2.5">Phone</th><th className="p-2.5">Primary</th></tr></thead>
-                  <tbody>
-                    {detail.contacts.map((c) => (
-                      <tr key={c.id} className="border-t border-line"><td className="p-2.5">{c.name}</td><td className="p-2.5">{c.email || '—'}</td><td className="p-2.5">{c.phone || '—'}</td><td className="p-2.5">{c.isPrimary ? 'Yes' : ''}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p className="m-0 p-2.5 text-xs">Contacts come from Customer Master; edit them in Administration › Customers.</p>
-              </div>
-            )}
-
-            {tab === 'Win / loss' && (
-              <div className="flex flex-col gap-2.5 max-w-xl">
-                {Object.keys(s!.lossReasons12m).length === 0 && <p className="text-sm">No lost opportunities in the last 12 months.</p>}
-                {(Object.entries(s!.lossReasons12m) as Array<[string, number]>).map(([r, n]) => {
-                  const max = Math.max(...(Object.values(s!.lossReasons12m) as number[]));
-                  return (
-                    <div key={r} className="flex items-center gap-3 text-sm">
-                      <span className="min-w-[150px]">{r}</span>
-                      <div className="flex-1 h-3 bg-line"><div className="h-3 bg-accent-500" style={{ width: `${(100 * n) / max}%` }} /></div>
-                      <span className="min-w-[30px]">{n}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {tab === 'Requests' && (
-              <div className="flex flex-col">
-                {detail.inquiries.length === 0 && <p className="text-sm">No requests yet.</p>}
-                {detail.inquiries.map((i) => (
-                  <div key={i.id} className="flex flex-wrap gap-3.5 py-3 border-t border-line text-sm items-center">
-                    <span className="font-semibold min-w-[160px]">{i.inquiryNumber}</span>
-                    <span className="min-w-[140px]">{i.status}</span>
-                    <span className="flex-1">{i.projectName || '—'}</span>
-                    <span className="text-muted">{day(i.createdAt)}</span>
-                    {onOpenInquiry && <button type="button" className="font-semibold" style={{ color: BLUE }} onClick={() => onOpenInquiry(i.id)}>Open →</button>}
-                  </div>
-                ))}
-              </div>
-            )}
+            <Button onClick={() => open({ kind: 'opportunity' }, 'Opportunities')}>+ New opportunity</Button>
+            <Button variant="secondary" onClick={() => open({ kind: 'activity' }, 'Activities')}>Log activity</Button>
           </>
-        )}
-      </section>
-    </div>
+        ) : undefined
+      }
+    >
+      {error && !dialog ? <ErrorState title={error} /> : null}
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <CustomerList
+          q={q}
+          onSearch={setQ}
+          accounts={accounts}
+          selectedId={selectedId}
+          onSelect={(id) => {
+            setSelectedId(id);
+            setTab('Opportunities');
+          }}
+        />
+        <div className="min-w-0 space-y-4 xl:order-first">
+          {!detail || !s ? (
+            <EmptyState title="Choose a customer." />
+          ) : (
+            <>
+              <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 2xl:grid-cols-4">
+                <StatCard size="compact" icon={PieChart} turn={0} label="Open pipeline" value={moneyByCurrency(s.openByCurrency)} subtitle={`${s.openCount} opportunities`} />
+                <StatCard size="compact" icon={Coins} turn={1} label="Won, 12 months" value={moneyByCurrency(s.wonByCurrency12m)} subtitle={`${s.wonCount12m} won`} />
+                <StatCard size="compact" icon={CheckCircle2} turn={2} label="Win rate" value={s.winRate12m == null ? '—' : `${s.winRate12m}%`} subtitle={`${s.lostCount12m} lost`} />
+                <StatCard size="compact" icon={Inbox} turn={3} label="Requests" value={detail.inquiries.length} subtitle="latest 10 shown" />
+              </div>
+              <Tabs label="Customer details" items={TABS.map((t) => ({ id: t, label: t }))} activeId={tab} onChange={(t) => setTab(t as AccountTab)} />
+              {tab === 'Opportunities' && <AccountOpportunities opportunities={detail.opportunities} onStage={changeStage} onOpenInquiry={nav.openInquiry} />}
+              {tab === 'Activities' && <AccountActivities activities={detail.activities} onDone={(id) => void run(() => completeCrmActivity(jwtToken, id))} />}
+              {tab === 'Contacts' && <AccountContacts contacts={detail.contacts} />}
+              {tab === 'Win / loss' && <AccountLosses reasons={s.lossReasons12m} />}
+              {tab === 'Requests' && <AccountRequests inquiries={detail.inquiries} onOpenInquiry={nav.openInquiry} />}
+            </>
+          )}
+        </div>
+      </div>
+
+      {account && dialog?.kind === 'opportunity' ? (
+        <AccountOpportunityDialog
+          customer={account.name}
+          error={error}
+          onClose={() => setDialog(null)}
+          onSave={(f) => saveDialog(() => createCrmOpportunity(jwtToken, { customerId: account.id, name: f.name, estimatedValue: f.value || null, expectedCloseDate: f.close || null, currency: account.currency || 'USD' }))}
+        />
+      ) : null}
+      {account && dialog?.kind === 'activity' ? (
+        <AccountActivityDialog
+          customer={account.name}
+          error={error}
+          onClose={() => setDialog(null)}
+          onSave={(f) => saveDialog(() => createCrmActivity(jwtToken, { customerId: account.id, type: f.type, subject: f.subject, dueAt: f.due || null }))}
+        />
+      ) : null}
+      {dialog?.kind === 'lost' ? (
+        <AccountLostDialog
+          opportunity={dialog.opportunity}
+          reasons={lossReasons}
+          error={error}
+          onClose={() => setDialog(null)}
+          onSave={(f) => saveDialog(() => updateCrmOpportunity(jwtToken, dialog.opportunity.id, { stage: 'LOST', lossReason: f.reason, lossNote: f.note }))}
+        />
+      ) : null}
+    </CrmPage>
   );
 };
+
+function CustomerList({ q, onSearch, accounts, selectedId, onSelect }: { q: string; onSearch: (q: string) => void; accounts: CrmAccountRow[]; selectedId: string | null; onSelect: (id: string) => void }) {
+  return (
+    <Card title="Customers">
+      <Field label="Search customers" htmlFor="account-search"><Input id="account-search" placeholder="Search name or code" value={q} onChange={(e) => onSearch(e.target.value)} /></Field>
+      <ul className="mt-3 max-h-64 divide-y divide-line overflow-auto xl:max-h-[70vh]">
+        {accounts.map((a) => (
+          <li key={a.id}>
+            <button
+              type="button"
+              aria-current={a.id === selectedId ? 'true' : undefined}
+              onClick={() => onSelect(a.id)}
+              className={`w-full rounded-field px-2.5 py-2.5 text-start ${a.id === selectedId ? 'bg-tint' : 'hover:bg-brand-50'}`}
+            >
+              <span className="block text-[14px] font-semibold text-ink">{a.name}</span>
+              <span className="block text-[13px] text-muted">{a.code}{a.workflow === 'VIP' ? ' · VIP' : ''} · {a.openOpportunities} open · {moneyByCurrency(a.openByCurrency)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}

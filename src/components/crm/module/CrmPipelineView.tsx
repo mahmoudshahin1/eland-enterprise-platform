@@ -1,13 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { quotationRef } from '../../../domain/documentNumbers';
 import { useAuth } from '../../../context/AuthContext';
 import { CRM_PIPELINE_LABELS, CRM_STAGE_LABELS, CRM_PIPELINES } from '../../../domain/crmModule';
+import { isOpenStage } from '../../../domain/crmDomain';
 import { crmApi, type CrmOpp, type CrmStageCode } from '../../../services/crmModuleApiService';
 import { listCrmAccounts, type CrmAccountRow } from '../../../services/crmApiService';
-import { Btn, Card, ErrorLine, STAGE_COLOR, day, field, lbl, moneyK } from './crmUi';
-import type { CrmNav } from './CrmModule';
+import { Badge, Button, Card, ErrorState, Field, Input, Modal, Select } from '../../ui';
+import { STAGES, day, moneyK } from './crmUi';
+import { CrmPage, type CrmNav } from './CrmPage';
+import { CrmLostDialog } from './CrmLostDialog';
 
-const STAGES: CrmStageCode[] = ['QUALIFYING', 'TECHNICAL_REVIEW', 'QUOTING', 'NEGOTIATION', 'WON', 'LOST'];
+const OPEN_STAGES = STAGES.filter(isOpenStage);
+const CLOSED_STAGES = STAGES.filter((s) => !isOpenStage(s));
 
 export function CrmPipelineView({ nav }: { nav: CrmNav }) {
   const { jwtToken } = useAuth();
@@ -19,9 +24,8 @@ export function CrmPipelineView({ nav }: { nav: CrmNav }) {
   const [lossReasons, setLossReasons] = useState<string[]>([]);
   const [competitors, setCompetitors] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [losing, setLosing] = useState<{ opp: CrmOpp; reason: string; competitor: string; gap: string; note: string } | null>(null);
-  const [creating, setCreating] = useState<{ customerId: string; name: string; value: string; close: string } | null>(null);
-  const [accounts, setAccounts] = useState<CrmAccountRow[]>([]);
+  const [losing, setLosing] = useState<CrmOpp | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const load = useCallback(() => {
     crmApi
@@ -39,16 +43,14 @@ export function CrmPipelineView({ nav }: { nav: CrmNav }) {
     return () => window.clearTimeout(t);
   }, [load]);
 
-  useEffect(() => {
-    if (creating && !accounts.length) listCrmAccounts(jwtToken, '').then(setAccounts).catch(() => setAccounts([]));
-  }, [creating, accounts.length, jwtToken]);
-
   const owners = useMemo(() => [...new Set(rows.map((r) => r.ownerName).filter(Boolean))] as string[], [rows]);
   const shown = rows.filter((r) => !onlyIdle || r.idle);
+  const open = rows.filter((r) => isOpenStage(r.stage));
+  const pipelineLabel = CRM_PIPELINE_LABELS[pipeline as keyof typeof CRM_PIPELINE_LABELS];
 
   const move = async (o: CrmOpp, stage: CrmStageCode) => {
     if (stage === 'LOST') {
-      setLosing({ opp: o, reason: lossReasons[0] || '', competitor: '', gap: '', note: '' });
+      setLosing(o);
       return;
     }
     try {
@@ -59,123 +61,131 @@ export function CrmPipelineView({ nav }: { nav: CrmNav }) {
     }
   };
 
-  const confirmLost = async () => {
-    if (!losing) return;
-    try {
-      await crmApi.updateOpportunity(jwtToken, losing.opp.id, { stage: 'LOST', lossReason: losing.reason, lossNote: losing.note || undefined, competitor: losing.competitor || null, priceGapPct: losing.gap || null });
-      setLosing(null);
-      load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not mark it lost.');
-    }
-  };
+  const column = (stage: CrmStageCode) => (
+    <StageColumn key={stage} stage={stage} list={shown.filter((o) => o.stage === stage)} onOpen={nav.openOpportunity} onMove={(o, to) => void move(o, to)} />
+  );
+
+  return (
+    <CrmPage
+      nav={nav}
+      section="pipeline"
+      title="Pipeline"
+      description={`${pipelineLabel} · ${open.length} open opportunities, ${moneyK(open.reduce((a, o) => a + (o.estimatedValue ?? 0), 0))}`}
+      actions={<Button onClick={() => setCreating(true)}>+ New opportunity</Button>}
+    >
+      <Card>
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Field label="Pipeline" htmlFor="pipeline-pipeline"><Select id="pipeline-pipeline" value={pipeline} onChange={(e) => setPipeline(e.target.value)}>{CRM_PIPELINES.map((p) => <option key={p} value={p}>{CRM_PIPELINE_LABELS[p]}</option>)}</Select></Field>
+          <Field label="Search" htmlFor="pipeline-search"><Input id="pipeline-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Opportunity, number, account, quotation" /></Field>
+          <Field label="Owner" htmlFor="pipeline-owner"><Select id="pipeline-owner" value={owner} onChange={(e) => setOwner(e.target.value)}><option value="">All owners</option>{owners.map((o) => <option key={o}>{o}</option>)}</Select></Field>
+          <label className="flex min-h-[42px] items-center gap-2 text-[14px]"><input type="checkbox" checked={onlyIdle} onChange={(e) => setOnlyIdle(e.target.checked)} /> Only idle deals</label>
+        </div>
+      </Card>
+      {error ? <ErrorState title={error} /> : null}
+
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-4">{OPEN_STAGES.map(column)}</div>
+      <div className="grid grid-cols-1 items-start gap-4 border-t border-line pt-4 md:grid-cols-2">{CLOSED_STAGES.map(column)}</div>
+
+      {creating ? <NewOpportunityDialog pipeline={pipeline} onClose={() => setCreating(false)} onCreated={nav.openOpportunity} /> : null}
+      {losing ? (
+        <CrmLostDialog
+          number={losing.number}
+          reasons={lossReasons}
+          competitors={competitors}
+          onClose={() => setLosing(null)}
+          onConfirm={async (body) => {
+            await crmApi.updateOpportunity(jwtToken, losing.id, body);
+            setLosing(null);
+            load();
+          }}
+        />
+      ) : null}
+    </CrmPage>
+  );
+}
+
+function StageColumn({ stage, list, onOpen, onMove }: { stage: CrmStageCode; list: CrmOpp[]; onOpen: (id: string) => void; onMove: (o: CrmOpp, to: CrmStageCode) => void }) {
+  const total = list.reduce((a, o) => a + (o.estimatedValue ?? 0), 0);
+  return (
+    <section aria-label={CRM_STAGE_LABELS[stage]} className="min-w-0 space-y-3">
+      <div>
+        <h2 className="eq-h2">{CRM_STAGE_LABELS[stage]}</h2>
+        <p className="eq-muted">{list.length} · {moneyK(total)}</p>
+      </div>
+      {list.map((o) => <OpportunityCard key={o.id} opp={o} onOpen={onOpen} onMove={onMove} />)}
+    </section>
+  );
+}
+
+function OpportunityCard({ opp: o, onOpen, onMove }: { opp: CrmOpp; onOpen: (id: string) => void; onMove: (o: CrmOpp, to: CrmStageCode) => void }) {
+  const at = STAGES.indexOf(o.stage);
+  const next = o.nextActivity;
+  return (
+    <Card role="article">
+      <div className="space-y-2.5 text-[13px]">
+        <div>
+          <button type="button" onClick={() => onOpen(o.id)} className="eq-link text-[14px]">{o.name}</button>
+          <p className="mt-0.5 text-muted">{o.customer?.name} · {o.number}</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge tone={o.ownerName ? 'neutral' : 'warning'}>{o.ownerName || 'Unassigned'}</Badge>
+          <Badge tone={next ? 'info' : o.idle ? 'late' : isOpenStage(o.stage) ? 'warning' : 'neutral'}>{next ? next.subject.slice(0, 24) : o.idle ? 'Idle' : 'No next step'}</Badge>
+          {next && o.idle ? <Badge tone="late">Idle</Badge> : null}
+        </div>
+        <p className="flex flex-wrap justify-between gap-x-3 tabular-nums"><strong className="font-semibold">{moneyK(o.estimatedValue)}</strong><span className="text-muted">{o.effectiveProbability}% · {day(o.expectedCloseDate)}</span></p>
+        {o.quotationNumber ? <p className="flex flex-wrap justify-between gap-x-3"><span className="text-muted">Quotation</span><span className="font-semibold">{quotationRef(o as never)}</span></p> : null}
+        {isOpenStage(o.stage) ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {at > 0 ? <Button size="sm" variant="tertiary" className="!px-2" aria-label="Move back a stage" onClick={() => onMove(o, STAGES[at - 1])}><ChevronLeft className="h-4 w-4" aria-hidden /></Button> : null}
+            <Button size="sm" variant="secondary" trailingIcon={ChevronRight} onClick={() => onMove(o, STAGES[at + 1])}>{CRM_STAGE_LABELS[STAGES[at + 1]]}</Button>
+            <Button size="sm" variant="tertiary" onClick={() => onMove(o, 'LOST')}>Lost</Button>
+          </div>
+        ) : null}
+      </div>
+    </Card>
+  );
+}
+
+function NewOpportunityDialog({ pipeline, onClose, onCreated }: { pipeline: string; onClose: () => void; onCreated: (id: string) => void }) {
+  const { jwtToken } = useAuth();
+  const [form, setForm] = useState({ customerId: '', name: '', value: '', close: '' });
+  const [accounts, setAccounts] = useState<CrmAccountRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    listCrmAccounts(jwtToken, '').then(setAccounts).catch(() => setAccounts([]));
+  }, [jwtToken]);
 
   const create = async () => {
-    if (!creating) return;
     try {
-      const r = await crmApi.createOpportunity(jwtToken, { customerId: creating.customerId, name: creating.name, estimatedValue: creating.value || null, expectedCloseDate: creating.close || null, pipeline });
-      setCreating(null);
-      nav.openOpportunity(r.opportunity.id);
+      const r = await crmApi.createOpportunity(jwtToken, { customerId: form.customerId, name: form.name, estimatedValue: form.value || null, expectedCloseDate: form.close || null, pipeline });
+      onClose();
+      onCreated(r.opportunity.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the opportunity.');
     }
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-2 border border-line bg-white p-3">
-        <label className={lbl}>Pipeline
-          <select className={field} value={pipeline} onChange={(e) => setPipeline(e.target.value)}>
-            {CRM_PIPELINES.map((p) => <option key={p} value={p}>{CRM_PIPELINE_LABELS[p]}</option>)}
-          </select>
-        </label>
-        <label className={`${lbl} flex-1 min-w-[200px]`}>Search
-          <input className={field} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Opportunity, number, account, quotation" />
-        </label>
-        <label className={lbl}>Owner
-          <select className={field} value={owner} onChange={(e) => setOwner(e.target.value)}>
-            <option value="">All owners</option>
-            {owners.map((o) => <option key={o}>{o}</option>)}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={onlyIdle} onChange={(e) => setOnlyIdle(e.target.checked)} /> Only idle deals</label>
-        <Btn className="ms-auto" onClick={() => setCreating({ customerId: '', name: '', value: '', close: '' })}>+ New opportunity</Btn>
+    <Modal
+      open
+      onClose={onClose}
+      title="New opportunity"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button disabled={!form.customerId || !form.name.trim()} onClick={() => void create()}>Create</Button>
+        </>
+      }
+    >
+      <p className="eq-muted">Pipeline: {CRM_PIPELINE_LABELS[pipeline as keyof typeof CRM_PIPELINE_LABELS]}</p>
+      {error ? <ErrorState title={error} /> : null}
+      <Field label="Account" required htmlFor="new-opp-account"><Select id="new-opp-account" value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })}><option value="">Choose…</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.code})</option>)}</Select></Field>
+      <Field label="Name" required htmlFor="new-opp-name"><Input id="new-opp-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Estimated value (USD)" htmlFor="new-opp-value"><Input id="new-opp-value" inputMode="decimal" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} /></Field>
+        <Field label="Expected close" htmlFor="new-opp-close"><Input id="new-opp-close" type="date" value={form.close} onChange={(e) => setForm({ ...form, close: e.target.value })} /></Field>
       </div>
-      <ErrorLine error={error} />
-
-      {creating ? (
-        <Card title="New opportunity" accent="#0050a2">
-          <div className="flex flex-wrap items-end gap-3 p-4">
-            <label className={lbl}>Account *
-              <select className={field} value={creating.customerId} onChange={(e) => setCreating({ ...creating, customerId: e.target.value })}>
-                <option value="">Choose…</option>
-                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.code})</option>)}
-              </select>
-            </label>
-            <label className={`${lbl} flex-1 min-w-[220px]`}>Name *<input className={field} value={creating.name} onChange={(e) => setCreating({ ...creating, name: e.target.value })} /></label>
-            <label className={lbl}>Estimated value (USD)<input className={field} inputMode="decimal" value={creating.value} onChange={(e) => setCreating({ ...creating, value: e.target.value })} /></label>
-            <label className={lbl}>Expected close<input type="date" className={field} value={creating.close} onChange={(e) => setCreating({ ...creating, close: e.target.value })} /></label>
-            <Btn disabled={!creating.customerId || !creating.name.trim()} onClick={() => void create()}>Create</Btn>
-            <Btn kind="secondary" onClick={() => setCreating(null)}>Cancel</Btn>
-          </div>
-        </Card>
-      ) : null}
-
-      {losing ? (
-        <Card title={`Mark ${losing.opp.number} lost`} accent="#b93a22">
-          <div className="flex flex-wrap items-end gap-3 p-4">
-            <label className={lbl}>Lost reason *
-              <select className={field} value={losing.reason} onChange={(e) => setLosing({ ...losing, reason: e.target.value })}>
-                {lossReasons.map((r) => <option key={r}>{r}</option>)}
-              </select>
-            </label>
-            <label className={lbl}>Competitor
-              <select className={field} value={losing.competitor} onChange={(e) => setLosing({ ...losing, competitor: e.target.value })}>
-                <option value="">—</option>
-                {competitors.map((c) => <option key={c}>{c}</option>)}
-              </select>
-            </label>
-            <label className={lbl}>Price gap %<input className={`${field} w-24`} inputMode="decimal" value={losing.gap} onChange={(e) => setLosing({ ...losing, gap: e.target.value })} /></label>
-            <label className={`${lbl} flex-1 min-w-[220px]`}>Note<input className={field} value={losing.note} onChange={(e) => setLosing({ ...losing, note: e.target.value })} /></label>
-            <Btn onClick={() => void confirmLost()}>Confirm lost</Btn>
-            <Btn kind="secondary" onClick={() => setLosing(null)}>Cancel</Btn>
-          </div>
-        </Card>
-      ) : null}
-
-      <div className="grid grid-flow-col auto-cols-[minmax(220px,1fr)] gap-3 overflow-x-auto pb-2">
-        {STAGES.map((s, si) => {
-          const list = shown.filter((o) => o.stage === s);
-          const total = list.reduce((a, o) => a + (o.estimatedValue ?? 0), 0);
-          return (
-            <section key={s} aria-label={CRM_STAGE_LABELS[s]} className="flex min-h-[420px] flex-col gap-2 border border-line bg-brand-surface p-2" style={{ borderTop: `4px solid ${STAGE_COLOR[s]}` }}>
-              <div>
-                <strong className="text-sm">{CRM_STAGE_LABELS[s]}</strong>
-                <div className="text-xs">{list.length} · {moneyK(total)}</div>
-              </div>
-              {list.map((o) => (
-                <article key={o.id} className="flex flex-col gap-1 border border-line bg-white p-2 text-xs" style={{ borderLeft: `4px solid ${o.idle ? '#b93a22' : '#ccdcec'}` }}>
-                  <button type="button" onClick={() => nav.openOpportunity(o.id)} className="text-left text-[13px] font-bold text-brand-500 hover:underline">{o.name}</button>
-                  <span>{o.customer?.name} · {o.number}</span>
-                  <span className="flex justify-between"><strong>{moneyK(o.estimatedValue)}</strong><span className="text-slate-500">{o.effectiveProbability}% · {day(o.expectedCloseDate)}</span></span>
-                  {o.quotationNumber ? <span className="text-slate-600">{quotationRef(o as never)}</span> : null}
-                  <span className="flex justify-between gap-1">
-                    <span className="bg-brand-50 px-1.5 text-brand-700">{o.ownerName || 'Unassigned'}</span>
-                    <span style={{ color: o.idle ? '#b93a22' : '#003d7c' }}>{o.nextActivity ? o.nextActivity.subject.slice(0, 24) : o.idle ? 'Idle' : 'No next step'}</span>
-                  </span>
-                  {si < 4 ? (
-                    <span className="flex gap-1">
-                      {si > 0 ? <button type="button" aria-label="Move back a stage" onClick={() => void move(o, STAGES[si - 1])} className="border border-line-strong px-1.5">◀</button> : null}
-                      <button type="button" onClick={() => void move(o, STAGES[si + 1])} className="flex-1 border border-brand-500 px-1.5 text-brand-500">{CRM_STAGE_LABELS[STAGES[si + 1]]} ▶</button>
-                      <button type="button" onClick={() => void move(o, 'LOST')} className="border border-accent-700 px-1.5 text-accent-700">Lost</button>
-                    </span>
-                  ) : null}
-                </article>
-              ))}
-            </section>
-          );
-        })}
-      </div>
-    </div>
+    </Modal>
   );
 }
