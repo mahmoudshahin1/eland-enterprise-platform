@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Package } from 'lucide-react';
+import { Modal } from '../ui/Modal';
 import type { TechnicalLine } from '../../services/quotationFlowApiService';
 import { TechQuotePackingManual } from './TechQuotePackingManual';
 import { alarmsOf, dash, heightText, packingIsOn, packingKindWord, PACKING_OFF_TEXT, palletsText, weightText } from './techQuotePackingModel';
@@ -101,5 +103,23 @@ export const TechQuotePackingPanel: React.FC<{
       )}
       {on && choosing && canEdit && <TechQuotePackingManual line={line} token={token} inquiryId={inquiryId} control={control} onClose={() => setChoosing(false)} />}
     </section>
+  );
+};
+
+/** The design's way to the packing of a cable: a button in the open row, and the panel in a window. */
+export const TechQuotePackingWindow: React.FC<React.ComponentProps<typeof TechQuotePackingPanel>> = (props) => {
+  const [open, setOpen] = useState(false);
+  const { line } = props;
+  return (
+    <>
+      <div className="flex justify-end">
+        <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setOpen(true)} data-testid="techquote-packing-open">
+          <Package className="h-3.5 w-3.5" aria-hidden /> Packing
+        </button>
+      </div>
+      <Modal open={open} onClose={() => setOpen(false)} title={`Packing of a cable · line ${line.lineNumber}`} widthClassName="max-w-5xl" keepOnOutsidePress>
+        <TechQuotePackingPanel {...props} />
+      </Modal>
+    </>
   );
 };

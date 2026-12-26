@@ -21,8 +21,28 @@ const STEP_CLASS: Record<StageStep['state'], { dot: string; text: string }> = {
 };
 
 /** Sales ● Technical Office ● Costing ● Sales, with the current stage lit. */
-export const TechQuoteStageStrip: React.FC<{ stage: string; toStatus: string }> = ({ stage, toStatus }) => {
+export const TechQuoteStageStrip: React.FC<{ stage: string; toStatus: string; wide?: boolean; since?: string | null }> = ({ stage, toStatus, wide = false, since }) => {
   const steps = flowStageSteps({ stage, toStatus });
+  if (wide) {
+    // The design's route: a line across the card, each step under its mark; the current one says since when.
+    return (
+      <ol className="flex text-[12px]" aria-label="Where the quotation is" data-testid="techquote-stage-strip">
+        {steps.map((s, i) => (
+          <li key={s.key} className={`min-w-0 ${i < steps.length - 1 ? 'flex-1' : ''}`} aria-current={s.state === 'current' ? 'step' : undefined} data-state={s.state}>
+            <div className="flex items-center">
+              <span className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 ${STEP_CLASS[s.state].dot}`} aria-hidden />
+              {i < steps.length - 1 && <span className={`h-0.5 flex-1 ${steps[i + 1].state === 'todo' ? 'bg-line' : 'bg-brand-500'}`} aria-hidden />}
+            </div>
+            <div className={`mt-1 whitespace-nowrap ${STEP_CLASS[s.state].text}`}>
+              {s.label}
+              {s.state === 'stopped' ? ' (rejected)' : ''}
+            </div>
+            {s.state === 'current' && since && <div className="text-muted">since {cairoDateTime(since)}</div>}
+          </li>
+        ))}
+      </ol>
+    );
+  }
   return (
     <ol className="flex flex-wrap items-center gap-1 text-[12px]" aria-label="Where the quotation is" data-testid="techquote-stage-strip">
       {steps.map((s, i) => (

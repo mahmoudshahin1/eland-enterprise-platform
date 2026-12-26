@@ -4,7 +4,7 @@ import { displayValue } from './TechQuoteHelpers';
 import { InlineEdit } from './TechQuoteInlineEdit';
 import { TechQuoteDrumRows } from './TechQuoteDrumRows';
 import type { TechQuoteCableGridCutting } from './TechQuoteCableGrid';
-import { TechQuotePackingPanel } from './TechQuotePackingPanel';
+import { TechQuotePackingWindow } from './TechQuotePackingPanel';
 import type { LinePackingControl } from './useLinePacking';
 
 export interface TechQuoteOpenRowBodyProps {
@@ -68,7 +68,7 @@ export const TechQuoteOpenRowBody: React.FC<TechQuoteOpenRowBodyProps> = ({
           </div>
         </label>
       </div>
-      {packing && cutting && <TechQuotePackingPanel line={line} token={cutting.token} inquiryId={cutting.inquiryId} canEdit={canEdit} control={packing} />}
+      {packing && cutting && <TechQuotePackingWindow line={line} token={cutting.token} inquiryId={cutting.inquiryId} canEdit={canEdit} control={packing} />}
       <TechQuoteDrumRows line={line} drums={drums} />
       {renderLineExtra?.(line)}
     </div>

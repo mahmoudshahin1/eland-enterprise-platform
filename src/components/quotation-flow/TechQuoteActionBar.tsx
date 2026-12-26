@@ -1,8 +1,11 @@
 import React from 'react';
 import { ACTION_LABEL, type FlowAction } from '../../services/quotationFlowApiService';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import { FlowActionDialog } from './FlowActionDialog';
 import { pilotActionGroups } from './techQuotePilotModel';
 import { useTechQuoteDecisions, type TechQuoteDecisionsInput } from './useTechQuoteDecisions';
+
+const UNDER_MORE: FlowAction[] = ['delegate', 'return_to_box', 'return_to_sales', 'reject'];
 
 /**
  * R13-11: the pilot screen's one action bar, top right. It has the same buttons the classic Decisions panel had
@@ -14,13 +17,14 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
   const { tds } = input;
   const { groups, run, running, error, releaseBlocked, tdsNote, dialogProps } = useTechQuoteDecisions({ ...input, group: pilotActionGroups });
 
-  const button = (action: FlowAction, kind: 'primary' | 'secondary' | 'danger') => {
+  const button = (action: FlowAction, kind: 'primary' | 'secondary' | 'danger', inMenu = false) => {
     const blocked = action === 'release' ? releaseBlocked : null;
     const el = (
       <button
         key={action}
         type="button"
-        className={`pilot-btn pilot-btn--${kind}`}
+        className={inMenu ? `${ROW_MENU_ITEM}${kind === 'danger' ? ' !text-red-700' : ''}` : `pilot-btn pilot-btn--${kind}`}
+        role={inMenu ? 'menuitem' : undefined}
         disabled={running !== null || Boolean(blocked)}
         onClick={() => void run(action)}
         data-testid={`techquote-action-${action}`}
@@ -44,6 +48,13 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
     );
   };
 
+  // The design's bar: the next step, Hold and Send to Procurement; the rest sit under More (when there are two or more).
+  const others: FlowAction[] = [...groups.secondary, ...(groups.reject ? (['reject'] as FlowAction[]) : [])];
+  const under = others.filter((a) => UNDER_MORE.includes(a));
+  const menu = under.length >= 2 ? under : [];
+  const shown = others.filter((a) => !menu.includes(a));
+  const kindOf = (a: FlowAction) => (a === 'reject' ? 'danger' : 'secondary');
+
   const nothing = !groups.primary && groups.secondary.length === 0 && !groups.reject;
   const releaseOpen = groups.primary === 'release' || groups.secondary.includes('release');
 
@@ -55,9 +66,13 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
         </p>
       ) : (
         <div className="flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Quotation actions" data-testid="techquote-action-bar">
-          {groups.secondary.map((a) => button(a, 'secondary'))}
-          {groups.reject && button('reject', 'danger')}
           {groups.primary && button(groups.primary, 'primary')}
+          {shown.map((a) => button(a, kindOf(a)))}
+          {menu.length > 0 && (
+            <RowMenu label="More steps" text="More">
+              {menu.map((a) => button(a, kindOf(a), true))}
+            </RowMenu>
+          )}
         </div>
       )}
       {releaseOpen && releaseBlocked && (

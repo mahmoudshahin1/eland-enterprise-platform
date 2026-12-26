@@ -199,7 +199,9 @@ describe('R13-7A the Packing button of a cable (classic and pilot screens)', { s
     ui = await mount(element, '/internal/technical-office/quotations/q1');
     const page = ui;
     await page.waitFor(() => page.all('[data-testid="techquote-packing-toggle"]').length === 2 || !canEdit, 'the cables');
-    await page.waitFor(() => page.all('[data-testid="techquote-packing-panel"]').length >= 1, 'the packing panel of the open cable');
+    await page.waitFor(() => page.all('[data-testid="techquote-packing-open"]').length >= 1, 'the Packing button of the open cable');
+    await page.click(page.byTestId('techquote-packing-open'));
+    await page.waitFor(() => page.all('[data-testid="techquote-packing-panel"]').length >= 1, 'the packing window');
     return page;
   };
   const toggles = (page: Page) => page.all('[data-testid="techquote-packing-toggle"]');
@@ -332,6 +334,8 @@ describe('R13-7A the Packing button of a cable (classic and pilot screens)', { s
     env = installDom(engineer, route);
     ui = await mount(<TechnicalOfficeQuotationPage inquiryId="q1" />, '/internal/technical-office/quotations/q1');
     const page = ui;
+    await page.waitFor(() => page.all('[data-testid="techquote-packing-open"]').length >= 1, 'the Packing button of the open cable');
+    await page.click(page.byTestId('techquote-packing-open'));
     await page.waitFor(() => page.all('[data-testid="techquote-packing-row"]').length === 1, 'the packing row');
     assert.equal(toggles(page).length, 0, 'no button');
     assert.equal(page.all('[data-testid="techquote-packing-choose"]').length, 0, 'no choose by hand');

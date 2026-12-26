@@ -71,7 +71,9 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
 
   return frame(
     <>
-      <TechQuotePilotHeader page={page} onOpenBox={() => page.go('/internal/technical-office')} onOpenFiles={() => page.setTab('files')} />
+      <TechQuotePilotHeader page={page} onOpenBox={() => page.go('/internal/technical-office')} onOpenFiles={() => page.setTab('files')}>
+        {detail.isCurrent && <UrgentPanel token={token} inquiryId={detail.inquiryId} reloadKey={activityKey} onState={page.onUrgentState} />}
+      </TechQuotePilotHeader>
 
       <OlderVersionBanner
         detail={detail}
@@ -79,7 +81,6 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
         onOpenVersion={(id) => page.go(quotationFlowLinks.technicalOffice(id))}
         onCopied={(id) => page.go(quotationFlowLinks.sales(id))}
       />
-      {detail.isCurrent && <UrgentPanel token={token} inquiryId={detail.inquiryId} reloadKey={activityKey} onState={page.onUrgentState} />}
       {detail.isCurrent && !canEdit && technical.lockedReason && (
         <Card className="flex items-center gap-2 text-[13px]" role="status" data-testid="techquote-locked">
           <Lock className="h-4 w-4 pilot-accent-text" aria-hidden />

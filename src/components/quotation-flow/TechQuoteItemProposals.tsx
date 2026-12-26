@@ -108,7 +108,7 @@ export const TechQuoteItemProposals: React.FC<{
             )}
             <button
               type="button"
-              className="eq-btn3 inline-flex items-center gap-1"
+              className="eq-btn2 inline-flex items-center gap-1"
               disabled={busy}
               data-testid="proposals-refresh"
               title="Work the proposals out again, for example after new cables were imported. Items whose proposals changed are marked."

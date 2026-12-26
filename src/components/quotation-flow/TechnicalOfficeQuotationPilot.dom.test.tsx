@@ -143,7 +143,7 @@ describe('R13-11 pilot Technical Office quotation screen, pressed in a real DOM'
     return ui;
   };
   const ready = async (page: NonNullable<typeof ui>) => page.waitFor(() => page.all('[data-testid="techquote-pilot-title"]').length === 1, 'the pilot header');
-  const buttonsOfBar = (page: NonNullable<typeof ui>) => page.all('[data-testid="techquote-action-bar"] button').map((b) => b.getAttribute('data-testid'));
+  const buttonsOfBar = (page: NonNullable<typeof ui>) => page.all('[data-testid="techquote-action-bar"] button[data-testid^="techquote-action-"]').map((b) => b.getAttribute('data-testid'));
 
   it('header: number, version, customer, classification, status, engineer, time in stage, and the facts the classic header has', async () => {
     const page = await start(engineer, <TechnicalOfficeQuotationPilot inquiryId="q1" />);
@@ -186,7 +186,7 @@ describe('R13-11 pilot Technical Office quotation screen, pressed in a real DOM'
       availableActions = c.actions;
       const page = await start(engineer, <TechnicalOfficeQuotationPilot inquiryId="q1" />);
       await ready(page);
-      const buttons = page.all('[data-testid="techquote-action-bar"] button');
+      const buttons = page.all('[data-testid="techquote-action-bar"] button[data-testid^="techquote-action-"]');
       const primary = buttons.filter((b) => b.getAttribute('data-kind') === 'primary').map((b) => b.getAttribute('data-testid'));
       assert.deepEqual(primary, c.primary ? [`techquote-action-${c.primary}`] : [], `primary for ${c.actions.join(',')}`);
       const rest = buttons.filter((b) => b.getAttribute('data-kind') !== 'primary').map((b) => b.getAttribute('data-testid')!.replace('techquote-action-', ''));
