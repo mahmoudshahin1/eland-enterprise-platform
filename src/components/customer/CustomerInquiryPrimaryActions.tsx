@@ -102,7 +102,8 @@ export function CustomerInquiryPrimaryActions({
     {
       id: 'inquiry-quotation-approve',
       tour: 'inquiry-quotation-approve',
-      label: 'Approve Quotation',
+      // It opens the approval step further down; the approval itself is given there.
+      label: 'Review and approve',
       kind: primary === 'approve' ? 'primary' : 'secondary',
       hidden: !canApprove,
       onClick: onApprove,
