@@ -114,8 +114,13 @@ export const TechnicalOffice: React.FC = () => {
     setSearchParams({ tab: next }, { replace: true });
   };
 
+  // The manager's Incoming page stands alone, with its own title: the menu holds Home, so no workspace title or tabs.
+  const incomingAlone = activeTab === 'incoming' && viewer.manager;
+
   return (
     <div className="space-y-5">
+      {!incomingAlone && (
+        <>
       {/* Item 10.1: the shared page skeleton (PageHeader, then the shared tab bar, then the page). */}
       <PageHeader
         className="mb-0"
@@ -145,6 +150,8 @@ export const TechnicalOffice: React.FC = () => {
         onChange={(id) => selectTab(id as V3Tab)}
         items={technicalOfficeTabs(viewer).map((t) => ({ ...t, icon: TAB_ICONS[t.id] }))}
       />
+        </>
+      )}
 
       {/* Administrators and team supervisors keep S1; the manager's Dashboard is its own page (R3). */}
       {activeTab === 'dashboard' && can('dashboard') && <TechnicalOfficeDashboardS1 />}
@@ -162,7 +169,16 @@ export const TechnicalOffice: React.FC = () => {
       {/* A link to other filters opens the page afresh (it reads its filters from the link once). */}
       {activeTab === 'incoming' && can('incoming') && (
         <div className="flex flex-col gap-4 [&>*]:min-w-0">
-          <TechnicalOfficeIncomingPage key={searchParams.toString()} />
+          <TechnicalOfficeIncomingPage
+            key={searchParams.toString()}
+            headerActions={
+              incomingAlone && can('cable-import') ? (
+                <button type="button" className="eq-btn2" onClick={() => selectTab('cable-import')}>
+                  Cable import
+                </button>
+              ) : undefined
+            }
+          />
           {/* R13-3 rule 4: the manager's old Quotations link opens Incoming, so Shared Box and Tracking sit under it (above it on a list a dashboard card counted). */}
           {canSeeLiveDashboard && <SharedBoxTracking />}
         </div>

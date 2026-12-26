@@ -231,3 +231,6 @@
   .eq-daybar { display: flex; align-items: center; gap: 8px; padding-right: 14px; font-weight: 600; }
   .eq-daybar > i { flex: none; width: calc((100% - 32px) * var(--share)); height: 10px; border-radius: 5px; }
 }
+
+/* The filter chips on top of a list: every field a pill. */
+.eq-filterbar :is(input[type="search"], select) { border-radius: var(--radius-btn); min-height: 36px; padding-inline: 14px; }

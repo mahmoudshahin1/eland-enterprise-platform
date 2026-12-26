@@ -14,7 +14,7 @@ export const DownloadAllSheetsButton: React.FC<{
   onError: (message: string | null) => void;
 }> = ({ token, inquiryId, lines, zipName, onError }) => {
   const [busy, setBusy] = useState(false);
-  const count = lines.reduce((n, l) => n + (l.technicalOffer || l.approvedTds ? 1 : 0) + (l.technicalSheet ? 1 : 0), 0);
+  const count = (lines ?? []).reduce((n, l) => n + (l.technicalOffer || l.approvedTds ? 1 : 0) + (l.technicalSheet ? 1 : 0), 0);
   if (count === 0) return null;
   const go = async () => {
     setBusy(true);

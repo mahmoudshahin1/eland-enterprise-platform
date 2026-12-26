@@ -5,7 +5,7 @@
  * the panel says so with a Retry, instead of silently showing only "All".
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { TO_STATUS_LABEL, type FlowToStatus } from '../../domain/quotationFlow';
 import {
   MARKET_REGIONS,
@@ -66,7 +66,10 @@ export const ToFlowFilters: React.FC<{
   extended?: ExtendedFilters;
   /** Open the More filters panel at first (tests, or when a filter came in the link). */
   startOpen?: boolean;
-}> = ({ value, onChange, showPriority = true, trailing, inline, extended, startOpen = false }) => {
+  /** With `extended.rowFields`: the list card's title, and the list itself (drawn under the filter chips). */
+  heading?: React.ReactNode;
+  children?: React.ReactNode;
+}> = ({ value, onChange, showPriority = true, trailing, inline, extended, startOpen = false, heading, children }) => {
   const [text, setText] = useState({ search: value.search, customer: value.customer || '', refNo: value.refNo || '' });
   const [open, setOpen] = useState(startOpen);
   useEffect(() => setText({ search: value.search, customer: value.customer || '', refNo: value.refNo || '' }), [value.search, value.customer, value.refNo]);
@@ -158,28 +161,8 @@ export const ToFlowFilters: React.FC<{
     </label>
   );
   const statusValue = value.status && extended.statuses.includes(value.status) ? value.status : '';
-  return (
-    <form className="space-y-2" role="search" onSubmit={submit} data-testid="to-filters">
-      <div className="flex flex-wrap items-center gap-2">
-        {searchBox}
-        <button type="submit" className="eq-btn2">
-          <Search className="h-3.5 w-3.5" aria-hidden /> Search
-        </button>
-        <button type="button" className="eq-btn2" aria-expanded={open} aria-controls="to-more-filters" onClick={() => setOpen(!open)}>
-          <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden /> More filters{more > 0 ? ` (${more})` : ''}
-        </button>
-        {inline}
-        {rowFields && regionInRow}
-        {rowFields && engineerSelect}
-        {filterIsSet(value) && (
-          <button type="button" className="eq-btn2" onClick={clear}>
-            Clear
-          </button>
-        )}
-        {trailing ? <div className="ml-auto flex items-center gap-2">{trailing}</div> : null}
-      </div>
-      {open && (
-        <div id="to-more-filters" className="flex flex-wrap items-end gap-2 border border-line bg-brand-surface p-3" data-testid="to-more-filters">
+  const panelFields = (
+    <>
           {extended.optionsError && (
             <p role="alert" className="w-full text-[12px] text-red-700">
               The Sales agent and Engineer lists could not be loaded: {extended.optionsError}{' '}
@@ -243,6 +226,74 @@ export const ToFlowFilters: React.FC<{
             Apply
           </button>
           {extended.salesOnlyNote && <p className="w-full text-[12px] text-slate-600">{extended.salesOnlyNote}</p>}
+    </>
+  );
+  const clearButton = filterIsSet(value) && (
+    <button type="button" className="eq-btn2" onClick={clear}>
+      Clear
+    </button>
+  );
+  const toggleMore = () => setOpen(!open);
+  const sliders = <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />;
+
+  // The manager's Incoming page: a "More filters" card above the list card, whose top holds the filter chips.
+  if (rowFields) {
+    return (
+      <>
+        <section className="eq-panel p-0">
+          <button type="button" className="flex w-full items-center gap-3 px-5 py-3.5 text-left" aria-expanded={open} aria-controls="to-more-filters" onClick={toggleMore}>
+            <ChevronRight className={`h-4 w-4 text-brand-500 ${open ? 'rotate-90' : ''}`} aria-hidden />
+            <span>
+              <span className="block font-semibold text-ink">More filters{more > 0 ? ` (${more})` : ''}</span>
+              <span className="block text-[13px] text-muted">Priority, Sales agent, Customer, Ref No, dates and files</span>
+            </span>
+          </button>
+          {open && (
+            <form id="to-more-filters" className="flex flex-wrap items-end gap-3 border-t border-line px-5 py-4" data-testid="to-more-filters" onSubmit={submit}>
+              {panelFields}
+            </form>
+          )}
+        </section>
+        <section className="eq-panel p-0" aria-label="Incoming quotations and requests">
+          <div className="space-y-3 px-4 pt-4">
+            {heading}
+            <form className="eq-filterbar flex flex-wrap items-center gap-2" role="search" onSubmit={submit} data-testid="to-filters">
+              {searchBox}
+              {inline}
+              {regionInRow}
+              {engineerSelect}
+              <div className="ml-auto flex items-center gap-2">
+                <button type="submit" className="eq-btn2">
+                  <Search className="h-3.5 w-3.5" aria-hidden /> Search
+                </button>
+                {clearButton}
+                {trailing}
+              </div>
+            </form>
+          </div>
+          {children}
+        </section>
+      </>
+    );
+  }
+
+  return (
+    <form className="space-y-2" role="search" onSubmit={submit} data-testid="to-filters">
+      <div className="flex flex-wrap items-center gap-2">
+        {searchBox}
+        <button type="submit" className="eq-btn2">
+          {<Search className="h-3.5 w-3.5" aria-hidden />} Search
+        </button>
+        <button type="button" className="eq-btn2" aria-expanded={open} aria-controls="to-more-filters" onClick={toggleMore}>
+          {sliders} More filters{more > 0 ? ` (${more})` : ''}
+        </button>
+        {inline}
+        {clearButton}
+        {trailing ? <div className="ml-auto flex items-center gap-2">{trailing}</div> : null}
+      </div>
+      {open && (
+        <div id="to-more-filters" className="flex flex-wrap items-end gap-2 border border-line bg-brand-surface p-3" data-testid="to-more-filters">
+          {panelFields}
         </div>
       )}
     </form>

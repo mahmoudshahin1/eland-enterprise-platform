@@ -257,14 +257,16 @@ describe('Incoming buttons (R3)', () => {
       onDelegate: (x: AssignRow) => calls.push(`delegate:${x.key}`),
     };
     const list = controls(<IncomingRowActions row={r} actions={['take', 'assign', 'delegate']} canOpen busy={false} {...handlers} />);
-    assert.deepEqual(list.map((b) => b.aria), ['Open Q26-00042', 'Take Q26-00042', 'Assign Q26-00042', 'Delegate Q26-00042']);
-    for (const b of list) (b.props.onClick as () => void)();
-    assert.deepEqual(calls, ['open:k', 'take:k', 'assign:k', 'delegate:k']);
+    // One button (Assign), then the "⋯" menu: Take, Open, Delegate. The menu's own button comes before its choices.
+    const steps = list.filter((b) => b.aria !== 'More for Q26-00042');
+    assert.deepEqual(steps.map((b) => b.aria), ['Assign Q26-00042', 'Take Q26-00042', 'Open Q26-00042', 'Delegate Q26-00042']);
+    for (const b of steps) (b.props.onClick as () => void)();
+    assert.deepEqual(calls, ['assign:k', 'take:k', 'open:k', 'delegate:k']);
 
     const few = controls(<IncomingRowActions row={assignRow({ assigneeId: 'e2' })} actions={['assign']} canOpen={false} busy={false} {...handlers} />);
     assert.deepEqual(few.map((b) => b.text), ['Reassign'], 'a held row is reassigned; no Open without a page');
     const busy = controls(<IncomingRowActions row={r} actions={['take']} canOpen busy {...handlers} />);
-    assert.deepEqual([busy[1].text, busy[1].props.disabled], ['Taking…', true]);
+    assert.deepEqual([busy[0].text, busy[0].props.disabled], ['Taking…', true]);
   });
 
   it('Type, Status and Due set their filter', () => {
@@ -272,7 +274,7 @@ describe('Incoming buttons (R3)', () => {
     const list = controls(
       <IncomingControls source="" view="open" due="" onSource={(s) => set.push(`source:${s}`)} onView={(v) => set.push(`view:${v}`)} onDue={(d) => set.push(`due:${d}`)} />
     );
-    assert.deepEqual(list.filter((b) => b.text).slice(0, 3).map((b) => [b.text, b.props['aria-pressed']]), [['All', true], ['Sales quotations', false], ['VIP requests', false]]);
+    assert.deepEqual(list.filter((b) => b.props.type).slice(0, 3).map((b) => [b.text, b.props['aria-pressed']]), [['All', true], ['Sales quotations', false], ['VIP requests', false]]);
     press(list, 'VIP requests');
     press(list, 'All');
     const [status, due] = list.filter((b) => !b.props.type);

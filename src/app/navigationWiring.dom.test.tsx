@@ -269,7 +269,7 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     assert.deepEqual([q.get('region'), q.get('status')], ['EXPORT_AFRICA', null]);
   });
 
-  it('the TO manager lands on their home page, their Dashboard first; Incoming (Home and Incoming tabs) holds the VIP rows (items 19, 34; R3, R5)', async () => {
+  it('the TO manager lands on their home page, their Dashboard first; Incoming holds the VIP rows (items 19, 34; R3, R5)', async () => {
     const { ui, calls } = await start(manager, '/');
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-manager-dashboard"]')), 'the manager Dashboard');
     assert.deepEqual([ui.where.path, ui.where.search], ['/internal', '']);
@@ -278,7 +278,7 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
     await ui.click(ui.byTestId('home-open-work'));
     await ui.waitFor(() => ui.all('[data-testid="assign-row"]').length === 1, 'the Incoming rows');
     assert.equal(new URLSearchParams(ui.where.search).get('tab'), 'incoming');
-    assert.deepEqual(toTabs(ui.host), ['Home', 'Incoming', 'Cable import']); // R13-9 added the Cable import tab
+    assert.ok(ui.button(/^Cable import$/), 'Incoming stands alone, with Cable import as its button');
     const row = ui.all('[data-testid="assign-row"]')[0];
     assert.ok(ui.button(/Reassign/, row), 'a VIP request already with an engineer can be reassigned from the row');
     // The manager opens the VIP build page of the row's inquiry (review fx-4 #14).

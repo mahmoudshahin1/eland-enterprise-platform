@@ -244,7 +244,8 @@ describe('Technical Office tab bar per account (items 19, 24)', () => {
 
   it('the TO manager sees Home and Incoming only (R3, R5)', () => {
     const html = renderAs(accountFor('to.manager@energya.local', 'TECHNICAL_OFFICE_MANAGER'), '/internal/technical-office?tab=incoming', <TechnicalOffice />);
-    assert.deepEqual(tabLabels(html), ['Home', 'Incoming', 'Cable import']); // R13-9 added the Cable import tab
+    assert.doesNotMatch(html, /aria-label="Technical Office sections"/); // Incoming stands alone, as designed
+    assert.match(html, />Cable import</);
     assert.doesNotMatch(html, /Live dashboard|>Assign</);
     assert.doesNotMatch(html, /Design Workbench|Dispatch Queue|Manager View|My Work/);
   });

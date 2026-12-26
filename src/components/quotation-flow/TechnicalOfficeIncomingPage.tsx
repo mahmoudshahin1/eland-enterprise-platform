@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ErrorState } from '../ui/ErrorState';
+import { PageHeader } from '../ui/PageHeader';
 import type { AssignDue, AssignReceived, AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
 import { AssignDialog, AssignTable } from './AssignParts';
 import { IncomingControls, IncomingRowActions } from './IncomingParts';
@@ -22,7 +23,7 @@ import { REGION_LABEL } from '../../domain/quotationFlow';
  * suggestion) and Delegate where the path allows it. A link sets the filters (incomingStateFromSearch):
  * the Dashboard's cards and engineer rows, old Assign and Live dashboard links.
  */
-export const TechnicalOfficeIncomingPage: React.FC = () => {
+export const TechnicalOfficeIncomingPage: React.FC<{ headerActions?: React.ReactNode }> = ({ headerActions }) => {
   const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -79,33 +80,41 @@ export const TechnicalOfficeIncomingPage: React.FC = () => {
         </div>
       )}
 
-      <section className="eq-panel p-0" aria-label="Incoming quotations and requests">
-        <div className="space-y-2 border-b border-line px-4 py-3">
+      <PageHeader
+        className="mb-0"
+        title="Incoming"
+        description="Sales quotations and VIP requests that came to the office"
+        actions={
+          <>
+            {headerActions}
+            <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => void page.refresh()}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
+            </button>
+          </>
+        }
+      />
+
+      <ToFlowFilters
+        value={filter}
+        onChange={setFilter}
+        extended={{
+          statuses: [],
+          options: people.options,
+          optionsError: people.error,
+          onRetryOptions: people.retry,
+          showLateOnly: false,
+          rowFields: true,
+          salesOnlyNote: 'Sales agent, Ref No and Has attachments apply to Sales quotations only; VIP requests are left out while one is set.',
+        }}
+        inline={<IncomingControls source={source} view={view} due={due} received={received} onSource={setSource} onView={setView} onDue={setDue} />}
+        heading={
           <h2 className="eq-h2" data-testid="incoming-title">
             {received ? RECEIVED_TITLE[received] : ASSIGN_VIEW_TITLE[view]}
             {dueLabel}
-            {page.data && <span className="ml-2 text-[13px] font-normal text-slate-600">({page.data.total})</span>}
+            {page.data && <span className="ml-2 text-[13px] font-normal text-muted">({page.data.total})</span>}
           </h2>
-          <ToFlowFilters
-            value={filter}
-            onChange={setFilter}
-            extended={{
-              statuses: [],
-              options: people.options,
-              optionsError: people.error,
-              onRetryOptions: people.retry,
-              showLateOnly: false,
-              rowFields: true,
-              salesOnlyNote: 'Sales agent, Ref No and Has attachments apply to Sales quotations only; VIP requests are left out while one is set.',
-            }}
-            inline={<IncomingControls source={source} view={view} due={due} received={received} onSource={setSource} onView={setView} onDue={setDue} />}
-            trailing={
-              <button type="button" className="eq-btn2" onClick={() => void page.refresh()}>
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
-              </button>
-            }
-          />
-        </div>
+        }
+      >
         {holder && (
           <p className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-surface px-4 py-2 text-[13px] text-ink" data-testid="assign-holder-filter">
             <span>Held by {holder === 'any' ? 'an engineer' : `the ${REGION_LABEL[holder.slice(5) as keyof typeof REGION_LABEL]} team`}</span>
@@ -155,7 +164,7 @@ export const TechnicalOfficeIncomingPage: React.FC = () => {
           )}
           page={page.data ? { page: page.data.page, pageSize: page.data.pageSize, total: page.data.total, onPage: page.goTo, maxPage: page.data.maxPage } : undefined}
         />
-      </section>
+      </ToFlowFilters>
 
       {assigning && (
         <AssignDialog

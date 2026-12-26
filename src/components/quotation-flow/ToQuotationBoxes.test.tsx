@@ -132,7 +132,7 @@ describe('Where the boxes live', () => {
     }
     // The manager has his own Dashboard and Incoming pages; his old links redirect; the Design Workbench gave way to VIP Custom Cables.
     assert.ok(shell.includes('<TechnicalOfficeManagerDashboard />'));
-    assert.ok(shell.includes('<TechnicalOfficeIncomingPage key={searchParams.toString()} />'));
+    assert.ok(shell.includes('<TechnicalOfficeIncomingPage'));
     assert.match(shell, /managerLegacyLink\(searchParams\.toString\(\), overviewLinkAccess\(roleCodes, hasPermission\)\.sales\)/);
     assert.ok(!shell.includes('<TechnicalOfficeLiveDashboard'));
     assert.ok(!shell.includes('<TeDesignWorkbench'));

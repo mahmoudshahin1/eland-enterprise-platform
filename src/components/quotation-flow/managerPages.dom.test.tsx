@@ -463,7 +463,7 @@ describe('R3 TO manager pages in a real DOM', { skip }, () => {
     await ui.waitFor(() => ui.all('[role="status"]').some((s) => /Q26-00043 is delegated/.test(s.textContent || '')), 'the notice');
   });
 
-  it('The page: the manager has Home and Incoming; his Dashboard is on the home page, and Home returns to it (R3, R5)', async () => {
+  it('The page: the manager\'s Dashboard is on the home page; a card opens Incoming, which stands alone (R3, R5)', async () => {
     const { ui } = await start(<ManagerPages />, '/internal/technical-office');
     // The Technical Office with no tab is his old Dashboard link: it opens the home page.
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-manager-dashboard"]')), 'the Dashboard on the home page');
@@ -473,14 +473,9 @@ describe('R3 TO manager pages in a real DOM', { skip }, () => {
     await ui.click(ui.card('Late'));
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-incoming-page"]')), 'the Incoming page');
     assert.match(ui.byTestId('incoming-title').textContent || '', /^All open · Late/);
-    assert.deepEqual(toTabs(ui.host), ['Home', 'Incoming', 'Cable import']); // R13-9 added the Cable import tab
-    await ui.click(ui.button('Home'));
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="manager-cards"]')), 'back on the home page');
-    assert.equal(ui.where.path, '/internal');
-    // The home page's main button opens Incoming.
-    await ui.click(ui.byTestId('home-open-work'));
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="to-incoming-page"]')), 'Incoming from the home page');
-    assert.deepEqual(search(ui.where.search), { tab: 'incoming' });
+    // Incoming stands alone: Home is the menu's, Cable import is its button.
+    assert.deepEqual(toTabs(ui.host), []);
+    assert.ok(ui.button(/^Cable import$/));
   });
 
   it('The home page: the whole office and an engineer open their follow-up pages there; Back returns to the home page (R5)', async () => {

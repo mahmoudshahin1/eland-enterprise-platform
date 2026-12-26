@@ -4,34 +4,41 @@
  * engineer, and the row's buttons (IncomingRowActions). A click on the row opens it.
  */
 import React, { useState } from 'react';
-import { Paperclip } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { REGION_LABEL } from '../../services/quotationFlowApiService';
 import type { AssignRow } from '../../services/technicalOfficeDashboardApiService';
 import { Pager, PriorityBadge } from './FlowBits';
 import { shortDate } from './ToFlowModel';
-import { LateBadge, lateRowClass } from './LateBadge';
-import { timerToneClass, type EngineerChoice } from './AssignModel';
+import { LateBadge } from './LateBadge';
+import { Badge, type BadgeTone } from '../ui/Badge';
+import { rowTone, type RowTone } from '../ui/rowTone';
+import type { EngineerChoice } from './AssignModel';
 
 export const TypeBadge: React.FC<{ kind: AssignRow['kind'] }> = ({ kind }) =>
-  kind === 'VIP' ? (
-    <span className="inline-block border border-accent-500 bg-accent-50 px-1.5 text-[11px] font-semibold text-accent-700">VIP request</span>
-  ) : (
-    <span className="inline-block border border-brand-500 bg-brand-50 px-1.5 text-[11px] font-semibold text-brand-500">Sales quotation</span>
-  );
+  kind === 'VIP' ? <Badge tone="info">VIP request</Badge> : <span className="text-ink">Sales quotation</span>;
+
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
+/** The coloured left edge and tint of an Incoming row: late, close to the limit, urgent, VIP or waiting in the box. */
+const incomingTone = (row: AssignRow): RowTone => {
+  const tone = rowTone({ late: row.late || row.timer.tone === 'LATE', nearLimit: row.timer.tone === 'NEAR', urgent: row.priority === 'URGENT' });
+  return tone === 'none' && (row.kind === 'VIP' || !row.assigneeId) ? 'info' : tone;
+};
+
+const TIMER_BADGE: Record<string, BadgeTone> = { LATE: 'late', DONE_LATE: 'late', NEAR: 'near', ON_TIME: 'success' };
 
 export const AssignTable: React.FC<{
   rows: AssignRow[];
   loading: boolean;
   emptyText: string;
-  /** The row's buttons (Open, Take, Assign, Delegate); a click on them does not open the row. */
+  /** The row's button and its "⋯" menu; a click on them does not open the row. */
   renderActions: (row: AssignRow) => React.ReactNode;
   onOpen: (row: AssignRow) => void;
   page?: { page: number; pageSize: number; total: number; onPage: (p: number) => void; maxPage?: number };
 }> = ({ rows, loading, emptyText, renderActions, onOpen, page }) => (
   <div data-testid="assign-table">
-    <div className="overflow-x-auto">
-      <table className="eq-table w-full">
+    <div className="overflow-x-auto px-3 pb-2.5">
+      <table className="eq-table eq-table-rows w-full">
         <caption className="sr-only">Sales quotations and VIP requests</caption>
         <thead>
           <tr>
@@ -49,7 +56,7 @@ export const AssignTable: React.FC<{
         <tbody>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={9} className="py-6 text-center text-slate-500">
+              <td colSpan={9} className="py-6 text-center text-muted">
                 {loading ? 'Loading…' : emptyText}
               </td>
             </tr>
@@ -59,7 +66,8 @@ export const AssignTable: React.FC<{
                 key={row.key}
                 tabIndex={0}
                 data-testid="assign-row"
-                className={`cursor-pointer hover:bg-brand-surface ${lateRowClass(row)} ${row.priority === 'URGENT' ? 'border-l-4 border-l-accent-500' : ''}`}
+                className="eq-row cursor-pointer"
+                data-tone={incomingTone(row)}
                 data-late={row.late ? 'true' : undefined}
                 onClick={(e) => {
                   if ((e.target as HTMLElement).closest('[data-row-click="ignore"]')) return;
@@ -69,7 +77,7 @@ export const AssignTable: React.FC<{
                   if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(row);
                 }}
               >
-                <td className="align-top">
+                <td>
                   <TypeBadge kind={row.kind} />
                   {row.priority === 'URGENT' && (
                     <span className="mt-1 block">
@@ -77,36 +85,55 @@ export const AssignTable: React.FC<{
                     </span>
                   )}
                 </td>
-                <td className="whitespace-nowrap align-top">
-                  <span className="font-semibold text-ink">{row.number}</span>
-                  {row.versionNo != null && <span className="ml-1 text-slate-500">V{row.versionNo}</span>}
-                  {row.isUpdate && <span className="ml-1 border border-line px-1 text-[10px] text-muted">Update</span>}
-                  {row.kind === 'VIP' && row.requestNumbers.length > 0 && <span className="block text-[11px] text-slate-500">{row.requestNumbers.join(', ')}</span>}
+                <td className="whitespace-nowrap">
+                  <span className="eq-row-no font-semibold text-ink">
+                    {row.number}
+                    {row.versionNo != null && ` V${row.versionNo}`}
+                  </span>
+                  {row.isUpdate && <span className="block text-[12px] text-muted">Update</span>}
+                  {row.kind === 'VIP' && row.requestNumbers.length > 0 && <span className="block text-[12px] text-muted">{row.requestNumbers.join(', ')}</span>}
                 </td>
-                <td className="align-top">
-                  <span className="block">{row.customerName || '—'}</span>
-                  <span className="block text-[11px] text-slate-500">
+                <td>
+                  <span className="block text-ink">{row.customerName || '—'}</span>
+                  <span className="block text-[12px] text-muted">
                     {[row.projectName, row.marketRegion ? REGION_LABEL[row.marketRegion] : null].filter(Boolean).join(' · ')}
                   </span>
-                  {row.cables.length > 0 && <span className="block max-w-[20rem] truncate text-[11px] text-slate-500" title={row.cables.join('; ')}>{row.cables.join('; ')}</span>}
+                  {row.cables.length > 0 && <span className="block max-w-[20rem] truncate text-[12px] text-muted" title={row.cables.join('; ')}>{row.cables.join('; ')}</span>}
                 </td>
-                <td className="text-right align-top tabular-nums">
+                <td className="text-right tabular-nums">
                   {row.cableCount}
                   {row.attachmentCount > 0 && (
-                    <span className="ml-1 inline-flex items-center text-[11px] text-slate-600" title={`${row.attachmentCount} files`}>
-                      <Paperclip className="h-3 w-3" aria-hidden />
-                      {row.attachmentCount}
+                    <span className="block text-[12px] text-muted">
+                      {row.attachmentCount} {row.attachmentCount === 1 ? 'file' : 'files'}
                     </span>
                   )}
                 </td>
-                <td className="align-top">
+                <td>
                   <span className="block">{row.sentByName || '—'}</span>
-                  <span className="block whitespace-nowrap text-[11px] text-slate-500">{shortDate(row.sentAt)}</span>
+                  <span className="block whitespace-nowrap text-[12px] text-muted">{shortDate(row.sentAt)}</span>
                 </td>
-                <td className={`whitespace-nowrap align-top text-[12px] ${timerToneClass(row.timer.tone)}`}>{row.timer.label}</td>
-                <td className="align-top text-[12px]"><span className="whitespace-nowrap">{row.statusLabel}<LateBadge late={row.late} lateDepartment={row.lateDepartment} /></span></td>
-                <td className="align-top">{row.assigneeName || <span className="text-slate-500">Nobody yet</span>}</td>
-                <td className="text-right align-top" data-row-click="ignore">
+                <td className="whitespace-nowrap">
+                  <Badge tone={TIMER_BADGE[row.timer.tone] ?? 'neutral'}>{row.timer.label}</Badge>
+                </td>
+                <td>
+                  <span className="inline-flex flex-wrap items-center gap-1">
+                    <Badge tone="info">{row.statusLabel}</Badge>
+                    <LateBadge late={row.late} lateDepartment={row.lateDepartment} />
+                  </span>
+                </td>
+                <td>
+                  {row.assigneeName ? (
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      <span className="grid h-8 w-8 place-items-center rounded-full bg-tint text-[12px] font-semibold text-brand-500" aria-hidden>
+                        {initials(row.assigneeName)}
+                      </span>
+                      {row.assigneeName}
+                    </span>
+                  ) : (
+                    <span className="text-muted">Nobody yet</span>
+                  )}
+                </td>
+                <td className="text-right" data-row-click="ignore">
                   {renderActions(row)}
                 </td>
               </tr>

@@ -1,10 +1,11 @@
 /**
  * Pieces of the manager's Incoming page (R3): the Type / Status / Due controls of the filter row and
- * the row's buttons (Open, Take, Assign or Reassign, Delegate). Which buttons show is decided by
+ * the row's button and "⋯" menu (Assign or Reassign, Take, Open, Delegate). Which ones show is decided by
  * incomingRowActions (the server's own path rules); the server still has the final say.
  */
 import React from 'react';
 import { ExternalLink, Hand, Share2, UserPlus } from 'lucide-react';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import type { AssignDue, AssignReceived, AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
 import { INCOMING_DUE, INCOMING_STATUSES, incomingDueApplies, type IncomingRowAction } from './AssignModel';
 
@@ -32,19 +33,6 @@ export const IncomingControls: React.FC<{
   const dueOn = incomingDueApplies(view, received);
   return (
     <>
-      <div className="inline-flex border border-line" role="group" aria-label="Type">
-        {SOURCES.map((s) => (
-          <button
-            key={s.value || 'all'}
-            type="button"
-            aria-pressed={source === s.value}
-            onClick={() => onSource(s.value)}
-            className={`px-3 py-1.5 text-[12px] font-semibold ${source === s.value ? 'bg-brand-500 text-white' : 'bg-white text-brand-500'}`}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
       <label className="text-[12px] text-muted">
         <span className="sr-only">Status</span>
         <select
@@ -75,6 +63,19 @@ export const IncomingControls: React.FC<{
           ))}
         </select>
       </label>
+      <div className="inline-flex overflow-hidden rounded-btn border border-line bg-brand-surface p-0.5" role="group" aria-label="Type">
+        {SOURCES.map((s) => (
+          <button
+            key={s.value || 'all'}
+            type="button"
+            aria-pressed={source === s.value}
+            onClick={() => onSource(s.value)}
+            className={`rounded-btn px-3 py-1 text-[13px] font-semibold ${source === s.value ? 'bg-white text-ink shadow-sm' : 'text-brand-500'}`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
     </>
   );
 };
@@ -88,27 +89,30 @@ export const IncomingRowActions: React.FC<{
   onTake: (row: AssignRow) => void;
   onAssign: (row: AssignRow) => void;
   onDelegate: (row: AssignRow) => void;
-}> = ({ row, actions, canOpen, busy, onOpen, onTake, onAssign, onDelegate }) => (
-  <div className="flex flex-wrap justify-end gap-1.5">
-    {canOpen && (
-      <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onOpen(row)} aria-label={`Open ${row.number}`}>
-        <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Open
+}> = ({ row, actions, canOpen, busy, onOpen, onTake, onAssign, onDelegate }) => {
+  const choices = [
+    actions.includes('assign') && { key: 'assign', label: row.assigneeId ? 'Reassign' : 'Assign', name: `Assign ${row.number}`, Icon: UserPlus, run: onAssign, off: false },
+    actions.includes('take') && { key: 'take', label: busy ? 'Taking…' : 'Take', name: `Take ${row.number}`, Icon: Hand, run: onTake, off: busy },
+    canOpen && { key: 'open', label: 'Open', name: `Open ${row.number}`, Icon: ExternalLink, run: onOpen, off: false },
+    actions.includes('delegate') && { key: 'delegate', label: 'Delegate', name: `Delegate ${row.number}`, Icon: Share2, run: onDelegate, off: false },
+  ].filter((c): c is Exclude<typeof c, false> => Boolean(c));
+  // One button on the row (the first the reader may use), the rest in the "⋯" menu.
+  const [main, ...rest] = choices;
+  if (!main) return null;
+  return (
+    <div className="flex items-center justify-end gap-1.5">
+      <button type="button" className={`eq-btn2 whitespace-nowrap ${row.assigneeId ? '' : '!bg-tint'}`} onClick={() => main.run(row)} disabled={main.off} aria-label={main.name}>
+        <main.Icon className="h-3.5 w-3.5" aria-hidden /> {main.label}
       </button>
-    )}
-    {actions.includes('take') && (
-      <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onTake(row)} disabled={busy} aria-label={`Take ${row.number}`}>
-        <Hand className="h-3.5 w-3.5" aria-hidden /> {busy ? 'Taking…' : 'Take'}
-      </button>
-    )}
-    {actions.includes('assign') && (
-      <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onAssign(row)} aria-label={`Assign ${row.number}`}>
-        <UserPlus className="h-3.5 w-3.5" aria-hidden /> {row.assigneeId ? 'Reassign' : 'Assign'}
-      </button>
-    )}
-    {actions.includes('delegate') && (
-      <button type="button" className="eq-btn2 whitespace-nowrap" onClick={() => onDelegate(row)} aria-label={`Delegate ${row.number}`}>
-        <Share2 className="h-3.5 w-3.5" aria-hidden /> Delegate
-      </button>
-    )}
-  </div>
-);
+      {rest.length > 0 && (
+        <RowMenu label={`More for ${row.number}`}>
+          {rest.map((c) => (
+            <button key={c.key} type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => c.run(row)} disabled={c.off} aria-label={c.name}>
+              <c.Icon className="h-3.5 w-3.5" aria-hidden /> {c.label}
+            </button>
+          ))}
+        </RowMenu>
+      )}
+    </div>
+  );
+};
