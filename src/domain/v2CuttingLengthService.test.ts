@@ -4,6 +4,7 @@ import {
   buildDrumSelectionHandoff,
   computeToleranceBounds,
   validateV2CuttingLength,
+  productionLengthLimitM,
 } from './v2CuttingLengthService';
 
 const validSnapshot = {
@@ -131,5 +132,21 @@ describe('v2CuttingLengthService', () => {
 
     assert.equal(handoff.validationStatus, 'ERROR');
     assert.equal(handoff.drumHandoffReady, false);
+  });
+
+  it('the production limit the Technical Office reads is the length Costing refuses above', () => {
+    // [voltage, diameter, weight, limit]
+    for (const [voltage, diameterMm, weightKgPerKm, limit] of [['0.6/1 kV', 34, 3250, 2500], ['0.6/1 kV', 51, 900, 1500], ['0.6/1 kV', 20, 4100, 1500], ['18/30 kV', 12, 300, 2500], ['0.6/1 kV', 19, 640, 4000], ['0.6/1 kV', 12, 300, 6000]] as const) {
+      assert.equal(productionLengthLimitM({ voltage, diameterMm, weightKgPerKm }), limit);
+      const check = (nominalLengthM: number) =>
+        validateV2CuttingLength({
+          nominalLengthM,
+          tolerancePercent: 0,
+          snapshot: { id: 's', snapshotId: 's', versionNo: 1, flowState: 'VALID', catalogAuthoritative: true, cableMaterialNumber: 'M', estimatedDiameterMm: diameterMm, estimatedWeightKgKm: weightKgPerKm, downstreamGates: { cuttingLength: true }, selections: { voltage } },
+          lineCurrentSnapshotId: 's',
+        }).validationMessages.some((m) => m.code === 'EXCEEDS_MAX_CONTINUOUS');
+      assert.deepEqual([check(limit), check(limit + 1)], [false, true], `${voltage} ${diameterMm} ${weightKgPerKm}`);
+    }
+    assert.equal(productionLengthLimitM({ voltage: '0.6/1 kV', diameterMm: null, weightKgPerKm: 300 }), null);
   });
 });

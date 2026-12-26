@@ -1082,6 +1082,7 @@ masterDataRouter.post('/drums/optimize', async (req, res) => {
             cableTolerancePercent,
             drumTolerancePercent,
             includeEngineering,
+            maxPieceM: Number(body.maxPieceM) > 0 ? Number(body.maxPieceM) : null,
           });
     if (process.env.NODE_ENV !== 'production') {
       console.debug('[drum-api] optimize', {

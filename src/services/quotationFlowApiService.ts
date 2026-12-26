@@ -492,6 +492,8 @@ export interface TechnicalLine {
   approvedTds?: ApprovedTdsSummary | null;
   /** R13-14.6: the cable's approved default drum and length per drum: a suggestion for Cutting & Drums, or null. */
   approvedDrum?: ApprovedDrumSuggestion | null;
+  /** The longest piece production makes of this cable (Costing done refuses a longer one); null when its size is not known. */
+  productionLimitM?: number | null;
   /** Why the approved TDS of the cable does not cover this line (it is for another version), or null. */
   approvedTdsNote?: string | null;
   /** Costing-only Technical Sheet / BOM file (hidden from Sales & Customers). */

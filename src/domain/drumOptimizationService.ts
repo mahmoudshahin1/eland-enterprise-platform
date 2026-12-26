@@ -734,9 +734,12 @@ function optimizeDrumPlanCore(args: {
   requestedDrumCount?: number;
   minLengthM?: number;
   maxLengthM?: number;
+  /** The longest piece production makes of this cable: no drum gets a longer one. Left out: what the drums hold (VIP). */
+  maxPieceM?: number | null;
 }): AuthoritativeDrumPlan {
   const includeEngineering = args.includeEngineering !== false;
   const drumTol = args.drumTolerancePercent ?? 0;
+  const pieceLimit = args.maxPieceM != null && args.maxPieceM > 0 ? args.maxPieceM : Infinity;
   const rankingNotes = [
     'Ranking (deterministic): suitable only → length fit (≤100% length util) → reasonable length utilization → reasonable load utilization → smaller flange → lower empty drum weight when known (nulls last).',
     'Multi-cut: cover remaining length greedily using the best-ranked drum that can accept the largest feasible cutting length for the remainder.',
@@ -773,7 +776,7 @@ function optimizeDrumPlanCore(args: {
       maxLengthM: args.maxLengthM,
     });
 
-    if (suitable.length > 0) {
+    if (suitable.length > 0 && remaining <= pieceLimit) {
       const best = suitable[0];
       const line = buildPlanLine({
         drum: best.drum,
@@ -804,7 +807,7 @@ function optimizeDrumPlanCore(args: {
         capacity.maximumUsableLengthMeters,
         args.cableTolerancePercent
       );
-      const cutting = Math.min(remaining, maxCut);
+      const cutting = Math.min(remaining, maxCut, pieceLimit);
       if (cutting <= 0) continue;
       const lengthUtil = lengthUtilizationPercent(cutting, capacity.maximumUsableLengthMeters);
       const weightPerM = capacity.cableWeightPerMeter;

@@ -798,3 +798,4 @@ src/components/inquiry-quotation/StaffApprovePricing.dom.test.tsx
 src/components/costing/v3/panels/ExchangeRatesPanel.dom.test.tsx
 src/server/scrapRulesOverlap.db.test.ts
 src/components/inquiry-quotation/container3d/SceneLabel.dom.test.tsx
+src/server/productionLengthLimit.db.test.ts

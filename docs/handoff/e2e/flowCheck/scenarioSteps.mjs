@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { as, go, main, mainText, MAILS, number, state } from './lib.mjs';
 import * as F from './flow.mjs';
 import { checkContainers, checkCost, checkDrums, checkTyped, shownFreight } from './figures.mjs';
-import { cableOf, linePrice, round2 } from './expected.mjs';
+import { cableOf, linePrice, productionLimit, round2 } from './expected.mjs';
 import { LATE_BOM, NEW_CABLE, PRICING_RULE } from './data.mjs';
 import { bomFile, cableFile } from './workbooks.mjs';
 
@@ -404,13 +404,20 @@ async function s7(sc) {
   const { q, e } = await toCosting('Flow check 7', [[LV, 5000], [ARMOURED, 3000]]);
   const drums = [await checkDrums(sc, e, 1, LV, 5000), await checkDrums(sc, e, 2, ARMOURED, 3000)];
   await sc.step('مهندس المكتب الفني', `الاختيار التلقائي قطّع الكابلات: ${drums.flat().map((d) => `${d.count} × ${d.metres.toLocaleString('en-US')} متر`).join('، ')}`, main(e));
-  await F.release(e); // once F2 is fixed the drums screen should refuse the long cut before this
+  const longest = Math.max(...drums[0].map((d) => d.metres));
+  const limit = productionLimit(LV);
+  sc.check('الاختيار التلقائي مابيعديش أطول قطعة الإنتاج بيعملها', longest <= limit, { expected: `<= ${limit} m`, shown: `${longest} m` });
+  await F.drums(e, 1, { schedule: [['FC-D24', 1, 3030], ['FC-D24', 1, 1970]], picture: (row) => sc.step('مهندس المكتب الفني', 'المهندس كتب قطعة 3,030 متر بإيده: السطر بيقول إن الحد 2,500', row) });
+  const told = await F.releaseRefused(e);
+  await sc.step('مهندس المكتب الفني', 'مايتبعتش للكوستنج بقطعة أطول من الحد', main(e));
+  sc.check('المكتب الفني يعرف حد الطول قبل ما يبعت', /split the 3,030 m piece of line 1/.test(told), { expected: 'split the 3,030 m piece of line 1', shown: told });
+  await F.drums(e, 1, { schedule: [['FC-D24', 2, 2500]] });
+  await F.release(e);
   let c = await F.openCosting(q);
   const refusal = /(\d+) m exceeds maximum continuous run (\d+) m/.exec(await mainText(c));
-  await sc.step('التسعير', refusal ? `الكوستنج رفض قطعة ${refusal[1]} متر: الحد ${refusal[2]}` : 'الكوستنج قبل الأطوال', c.getByTestId('cost-preview'), { wide: true });
-  sc.check('المكتب الفني يعرف حد الطول قبل ما يبعت', !refusal, { expected: 'no refusal', shown: refusal?.[0], known: refusal?.[1] === '3030' && refusal[2] === '2500' ? 'F2' : null });
+  sc.check('الكوستنج قبل الأطوال', !refusal, { expected: 'no refusal', shown: refusal?.[0] });
   await c.getByRole('button', { name: 'Return to Technical Office' }).click();
-  await F.confirm(c, 'Please split the long cuts.');
+  await F.confirm(c, 'The customer asks for shorter drums of the second cable.');
   await sc.step('التسعير', 'رجّعه للمكتب الفني بالسبب', main(c));
   await F.assign(q);
   await F.openTechnical(q);

@@ -39,6 +39,8 @@ import { approvedTdsOtherVersionNote, type LineTdsChoice } from '../domain/appro
 import { QuotationFlowError } from './quotationFlowService';
 import { cableSearchWhere, listDrums } from './masterDataRepository';
 import { approvedDrumsOfLines } from './approvedCableDrums';
+import { productionLimitsOfLines } from './productionLimits';
+import { productionLengthLimitM } from '../domain/v2CuttingLengthService';
 import { APPROVED_DRUM_SOURCE_WORDS, approvedDrumMisfit, approvedDrumRows, type ApprovedDrumSuggestion } from '../domain/approvedCableDrum';
 import { formatCableColourCoding, withCableConstructionFill } from '../domain/cableConstructionFill';
 import { parseAutoOptimizeTotalLength } from '../domain/inquiryAutoDrumSchedule';
@@ -281,10 +283,11 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
       cable: packingCableForLine(l, cableOf(l) ?? null),
     }))
   );
+  const productionLimits = productionLimitsOfLines(inquiry.lines, byMaterial);
   // R13-14.6: the approved default drum of each cable, a suggestion only, with what it holds of the line's cable.
   const approvedDrums = await approvedDrumsOfLines(prisma, inquiry, inquiry.lines.map((l) => {
     const master = cableOf(l);
-    return { id: l.id, materialNumber: l.materialNumber, engineering: technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription }) };
+    return { id: l.id, materialNumber: l.materialNumber, productionLimitM: productionLimits.get(l.id), engineering: technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription }) };
   }));
   const masterStates = await lineMasterStates(prisma, inquiry.id);
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
@@ -420,6 +423,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         approvedTds: approvedTdsView(approvedTds.get(l.id)),
         /** R13-14.6: the cable's approved default drum and length per drum, offered when nothing is entered; or null. */
         approvedDrum: approvedDrums.get(l.id) ?? null,
+        /** The longest piece production makes of this cable, as Costing done checks it; null when its size is not known. */
+        productionLimitM: productionLimits.get(l.id) ?? null,
         /** Why the approved TDS of the cable does not cover this line (another version), or null. */
         approvedTdsNote: approvedTdsOtherVersionNote(approvedTds.get(l.id)!),
         technicalSheet: canSeeTechSheet && techSheetFile ? withoutKind(techSheetFile) : null,
@@ -883,9 +888,9 @@ const NO_APPROVED: ApprovedChoice = { use: null, misfit: null };
 async function approvedChoice(line: DrumLine & { inquiryId: string }, lengthM: number, tolerancePercent: number): Promise<ApprovedChoice> {
   const prisma = prismaOrThrow();
   const inquiry = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: line.inquiryId }, select: { id: true, commercialMetadata: true } });
-  const cable = line.materialNumber ? await prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } }) : null;
+  const cable = line.materialNumber ? await prisma.cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true, voltage: true } }) : null;
   const engineering = technicalLineEngineering({ masterDiameterMm: cable?.diameter, masterWeightKgPerKm: cable?.weight, configurationPayload: line.configurationPayload, description: line.cableDescription ?? null });
-  const approved = (await approvedDrumsOfLines(prisma, inquiry, [{ id: line.id, materialNumber: line.materialNumber, engineering }])).get(line.id);
+  const approved = (await approvedDrumsOfLines(prisma, inquiry, [{ id: line.id, materialNumber: line.materialNumber, engineering, productionLimitM: productionLengthLimitM({ ...engineering, voltage: cable?.voltage }) }])).get(line.id);
   if (!approved) return NO_APPROVED;
   const misfit = approvedDrumMisfit(approved, lengthM, tolerancePercent);
   return { use: misfit ? null : approved, misfit };
@@ -922,9 +927,9 @@ type DrumLine = {
  * Diameter and weight the drum engine may use for a line: the Cable Master's, else the diameter and weight
  * the line itself carries (a custom cable). An estimate from the description is not enough to save drums.
  */
-async function knownLineEngineering(line: DrumLine): Promise<{ diameterMm: number; weightKgPerKm: number } | null> {
+async function knownLineEngineering(line: DrumLine): Promise<{ diameterMm: number; weightKgPerKm: number; voltage: string | null } | null> {
   const cable = line.materialNumber
-    ? await prismaOrThrow().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true } })
+    ? await prismaOrThrow().cableMaster.findUnique({ where: { materialNumber: line.materialNumber }, select: { diameter: true, weight: true, voltage: true } })
     : null;
   const engineering = technicalLineEngineering({
     masterDiameterMm: cable?.diameter,
@@ -932,7 +937,7 @@ async function knownLineEngineering(line: DrumLine): Promise<{ diameterMm: numbe
     configurationPayload: line.configurationPayload,
     description: line.cableDescription ?? null,
   });
-  return engineeringIsKnown(engineering) ? { diameterMm: engineering.diameterMm, weightKgPerKm: engineering.weightKgPerKm } : null;
+  return engineeringIsKnown(engineering) ? { diameterMm: engineering.diameterMm, weightKgPerKm: engineering.weightKgPerKm, voltage: cable?.voltage ?? null } : null;
 }
 
 const NO_ENGINEERING_MESSAGE = 'This cable has no diameter or weight (Cable Master or the line), so drums cannot be proposed.';
@@ -970,6 +975,7 @@ async function proposeDrums(line: DrumLine & { inquiryId?: string }, totalLength
     toleranceOverride: toleranceInput ?? effectiveLineTolerance(line).plusPercent,
     storedTolerancePercent: parseInquiryDrumSchedule(line.drumSchedule)?.cableTolerancePercent,
     lineTolerancePercent: line.cableTolerancePercent,
+    maxPieceM: productionLengthLimitM(engineering),
   });
   if (built.ok === false) throw new QuotationFlowError(misfit ? `${misfit} ${built.reason}` : built.reason, 'VALIDATION_FAILED');
   return {

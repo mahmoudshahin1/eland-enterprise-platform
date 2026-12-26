@@ -133,6 +133,12 @@ export async function release(e, comment = 'The cables and their drums are ready
   await confirm(e, comment);
 }
 
+/** The reason beside a Release that cannot be pressed ('' when it can). */
+export async function releaseRefused(e) {
+  const button = e.getByRole('button', { name: /^Release/ }).first();
+  return (await button.isDisabled()) ? /Before you release:[^\n]*/.exec(await main(e).innerText())?.[0] ?? 'disabled, no reason' : '';
+}
+
 export async function openCosting(q, user = COSTING) {
   const p = await as(user);
   await go(p, `/internal/costing?tab=quotation_box&inquiry=${q.id}`, 1500);

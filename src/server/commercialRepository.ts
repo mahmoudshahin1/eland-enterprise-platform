@@ -125,6 +125,8 @@ import { pendingCableOnLine, readLineNewCable, withServerLineNewCable, withoutLi
 import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCableBinding';
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import { allowedDrumCodesForLine } from './packing/linePackingResolve';
+import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
+import { productionLengthLimitM } from '../domain/v2CuttingLengthService';
 
 /** A JSON column value: a missing or null payload is stored as JSON null. */
 function jsonOrNull(value: unknown): Prisma.InputJsonValue | typeof Prisma.JsonNull {
@@ -2003,6 +2005,8 @@ export function buildAutoDrumProposal(input: {
   toleranceOverride: unknown;
   storedTolerancePercent: number | null | undefined;
   lineTolerancePercent: unknown;
+  /** The longest piece production makes of this cable; left out for VIP. */
+  maxPieceM?: number | null;
 }) {
   const raw = input.toleranceOverride;
   const override = raw != null && raw !== '' && Number.isFinite(Number(raw)) && Number(raw) >= 0 ? Number(raw) : null;
@@ -2015,6 +2019,7 @@ export function buildAutoDrumProposal(input: {
     totalOrderLengthM: input.totalLengthM,
     cableTolerancePercent,
     assumeDefaultClearanceMm: DEFAULT_ASSUMED_CLEARANCE_MM,
+    maxPieceM: input.maxPieceM,
   });
   return { cableTolerancePercent, built: autoDrumScheduleFromPlan(plan, input.totalLengthM) };
 }
@@ -2059,7 +2064,7 @@ export async function autoOptimizeInquiryLineDrumSchedule(
 
   const cableMaster = await prisma.cableMaster.findUnique({
     where: { materialNumber: line.materialNumber },
-    select: { diameter: true, weight: true },
+    select: { diameter: true, weight: true, voltage: true },
   });
   const diameter = Number(cableMaster?.diameter);
   const weight = Number(cableMaster?.weight);
@@ -2079,6 +2084,8 @@ export async function autoOptimizeInquiryLineDrumSchedule(
     toleranceOverride: input.cableTolerancePercent,
     storedTolerancePercent: stored?.cableTolerancePercent,
     lineTolerancePercent: line.cableTolerancePercent,
+    // Costing refuses a longer piece of an ordinary quotation. VIP chooses its drums as before.
+    maxPieceM: canCalculateInquiry(inquiry) ? null : productionLengthLimitM({ voltage: cableMaster?.voltage, diameterMm: diameter, weightKgPerKm: weight }),
   });
   if (built.ok === false) return fail('VALIDATION_FAILED', built.reason);
 

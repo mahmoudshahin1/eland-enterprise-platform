@@ -127,6 +127,8 @@ export type OptimizeDrumPlanRequest = {
   cableTolerancePercent: number;
   drumTolerancePercent?: number;
   includeEngineering?: boolean;
+  /** The longest piece production makes of the cable; no drum gets a longer one. */
+  maxPieceM?: number | null;
 };
 
 export type ValidateDrumPlanRequest = {
