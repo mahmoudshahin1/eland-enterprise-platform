@@ -195,12 +195,13 @@ export const DepartmentQuotationBox: React.FC<{
   return (
     <div className="space-y-4" data-testid={`dept-box-${department}`}>
       {notice && (
-        <div role="status" className="border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-brand-500">
+        <div role="status" className="rounded-field border border-line bg-brand-50 px-4 py-2.5 text-[14px] text-ink">
           {notice}
         </div>
       )}
       {department === 'procurement' && <PriceRequestsPanel token={token} />}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      {/* The list takes the whole width: beside a panel its columns were cut off. The open quotation follows under it. */}
+      <div className="grid grid-cols-1 gap-4">
         <section className="eq-panel p-0" aria-label={text.title}>
           <header className="space-y-3 border-b border-line px-4 py-3">
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -209,7 +210,7 @@ export const DepartmentQuotationBox: React.FC<{
                 <p className="text-[12px] text-muted">{text.subtitle}</p>
               </div>
               {department === 'costing' && (
-                <div role="group" aria-label="Which quotations" className="inline-flex border border-line">
+                <div role="group" aria-label="Which quotations" className="inline-flex overflow-hidden rounded-btn border border-line">
                   {(['released', 'questions', 'all'] as CostingScope[]).map((s) => (
                     <button
                       key={s}
@@ -286,7 +287,7 @@ export const DepartmentQuotationBox: React.FC<{
 
         <aside ref={selectedPanelRef} className="space-y-3 scroll-mt-4" aria-label="Selected quotation">
           {!selectedId ? (
-            <div className="eq-panel px-4 py-8 text-center text-[13px] text-slate-500">{text.pick}</div>
+            <p className="eq-muted px-1">{text.pick}</p>
           ) : detailError ? (
             <ErrorState title="This quotation could not be opened" message={detailError} next="Pick it again or press Refresh." />
           ) : !detail ? (

@@ -20,14 +20,12 @@ export const OrderReleasePage: React.FC = () => {
     <div className="space-y-5">
       <OrderReleaseWorkspace initialStage={initialStage} />
       {hasPermission('financeCollections') && (
-        <section className="eq-card p-0" aria-label="Customer finance data">
-          <header className="border-b border-line px-4 py-3">
+        <section className="space-y-3" aria-label="Customer finance data">
+          <header>
             <h2 className="eq-h2">Customer finance data (credit &amp; overdue)</h2>
-            <p className="text-[13px] text-muted">The financial release reads the latest credit limit and overdue amount from here.</p>
+            <p className="eq-muted">The financial release reads the latest credit limit and overdue amount from here.</p>
           </header>
-          <div className="p-4">
-            <CrmFinanceView />
-          </div>
+          <CrmFinanceView />
         </section>
       )}
     </div>

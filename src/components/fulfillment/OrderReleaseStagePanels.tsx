@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { Badge, type BadgeTone } from '../ui/Badge';
 import type { ReleaseCheck } from '../../domain/salesOrderRelease';
 import { MIN_OVERRIDE_REASON, allPassed } from '../../domain/salesOrderRelease';
 import type { PoForm, ReleaseDetail } from '../../services/orderReleaseApiService';
 
-const CHIP: Record<string, string> = { PASS: 'bg-brand-500 text-white', FAIL: 'bg-accent-500 text-black', MISSING: 'bg-accent-50 text-ink' };
+const TONE: Record<string, BadgeTone> = { PASS: 'success', FAIL: 'error', MISSING: 'near' };
 const WORD: Record<string, string> = { PASS: 'Match', FAIL: 'Mismatch', MISSING: 'Missing' };
 const money = (n: number | null | undefined, cur = '') =>
   n == null ? '—' : `${cur ? `${cur} ` : ''}${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
@@ -30,7 +31,7 @@ export function ChecksTable({ checks, expectedLabel = 'Order', actualLabel = 'Fo
               <td className="tabular-nums">{c.expected ?? '—'}</td>
               <td className="tabular-nums">{c.actual ?? '—'}</td>
               <td>
-                <span className={`eq-chip ${CHIP[c.result]}`}>{WORD[c.result]}</span>
+                <Badge tone={TONE[c.result]}>{WORD[c.result]}</Badge>
               </td>
             </tr>
           ))}
@@ -183,11 +184,11 @@ export function FinanceReleasePanel({ detail, canAct, busy, onRelease, onReturn 
             <div className="flex justify-between gap-2"><span>Overdue</span><span className="tabular-nums">{money(fin.overdueAmount, fin.currency || '')}</span></div>
             <div className="flex justify-between gap-2"><span>This order</span><span className="tabular-nums">{money(f.totalValue, f.currency)}</span></div>
             <p className="eq-muted mt-1">
-              As of {fin.asOfDate ? new Date(fin.asOfDate).toLocaleDateString() : '—'} · source {fin.source || 'manual'}. Until D365 is connected, Finance keeps these in CRM › Finance data.
+              As of {fin.asOfDate ? new Date(fin.asOfDate).toLocaleDateString() : '—'} · source {fin.source || 'manual'}. Until D365 is connected, Finance keeps these under Customer finance data on Order release.
             </p>
           </>
         ) : (
-          <p className="eq-muted">No figures for this customer. Enter them in CRM › Finance data, then refresh.</p>
+          <p className="eq-muted">No figures for this customer. Finance enters them under Customer finance data on Order release; then refresh.</p>
         )}
       </section>
     </div>

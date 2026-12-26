@@ -1,3 +1,6 @@
+import { Badge } from '../ui/Badge';
+import { Table, THead, TBody, Tr, Th, Td } from '../ui/Table';
+import { rowTone } from '../ui/rowTone';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CableMarks } from '../quotation-flow/CableMarks';
 import { SalesOrderRevisionsPanel } from '../sales-order-revisions/SalesOrderRevisionsPanel';
@@ -135,8 +138,8 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
         }
         className="mb-0"
       />
-      {error ? <div role="alert" className="border border-accent-500 bg-accent-50 px-3 py-2 text-[14px]">{error}</div> : null}
-      {notice ? <div role="status" className="border border-line-strong bg-brand-50 px-3 py-2 text-[14px]">{notice}</div> : null}
+      {error ? <div role="alert" className="rounded-field border border-error-500 bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600">{error}</div> : null}
+      {notice ? <div role="status" className="rounded-field border border-line bg-brand-50 px-3.5 py-2.5 text-[14px] text-ink">{notice}</div> : null}
 
       <div role="tablist" aria-label="Release stage" className="eq-tabs flex flex-wrap gap-0 border-b border-line">
         {RELEASE_STAGES.map((s) => (
@@ -157,34 +160,30 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
       </div>
 
       {!selected ? (
-        <section className="eq-card p-0 overflow-x-auto">
-          <table className="eq-table min-w-[760px]">
-            <thead>
-              <tr><th>Sales order</th><th>Customer</th><th>Value</th><th>Quantity</th><th>Owner</th><th>In stage</th><th /></tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 ? (
-                <tr><td colSpan={7} className="eq-muted">{queue ? 'Nothing waiting in this stage.' : 'Loading…'}</td></tr>
-              ) : (
-                rows.map((r) => (
-                  <tr key={r.salesOrderId}>
-                    <td className="font-semibold">{r.salesOrderNumber}<SalesOrderRevisionMarks salesOrderNumber={r.salesOrderNumber} revisionNo={r.revisionNo} amendmentPending={r.amendmentPending} />{r.returnedReason ? <div className="eq-muted">Returned: {r.returnedReason}</div> : null}</td>
-                    <td>{r.customerName}</td>
-                    <td className="tabular-nums">{money(r.totalValue, r.currency)}</td>
-                    <td className="tabular-nums">{r.totalQuantityKm ?? '—'} km · {r.lineCount} lines</td>
-                    <td>{r.owner}</td>
-                    <td>
-                      <span className={`eq-chip ${r.late ? 'bg-accent-500 text-black' : 'bg-brand-50 text-ink'}`}>
-                        {formatDuration(r.hoursInStage)}{r.late ? ' · late' : ''}
-                      </span>
-                    </td>
-                    <td><button type="button" className="eq-btn3" onClick={() => setSelected(r.salesOrderId)}>Open</button></td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </section>
+        <Table raised minWidth={760}>
+          <THead>
+            <Tr><Th>Sales order</Th><Th>Customer</Th><Th numeric>Value</Th><Th>Quantity</Th><Th>Owner</Th><Th>In stage</Th><Th><span className="sr-only">Actions</span></Th></Tr>
+          </THead>
+          <TBody>
+            {rows.length === 0 ? (
+              <Tr><Td colSpan={7}><span className="eq-muted">{queue ? 'Nothing waiting in this stage.' : 'Loading…'}</span></Td></Tr>
+            ) : (
+              rows.map((r) => (
+                <Tr key={r.salesOrderId} tone={rowTone({ late: r.late, returned: Boolean(r.returnedReason) })}>
+                  <Td><strong className="font-semibold">{r.salesOrderNumber}</strong><SalesOrderRevisionMarks salesOrderNumber={r.salesOrderNumber} revisionNo={r.revisionNo} amendmentPending={r.amendmentPending} />{r.returnedReason ? <div className="text-returned">Returned: {r.returnedReason}</div> : null}</Td>
+                  <Td>{r.customerName}</Td>
+                  <Td numeric>{money(r.totalValue, r.currency)}</Td>
+                  <Td>{r.totalQuantityKm ?? '—'} km · {r.lineCount} lines</Td>
+                  <Td>{r.owner}</Td>
+                  <Td>
+                    <Badge tone={r.late ? 'late' : 'neutral'}>{formatDuration(r.hoursInStage)}{r.late ? ' · late' : ''}</Badge>
+                  </Td>
+                  <Td><button type="button" className="eq-btn2" onClick={() => setSelected(r.salesOrderId)} aria-label={`Open ${r.salesOrderNumber}`}>Open</button></Td>
+                </Tr>
+              ))
+            )}
+          </TBody>
+        </Table>
       ) : !detail ? (
         <p className="eq-muted">Loading order…</p>
       ) : (
@@ -200,10 +199,10 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
                 Workflow &amp; lifecycle
               </a>
             )}
-            <span className={`eq-chip ${detail.release.late ? 'bg-accent-500 text-black' : 'bg-brand-50 text-ink'}`}>
+            <Badge tone={detail.release.late ? 'late' : 'neutral'}>
               {detail.release.stageLabel} · {formatDuration(detail.release.hoursInStage)}
               {detail.release.targetHours ? ` of ${detail.release.targetHours} h target` : ''}
-            </span>
+            </Badge>
           </div>
           <SalesOrderRevisionsPanel token={token} salesOrder={detail.salesOrder.id} />
           <OrderJourneyBar
@@ -266,7 +265,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
                 <li key={ev.id} className="flex flex-wrap gap-x-2">
                   <span className="tabular-nums text-muted">{new Date(ev.createdAt).toLocaleString()}</span>
                   <span className="font-semibold">{ACTION_LABEL[ev.action] || ev.action}</span>
-                  {ev.overridden ? <span className="eq-chip bg-accent-500 text-black">override</span> : null}
+                  {ev.overridden ? <Badge tone="near">override</Badge> : null}
                   <span>{ev.actorName || 'system'}</span>
                   {ev.note ? <span className="eq-muted">— {ev.note}</span> : null}
                 </li>
