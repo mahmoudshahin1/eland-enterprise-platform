@@ -45,7 +45,7 @@ import { approvedCatalogCableCanCalculate } from '../domain/importedCableCalcula
 import { calculationReasonsWithoutMaterials } from './bomAccess';
 import { isInternalActor, isVipCustomer, projectCalculateLineForActor } from './commercialProjection';
 import { projectCalculateResultForActor as projectPortalCalculateResult } from '../domain/calculateResultProjection';
-import { missingDataPriceWarnings } from '../domain/vipPriceWarnings';
+import { customerPriceWarnings, missingDataPriceWarnings } from '../domain/vipPriceWarnings';
 import {
   parseInquiryDrumSchedule,
   shouldAutoOptimizeVipDrumPlan,
@@ -117,7 +117,11 @@ export function projectCalculateResultForActor(
   if (isInternalActor(actor)) return result;
   // Whoever is not internal: no material named in a reason, no costing run or calculation id.
   const customer = projectPortalCalculateResult(result, { userType: 'customer' });
-  if (isVipCustomer(actor)) return customer;
+  if (isVipCustomer(actor)) {
+    const { priceWarnings, ...rest } = customer;
+    const shown = customerPriceWarnings(priceWarnings ?? []);
+    return shown.length > 0 ? { ...rest, priceWarnings: shown } : rest;
+  }
   const reasons = (messages: string[]) => calculationReasonsWithoutMaterials(messages, result);
   const { priceWarnings: _priceWarnings, ...ordinary } = customer;
   return {
@@ -451,7 +455,8 @@ async function calculateInquiryOnTarget(
               totalOrderLengthM: cuttingLength,
               cableTolerancePercent: Number(line.cableTolerancePercent || 0),
             });
-            if (plan.outcome === 'RECOMMENDED' && plan.lines.length > 0 && plan.lines[0].drumCode) {
+            // Only a drum that holds the whole cutting length: a plan that splits it names drums that cannot.
+            if (plan.outcome === 'RECOMMENDED' && plan.lines.length === 1 && plan.lines[0].numberOfDrums === 1 && plan.lines[0].drumCode) {
               effectiveDrumType = plan.lines[0].drumCode;
               await prisma.commercialInquiryLine.update({
                 where: { id: line.id },

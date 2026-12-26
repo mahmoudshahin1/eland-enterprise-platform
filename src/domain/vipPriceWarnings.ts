@@ -11,6 +11,11 @@ export interface PricedQuotationFacts {
   lines?: ReadonlyArray<{ lineNumber?: number; alarmCodes?: unknown; sellingPrice?: unknown }> | null;
 }
 
+const NO_RULE_LEAD = 'No approved pricing rule';
+
+/** What a customer reads of the warnings: never that the price carries no margin (it is Energya's business). */
+export const customerPriceWarnings = (warnings: readonly string[]): string[] => warnings.filter((w) => !w.startsWith(NO_RULE_LEAD));
+
 /** The warnings of a priced quotation, one sentence each; empty when nothing was missing. */
 export function missingDataPriceWarnings(quotation: PricedQuotationFacts | null | undefined): string[] {
   // A line without a price yet (it is still with the Technical Office) has nothing to warn about.
@@ -21,7 +26,7 @@ export function missingDataPriceWarnings(quotation: PricedQuotationFacts | null 
   if (noRule.length > 0) {
     const numbers = noRule.map((line) => Number(line.lineNumber)).sort((a, b) => a - b);
     const which = noRule.length === priced.length ? '' : ` (${numbers.length === 1 ? 'line' : 'lines'} ${numbers.join(', ')})`;
-    warnings.push(`No approved pricing rule${which}: this price is the cost, with no margin.`);
+    warnings.push(`${NO_RULE_LEAD}${which}: this price is the cost, with no margin.`);
   }
   if (linesWith(ALARM_QUOTE_FX_NOT_CONFIGURED).length > 0) {
     warnings.push(`${quoteRateMissingText(quotation?.currency)} Check before using this price.`);

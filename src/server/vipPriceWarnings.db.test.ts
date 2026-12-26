@@ -205,7 +205,7 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     const result = await calculateInquiry(ids.missing, customer);
     assert.equal(result.status, 'COMPLETED', JSON.stringify(result.blockingReasons));
     assert.deepEqual(result.priceWarnings, [NO_RULE, NO_RATE]);
-    assert.deepEqual(projectCalculateResultForActor(result, customer).priceWarnings, [NO_RULE, NO_RATE], 'the customer answer keeps it');
+    assert.deepEqual(projectCalculateResultForActor(result, customer).priceWarnings, [NO_RATE], 'the customer is not told about the margin');
 
     const quotation = await quotationOf(ids.missing);
     const codes = quotation.lines[0].alarmCodes as string[];
@@ -217,9 +217,9 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     assert.equal(missingSellingPrice, Number(run.manufacturingCost), '0% margin: the price is the cost');
   });
 
-  it('the customer and Sales read the same words on the quotation, with no approval asked', async () => {
+  it('Sales reads both warnings, the customer only the rate one on the quotation, with no approval asked', async () => {
     const mine = await read('customer', ids.missing);
-    assert.deepEqual(mine.quotation.priceWarnings, [NO_RULE, NO_RATE]);
+    assert.deepEqual(mine.quotation.priceWarnings, [NO_RATE]);
     assert.doesNotMatch(JSON.stringify(mine), /alarmCodes|FALLBACK|NOT_CONFIGURED/);
     const sales = await read('sales', ids.missing);
     assert.deepEqual(sales.quotation.priceWarnings, [NO_RULE, NO_RATE]);
@@ -234,7 +234,7 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     assert.equal(approved.pricingAlarmApprovalReason, null);
     const issued = await issueV2Quotation(ids.missing, people.manager);
     assert.ok(issued.issuedAt, 'the missing data blocks nothing');
-    assert.deepEqual((await read('customer', ids.missing)).quotation.priceWarnings, [NO_RULE, NO_RATE]);
+    assert.deepEqual((await read('customer', ids.missing)).quotation.priceWarnings, [NO_RATE]);
   });
 
   it('with the pricing rule and the rate there is no warning', async () => {

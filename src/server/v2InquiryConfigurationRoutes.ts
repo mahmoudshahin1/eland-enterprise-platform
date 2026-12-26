@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { salesPricingApprovalFor } from './salesPricingApproval';
 import { buildPricingAlarmView } from '../domain/pricingAlarms';
-import { vipQuotationPriceWarnings } from '../domain/vipPriceWarnings';
+import { customerPriceWarnings, vipQuotationPriceWarnings } from '../domain/vipPriceWarnings';
 import { salesOfferOwnerViewFor } from './salesOfferOwnerGuard';
 import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 import { issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
@@ -630,7 +630,8 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
       // Owner decision 24 Dec: a VIP quotation priced with missing data says so, to the customer and to Sales. The
       // field is sent only then: every other answer is as before. Ordinary customers get the filtered view and,
       // an ordinary customer never gets the warning field, even on a VIP-recorded inquiry.
-      const priceWarnings = isInternalActor(actor) || isVipCustomer(actor) ? vipQuotationPriceWarnings(quotation) : [];
+      const all = isInternalActor(actor) || isVipCustomer(actor) ? vipQuotationPriceWarnings(quotation) : [];
+      const priceWarnings = isInternalActor(actor) ? all : customerPriceWarnings(all);
       const warned = <T extends object>(view: T | null) => (view && priceWarnings.length > 0 ? { ...view, priceWarnings } : view);
       if (!isInternalActor(actor)) {
         return res.json({ quotation: warned(projectV2QuotationForCustomer(quotation as Record<string, unknown>, isVipCustomer(actor))) });
