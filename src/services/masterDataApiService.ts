@@ -257,7 +257,6 @@ function drumApiPayload(item: Partial<DrumMasterRecord> & { drumCode: string }):
     laggedOuterDiameterMm: item.laggedOuterDiameterMm,
     laggedOuterWidthMm: item.laggedOuterWidthMm,
     status: item.status || 'ACTIVE',
-    ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
   };
 }
 
@@ -448,6 +447,7 @@ function cableApiPayload(item: MasterCableCatalogItem): Record<string, unknown> 
     approxWeightKgKm: item.approxWeightKgKm,
     elandItemNumber: item.elandItemNumber,
     status: item.status || 'ACTIVE',
+    ...(item.updatedAt ? { updatedAt: item.updatedAt } : {}),
   };
 }
 

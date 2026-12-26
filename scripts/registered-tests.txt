@@ -742,6 +742,7 @@ src/server/technicalOfficeManagerOverview.db.test.ts
 src/server/technicalOfficeManagerPilot.db.test.ts
 src/server/technicalOfficeNearLimit.db.test.ts
 src/server/technicalOfficeRequestScope.test.ts
+src/server/technicalOfficeSectionHead.db.test.ts
 src/server/technicalOfficeVisibilityWhere.test.ts
 src/server/technicalSheetKindIsolation.db.test.ts
 src/server/testAccountsCatalog.test.ts
