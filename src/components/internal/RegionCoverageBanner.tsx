@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { quotationFlowApi } from '../../services/quotationFlowApiService';
+import { Note } from './admin/AdminParts';
 
 /**
  * R13-5: shown to an administrator when a sales region has no active Sales Manager. Urgent requests of that region then
@@ -20,8 +21,8 @@ export const RegionCoverageBanner: React.FC<{ token: string; reloadKey?: number 
   }, [token, reloadKey]);
   if (!warning) return null;
   return (
-    <p role="alert" className="border border-amber-300 bg-amber-50 px-3 py-2 text-[13px] text-amber-900" data-testid="region-coverage-warning">
+    <Note tone="check" role="alert" testId="region-coverage-warning">
       {warning}
-    </p>
+    </Note>
   );
 };

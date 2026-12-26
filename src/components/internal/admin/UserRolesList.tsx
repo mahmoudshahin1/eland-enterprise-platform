@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Button } from '../../ui';
 
 interface Props {
   /** The role codes the user holds now. */
@@ -28,21 +29,21 @@ export const UserRolesList: React.FC<Props> = ({ roles, onRemove }) => {
   };
 
   return (
-    <div className="space-y-1.5 border border-slate-200 p-2" data-testid="user-roles">
-      <p className="font-semibold">Roles</p>
-      {roles.length === 0 && <p className="text-slate-500">No role.</p>}
-      <ul className="flex flex-wrap gap-1.5">
+    <div className="space-y-2 text-[14px]" data-testid="user-roles">
+      <p className="text-[13px] font-semibold text-ink">Roles</p>
+      {roles.length === 0 && <p className="text-muted">No role.</p>}
+      <ul className="flex flex-wrap gap-2">
         {roles.map((code) => (
-          <li key={code} className="inline-flex items-center gap-1.5 border border-slate-300 bg-slate-50 px-2 py-1" data-testid="user-role">
-            <span>{code}</span>
-            <button type="button" className="underline" disabled={busy !== null} aria-label={`Remove role ${code}`} onClick={() => void remove(code)} data-testid="user-role-remove">
+          <li key={code} className="inline-flex max-w-full items-center gap-1 rounded-btn bg-brand-50 py-0.5 pl-3 pr-1 text-[13px] text-ink" data-testid="user-role">
+            <span className="break-all">{code}</span>
+            <Button size="sm" variant="tertiary" disabled={busy !== null} aria-label={`Remove role ${code}`} onClick={() => void remove(code)} data-testid="user-role-remove">
               Remove
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
       {error && (
-        <p className="text-red-700" role="alert" data-testid="user-role-error">
+        <p className="rounded-field bg-error-50 px-3 py-2 text-error-600" role="alert" data-testid="user-role-error">
           {error}
         </p>
       )}

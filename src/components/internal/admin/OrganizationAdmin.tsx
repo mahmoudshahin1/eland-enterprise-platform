@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import {
   createOrgTeamApi,
   fetchOrgStructure,
@@ -12,6 +12,8 @@ import {
   type OrgStructureDto,
   type OrgTeamView,
 } from '../../../services/orgStructureApiService';
+import { Badge, Button, Card, EmptyState, LoadingState, Select, Table, TBody, Tabs, Td, Th, THead } from '../../ui';
+import { Failure, Initials, InputField, SelectField } from './AdminParts';
 
 const POSITIONS: Array<{ value: OrgPositionDto; label: string }> = [
   { value: 'MANAGER', label: 'Manager' },
@@ -19,10 +21,11 @@ const POSITIONS: Array<{ value: OrgPositionDto; label: string }> = [
   { value: 'ENGINEER', label: 'Engineer' },
 ];
 
-const control = 'h-9 rounded-field border border-slate-300 bg-white px-2 text-xs';
-const button = 'h-9 rounded-panel border px-3 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50';
-const primary = `${button} border-brand-600 bg-brand-600 text-white hover:bg-brand-700`;
-const iconButton = 'inline-flex h-8 w-8 items-center justify-center rounded-field border border-slate-300 bg-white text-slate-600 hover:bg-red-50 hover:text-red-700';
+const RemoveButton: React.FC<{ label: string; onClick: () => void }> = ({ label, onClick }) => (
+  <Button size="sm" variant="tertiary" aria-label={label} onClick={onClick}>
+    <Trash2 className="h-4 w-4" aria-hidden />
+  </Button>
+);
 
 const TeamCard: React.FC<{
   team: OrgTeamView;
@@ -37,38 +40,67 @@ const TeamCard: React.FC<{
   const linkedIds = new Set(team.customers.map((c) => c.customerId));
 
   return (
-    <div className="space-y-3 rounded-panel border border-slate-200 bg-white p-3">
-      <h4 className="text-xs font-bold text-slate-900">
-        {team.name} <span className="font-mono text-[10px] font-normal text-slate-500">{team.code}</span>
-      </h4>
-
-      <div className="space-y-1.5">
-        <p className="text-[11px] font-bold text-slate-500">Members</p>
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 text-left text-[11px] text-slate-500">
-              <th className="py-1 font-semibold">Name</th>
-              <th className="py-1 font-semibold">Position</th>
-              <th className="w-10" />
+    <Card title={team.name} subtitle={team.code} flushBody>
+      <section aria-label={`Members of ${team.name}`}>
+        <h4 className="px-[18px] pt-3 text-[14px] font-semibold text-ink">Members</h4>
+        <div className="flex flex-wrap items-end gap-2 px-[18px] pt-2">
+          <SelectField label="User to add" aria-label="User to add" wrapClassName="min-w-[12rem] flex-1" value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <option value="">Select user…</option>
+            {data.users.filter((u) => !memberIds.has(u.id)).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </SelectField>
+          <SelectField label="Position" aria-label="Position" wrapClassName="w-36" value={position} onChange={(e) => setPosition(e.target.value as OrgPositionDto)}>
+            {POSITIONS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </SelectField>
+          <Button
+            variant="secondary"
+            leadingIcon={Plus}
+            disabled={!userId}
+            onClick={() => {
+              onChange(() => setOrgTeamMemberApi(token, team.id, { userId, position }));
+              setUserId('');
+            }}
+          >
+            Add member
+          </Button>
+        </div>
+        <Table className="mt-3 border-0 shadow-none">
+          <THead>
+            <tr>
+              <Th>Name</Th>
+              <Th>Position</Th>
+              <Th aria-label="Actions" />
             </tr>
-          </thead>
-          <tbody>
+          </THead>
+          <TBody>
             {team.members.length === 0 && (
               <tr>
-                <td colSpan={3} className="py-2 text-slate-500">
+                <Td colSpan={3} className="text-muted">
                   No members yet.
-                </td>
+                </Td>
               </tr>
             )}
             {team.members.map((member) => (
-              <tr key={member.userId} className="border-b border-slate-100">
-                <td className="py-1.5">
-                  {member.name}
-                  <span className="ml-1 text-[10px] text-slate-500">{member.email}</span>
-                </td>
-                <td className="py-1.5">
-                  <select
-                    className={control}
+              <tr key={member.userId}>
+                <Td>
+                  <span className="flex items-center gap-2.5">
+                    <Initials name={member.name} />
+                    <span className="min-w-0">
+                      <span className="block font-semibold">{member.name}</span>
+                      <span className="block break-all text-[12px] text-muted">{member.email}</span>
+                    </span>
+                  </span>
+                </Td>
+                <Td>
+                  <Select
+                    className="min-w-[8rem]"
                     value={member.position}
                     aria-label={`Position of ${member.name}`}
                     onChange={(e) => onChange(() => setOrgTeamMemberApi(token, team.id, { userId: member.userId, position: e.target.value as OrgPositionDto }))}
@@ -78,103 +110,69 @@ const TeamCard: React.FC<{
                         {p.label}
                       </option>
                     ))}
-                  </select>
-                </td>
-                <td className="py-1.5 text-right">
-                  <button type="button" className={iconButton} aria-label={`Remove ${member.name}`} onClick={() => onChange(() => removeOrgTeamMemberApi(token, team.id, member.userId))}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </td>
+                  </Select>
+                </Td>
+                <Td className="text-right">
+                  <RemoveButton label={`Remove ${member.name}`} onClick={() => onChange(() => removeOrgTeamMemberApi(token, team.id, member.userId))} />
+                </Td>
               </tr>
             ))}
-          </tbody>
-        </table>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <select className={`${control} min-w-[12rem]`} value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="User to add">
-            <option value="">Select user…</option>
-            {data.users.filter((u) => !memberIds.has(u.id)).map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
-          <select className={control} value={position} onChange={(e) => setPosition(e.target.value as OrgPositionDto)} aria-label="Position">
-            {POSITIONS.map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className={primary}
-            disabled={!userId}
-            onClick={() => {
-              onChange(() => setOrgTeamMemberApi(token, team.id, { userId, position }));
-              setUserId('');
-            }}
-          >
-            <Plus className="mr-1 inline h-3.5 w-3.5" />
-            Add member
-          </button>
-        </div>
-      </div>
+          </TBody>
+        </Table>
+      </section>
 
-      <div className="space-y-1.5">
-        <p className="text-[11px] font-bold text-slate-500">Customers</p>
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-slate-200 text-left text-[11px] text-slate-500">
-              <th className="py-1 font-semibold">Code</th>
-              <th className="py-1 font-semibold">Name</th>
-              <th className="w-10" />
-            </tr>
-          </thead>
-          <tbody>
-            {team.customers.length === 0 && (
-              <tr>
-                <td colSpan={3} className="py-2 text-slate-500">
-                  No customers linked.
-                </td>
-              </tr>
-            )}
-            {team.customers.map((customer) => (
-              <tr key={customer.customerId} className="border-b border-slate-100">
-                <td className="py-1.5 font-mono">{customer.code}</td>
-                <td className="py-1.5">{customer.name}</td>
-                <td className="py-1.5 text-right">
-                  <button type="button" className={iconButton} aria-label={`Unlink ${customer.name}`} onClick={() => onChange(() => unlinkOrgTeamCustomerApi(token, team.id, customer.customerId))}>
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <select className={`${control} min-w-[14rem]`} value={customerId} onChange={(e) => setCustomerId(e.target.value)} aria-label="Customer to link">
+      <section aria-label={`Customers of ${team.name}`} className="border-t border-line">
+        <h4 className="px-[18px] pt-4 text-[14px] font-semibold text-ink">Customers</h4>
+        <div className="flex flex-wrap items-end gap-2 px-[18px] pt-2">
+          <SelectField label="Customer to link" aria-label="Customer to link" wrapClassName="min-w-[14rem] flex-1" value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
             <option value="">Select customer…</option>
             {data.customers.filter((c) => !linkedIds.has(c.id)).map((c) => (
               <option key={c.id} value={c.id}>
                 {c.code} — {c.name}
               </option>
             ))}
-          </select>
-          <button
-            type="button"
-            className={primary}
+          </SelectField>
+          <Button
+            variant="secondary"
+            leadingIcon={Plus}
             disabled={!customerId}
             onClick={() => {
               onChange(() => linkOrgTeamCustomerApi(token, team.id, customerId));
               setCustomerId('');
             }}
           >
-            <Plus className="mr-1 inline h-3.5 w-3.5" />
             Link customer
-          </button>
+          </Button>
         </div>
-      </div>
-    </div>
+        <Table className="mt-3 border-0 shadow-none">
+          <THead>
+            <tr>
+              <Th>Code</Th>
+              <Th>Name</Th>
+              <Th aria-label="Actions" />
+            </tr>
+          </THead>
+          <TBody>
+            {team.customers.length === 0 && (
+              <tr>
+                <Td colSpan={3} className="text-muted">
+                  No customers linked.
+                </Td>
+              </tr>
+            )}
+            {team.customers.map((customer) => (
+              <tr key={customer.customerId}>
+                <Td className="font-semibold">{customer.code}</Td>
+                <Td>{customer.name}</Td>
+                <Td className="text-right">
+                  <RemoveButton label={`Unlink ${customer.name}`} onClick={() => onChange(() => unlinkOrgTeamCustomerApi(token, team.id, customer.customerId))} />
+                </Td>
+              </tr>
+            ))}
+          </TBody>
+        </Table>
+      </section>
+    </Card>
   );
 };
 
@@ -182,6 +180,7 @@ const TeamCard: React.FC<{
 export const OrganizationAdmin: React.FC<{ token: string | null }> = ({ token }) => {
   const [data, setData] = useState<OrgStructureDto | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [shown, setShown] = useState<string>('TECHNICAL_OFFICE');
   const [newTeam, setNewTeam] = useState<{ departmentCode: OrgDepartmentCodeDto; code: string; name: string }>({
     departmentCode: 'TECHNICAL_OFFICE',
     code: '',
@@ -207,57 +206,53 @@ export const OrganizationAdmin: React.FC<{ token: string | null }> = ({ token })
       .catch((err) => setError(err instanceof Error ? err.message : 'The change failed.'));
   };
 
+  const departments = data?.departments || [];
+  const current = departments.some((d) => d.code === shown) ? shown : (departments[0]?.code ?? '');
+
   return (
     <section aria-label="Organization" className="space-y-4">
-      {error && (
-        <p role="alert" className="flex items-start gap-1.5 rounded-panel border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          {error}
-        </p>
-      )}
+      <Failure message={error} />
 
-      <div className="flex flex-wrap items-end gap-2 rounded-panel border border-slate-200 bg-white p-3">
-        <label className="text-[11px] font-semibold text-slate-700">
-          Department
-          <select
-            className={`${control} mt-1 block`}
-            value={newTeam.departmentCode}
-            onChange={(e) => setNewTeam({ ...newTeam, departmentCode: e.target.value as OrgDepartmentCodeDto })}
-          >
-            {(data?.departments || []).map((d) => (
+      <Card title="Create team">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_auto]">
+          <SelectField label="Department" value={newTeam.departmentCode} onChange={(e) => setNewTeam({ ...newTeam, departmentCode: e.target.value as OrgDepartmentCodeDto })}>
+            {departments.map((d) => (
               <option key={d.code} value={d.code}>
                 {d.name}
               </option>
             ))}
-          </select>
-        </label>
-        <label className="text-[11px] font-semibold text-slate-700">
-          Team code
-          <input className={`${control} mt-1 block font-mono`} value={newTeam.code} onChange={(e) => setNewTeam({ ...newTeam, code: e.target.value })} placeholder="TO_TEAM_A" />
-        </label>
-        <label className="text-[11px] font-semibold text-slate-700">
-          Team name
-          <input className={`${control} mt-1 block`} value={newTeam.name} onChange={(e) => setNewTeam({ ...newTeam, name: e.target.value })} placeholder="TO Team A" />
-        </label>
-        <button
-          type="button"
-          className={primary}
-          disabled={!newTeam.code.trim() || !newTeam.name.trim()}
-          onClick={() => {
-            change(() => createOrgTeamApi(token, newTeam));
-            setNewTeam({ ...newTeam, code: '', name: '' });
-          }}
-        >
-          <Plus className="mr-1 inline h-3.5 w-3.5" />
-          Create team
-        </button>
-      </div>
+          </SelectField>
+          <InputField label="Team code" value={newTeam.code} onChange={(e) => setNewTeam({ ...newTeam, code: e.target.value })} placeholder="TO_TEAM_A" />
+          <InputField label="Team name" value={newTeam.name} onChange={(e) => setNewTeam({ ...newTeam, name: e.target.value })} placeholder="TO Team A" />
+          <Button
+            leadingIcon={Plus}
+            className="justify-self-start"
+            disabled={!newTeam.code.trim() || !newTeam.name.trim()}
+            onClick={() => {
+              change(() => createOrgTeamApi(token, newTeam));
+              setShown(newTeam.departmentCode);
+              setNewTeam({ ...newTeam, code: '', name: '' });
+            }}
+          >
+            Create team
+          </Button>
+        </div>
+      </Card>
 
-      {(data?.departments || []).map((department) => (
-        <div key={department.code} className="space-y-2">
-          <h3 className="text-sm font-bold text-slate-900">{department.name}</h3>
-          {department.teams.length === 0 && <p className="text-xs text-slate-500">No teams in this department yet.</p>}
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+      {!data && !error && <LoadingState text="Loading the teams…" />}
+      {departments.length > 0 && (
+        <Tabs
+          label="Departments"
+          activeId={current}
+          onChange={setShown}
+          items={departments.map((d) => ({ id: d.code, label: <>{d.name}{d.teams.length > 0 && <Badge>{d.teams.length}</Badge>}</> }))}
+        />
+      )}
+      {/* Every department stays on the page, so a half-made choice in one is still there when the reader comes back to it. */}
+      {departments.map((department) => (
+        <div key={department.code} hidden={department.code !== current}>
+          {department.teams.length === 0 && <EmptyState title="No teams in this department yet." />}
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
             {department.teams.map((team) => (
               <TeamCard key={team.id} team={team} data={data!} onChange={change} token={token} />
             ))}
