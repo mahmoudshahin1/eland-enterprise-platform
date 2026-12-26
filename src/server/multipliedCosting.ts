@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { isInquirySentOrSubmitted } from '../domain/inquiryPortalLifecycle';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 
 /**
@@ -15,14 +16,16 @@ export async function costedPerDrumLineIds(prisma: PrismaClient, lines: Readonly
 
 export async function assertNotCostedPerDrum(
   prisma: PrismaClient,
-  inquiry: { id: string; commercialMetadata?: unknown }
+  inquiry: { id: string; status?: string | null; commercialMetadata?: unknown }
 ): Promise<void> {
   if (!canCalculateInquiry(inquiry)) return;
   const lines = await prisma.commercialInquiryLine.findMany({ where: { inquiryId: inquiry.id }, select: { id: true, lineNumber: true, costingRunId: true } });
   const stale = await costedPerDrumLineIds(prisma, lines);
   if (stale.size === 0) return;
   const numbers = lines.filter((l) => stale.has(l.id)).map((l) => l.lineNumber).sort((a, b) => a - b);
-  throw Object.assign(new Error(`The price of line ${numbers.join(', ')} counts the cable once per drum. Press Calculate again before this offer goes on.`), {
+  // A version already sent to Sales cannot be calculated: its copy can.
+  const next = isInquirySentOrSubmitted(inquiry) ? 'Copy it to a new version, then Calculate.' : 'Press Calculate again before this offer goes on.';
+  throw Object.assign(new Error(`The price of line ${numbers.join(', ')} counts the cable once per drum. ${next}`), {
     code: 'BUSINESS_RULE_REQUIRED',
   });
 }

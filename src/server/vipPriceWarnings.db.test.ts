@@ -305,6 +305,9 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     await calculateInquiry(id, customer);
     assert.equal(Number((await runOf()).quantity), 1);
     await sendInquiryToSales(id, { fulfillmentType: 'DIRECT_ORDER' }, customer);
+    // Once sent, the version cannot be calculated: the refusal names the copy.
+    await prisma.costingRun.update({ where: { id: (await runOf()).id }, data: { quantity: 4 } });
+    await assert.rejects(approveV2Quotation(id, people.manager), /Copy it to a new version, then Calculate/);
   });
 
   it('a line on several drums is costed and priced over its total metres once, and the offer and order quantity is km', async () => {

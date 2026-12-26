@@ -1267,7 +1267,8 @@ export async function createAgreementRelease(
         engineeringRevision: aLine.engineeringRevision,
         bomVersion: aLine.bomVersion,
         technicalSpecificationId: aLine.technicalSpecificationId,
-        lengthMeters: aLine.lengthMeters != null ? toNum(aLine.lengthMeters) : null,
+        // The released part's own metres.
+        lengthMeters: aLine.lengthMeters != null ? toNum(aLine.lengthMeters) * (committed > 0 ? plan.quantity / committed : 1) : null,
         cuttingLengthMeters: aLine.cuttingLengthMeters != null ? toNum(aLine.cuttingLengthMeters) : null,
         numberOfCuts: aLine.numberOfCuts,
         drumType: aLine.drumType,

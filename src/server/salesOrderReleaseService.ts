@@ -2,7 +2,7 @@
  * Sales order release service: PO review -> finance release -> production release -> released.
  * Rules and checks live in domain/salesOrderRelease; this file reads the data, stores decisions and audits them.
  */
-import { soLineLengthKm } from '../domain/salesOrderLineLength';
+import { soLineLengthKm, type SoLineLengthInput } from '../domain/salesOrderLineLength';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { issue } from '../platform/errors/domainError';
@@ -73,8 +73,18 @@ function assertCap(actor: RequestActor, cap: keyof ReturnType<typeof releaseCapa
 const orderInclude = { lines: { orderBy: { lineNumber: 'asc' } }, release: { include: { events: { orderBy: { createdAt: 'asc' } } } } } as const;
 type OrderWithRelease = Prisma.EpcSalesOrderGetPayload<{ include: typeof orderInclude }>;
 
+/**
+ * A line's km. An agreement release states the released part as its quantity (older ones keep the whole line's metres);
+ * any other order reads the line's metres first (an older one states its drum count as the quantity).
+ */
+export function orderLineKm(order: { agreementReleaseId?: string | null }, line: SoLineLengthInput): number | null {
+  const q = Number(line.quantity);
+  if (order.agreementReleaseId && q > 0) return String(line.quantityUom || 'KM').toUpperCase() === 'M' ? q / 1000 : q;
+  return soLineLengthKm(line);
+}
+
 /** Order total and quantity in km, from the order lines. */
-export function orderFigures(order: Pick<OrderWithRelease, 'currency' | 'paymentTerms' | 'createdAt' | 'lines'>): OrderFigures {
+export function orderFigures(order: Pick<OrderWithRelease, 'currency' | 'paymentTerms' | 'createdAt' | 'lines' | 'agreementReleaseId'>): OrderFigures {
   let value = 0;
   let valueKnown = false;
   let km = 0;
@@ -85,8 +95,7 @@ export function orderFigures(order: Pick<OrderWithRelease, 'currency' | 'payment
       value += amount;
       valueKnown = true;
     }
-    // The line's metres first: an older order states its drum count as the quantity.
-    const lineKm = soLineLengthKm(l);
+    const lineKm = orderLineKm(order, l);
     if (lineKm != null) {
       km += lineKm;
       kmKnown = true;
@@ -141,7 +150,7 @@ async function technicalChecksFor(order: OrderWithRelease): Promise<ReleaseCheck
         lineNumber: l.lineNumber,
         description: l.itemDescription,
         materialNumber: mat || null,
-        quantityKm: soLineLengthKm(l),
+        quantityKm: orderLineKm(order, l),
         inCableMaster: known.has(mat),
         bomLineCount: bomCounts.get(mat) ?? 0,
       };
@@ -170,7 +179,7 @@ function presentRelease(order: OrderWithRelease, extra: { poChecks: ReleaseCheck
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: soLineLengthKm(l),
+        quantity: orderLineKm(order, l),
         quantityUom: 'KM',
         lineAmount: num(l.lineAmount),
         drumType: l.drumType,
@@ -535,7 +544,7 @@ export async function technicalRelease(actor: RequestActor, salesOrderId: string
         lineNumber: l.lineNumber,
         materialNumber: l.materialNumber,
         description: l.itemDescription,
-        quantity: soLineLengthKm(l),
+        quantity: orderLineKm(o, l),
         quantityUom: 'KM',
         drums: l.drumType ? `${num(l.drumQuantity) ?? ''} × ${l.drumType}`.trim() : null,
         plannedFinish: planned.get(l.lineNumber) || null,
