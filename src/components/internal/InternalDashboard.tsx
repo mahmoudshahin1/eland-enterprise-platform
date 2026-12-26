@@ -29,10 +29,10 @@ export const InternalDashboard: React.FC<{ note?: string }> = ({ note = 'Read-on
 
   // Late and returned beside each department come from that department's own counts below.
   const countOf = (section: string, card: string) => data?.sections.find((x) => x.key === section)?.cards.find((x) => x.key === card)?.value;
-  const flow = (data?.flow ?? []).map((f) => {
+  const flow = data ? data.flow.map((f) => {
     const link = overviewFlowLink(f.groups ?? [], can);
     return { key: f.key, label: f.label, value: f.value, late: countOf(f.key, 'late'), returned: countOf(f.key, 'returned'), ...(link ? { onPick: () => navigate(link) } : {}) };
-  });
+  }) : [];
 
   return (
     <div className="space-y-6" data-testid="company-overview">
