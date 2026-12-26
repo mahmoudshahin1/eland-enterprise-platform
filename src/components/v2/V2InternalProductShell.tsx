@@ -1,20 +1,23 @@
+/** The internal product pages (/v2/internal): a home with its sections, and Commercial. */
 import React from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { BrandLogo } from '../BrandLogo';
-import { EmptyState } from '../ui/EmptyState';
-import { ErrorState } from '../ui/ErrorState';
+import { FolderOpen, Home, LayoutGrid } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import {
-  INTERNAL_HOME_PATH,
-  V2_HOME_PATH,
-  V2_INTERNAL_HOME_PATH,
-} from '../../app/shellRoutes';
+import { INTERNAL_HOME_PATH, V2_HOME_PATH, V2_INTERNAL_HOME_PATH } from '../../app/shellRoutes';
 import { InquiryQuotationWorkspace } from '../inquiry-quotation/InquiryQuotationWorkspace';
+import { EmptyState, PageHeader } from '../ui';
+import { V2Frame } from './V2Frame';
 
 const NAV = [
-  { to: V2_INTERNAL_HOME_PATH, label: 'Home', end: true },
-  { to: `${V2_INTERNAL_HOME_PATH}/commercial`, label: 'Commercial' },
-] as const;
+  { to: V2_INTERNAL_HOME_PATH, label: 'Home', icon: Home, end: true, hint: undefined },
+  {
+    to: `${V2_INTERNAL_HOME_PATH}/commercial`,
+    label: 'Commercial',
+    icon: FolderOpen,
+    end: false,
+    hint: 'Automatic processing, financial offers, and quotation approve / issue.',
+  },
+];
 
 function navActive(pathname: string, to: string, end?: boolean): boolean {
   const path = pathname.replace(/\/+$/, '') || '/';
@@ -22,93 +25,105 @@ function navActive(pathname: string, to: string, end?: boolean): boolean {
   return path === to || path.startsWith(`${to}/`);
 }
 
-function StubPage({ title }: { title: string }) {
+function OtherVersions() {
   return (
-    <ErrorState
-      kind="not_implemented"
-      title={title}
-      message="This V2 internal surface is a shell placeholder. Business modules are not implemented in P1.5-03."
-      next="Use the current internal portal or the platform navigator for live work."
-    />
+    <>
+      <Link to={V2_HOME_PATH} className="eq-btn2">
+        <LayoutGrid className="h-4 w-4" aria-hidden />
+        Platform navigator
+      </Link>
+      <Link to={INTERNAL_HOME_PATH} className="eq-btn2">
+        <Home className="h-4 w-4" aria-hidden />
+        Current version
+      </Link>
+    </>
   );
 }
 
 function InternalHome() {
+  const { pathname } = useLocation();
   return (
-    <div className="space-y-4">
-      <EmptyState
+    <>
+      <PageHeader
         title="ENERGYA CONNECT — Internal"
-        hint="Open Commercial to review automatic processing, financial offers, and quotation approve / issue."
+        description="Open Commercial to review automatic processing, financial offers, and quotation approve / issue."
+        actions={<OtherVersions />}
       />
+      <h2 className="eq-h2 mb-3">ENERGYA CONNECT</h2>
+      <nav className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Internal product">
+        {NAV.map(({ to, label, icon: Icon, end, hint }) => {
+          const active = navActive(pathname, to, end);
+          return (
+            <Link key={to} to={to} aria-current={active ? 'page' : undefined} className="eq-panel eq-panel-in eq-lift eq-panel-pad flex items-start gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-field bg-tint text-brand-500" aria-hidden>
+                <Icon className="h-5 w-5" />
+              </span>
+              <span className="min-w-0">
+                <b className={`font-semibold ${active ? 'text-ink' : 'text-brand-500'}`}>{label}</b>
+                {hint && <span className="mt-0.5 block text-[13px] text-muted">{hint}</span>}
+              </span>
+            </Link>
+          );
+        })}
+      </nav>
+    </>
+  );
+}
+
+/** Above a section: the way back to the home, and to the other versions. */
+function SectionBar() {
+  const { pathname } = useLocation();
+  return (
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+      <nav className="eq-tabs no-scrollbar flex min-w-0 flex-1 basis-60 overflow-x-auto border-b border-line" aria-label="Internal product">
+        {NAV.map(({ to, label, end }) => (
+          <Link key={to} to={to} aria-current={navActive(pathname, to, end) ? 'page' : undefined}>
+            {label}
+          </Link>
+        ))}
+      </nav>
+      <div className="flex flex-wrap gap-2">
+        <OtherVersions />
+      </div>
     </div>
   );
 }
 
 export function V2InternalProductShell() {
   const { currentUser } = useAuth();
-  const location = useLocation();
 
   if (!currentUser || currentUser.userType !== 'internal') {
     return <Navigate to={INTERNAL_HOME_PATH} replace />;
   }
 
   return (
-    <div className="min-h-screen flex bg-white text-slate-800 font-sans">
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-brand-900 text-white">
-        <Link to={V2_INTERNAL_HOME_PATH} className="flex items-center gap-3 px-4 py-4 border-b border-white/10">
-          <BrandLogo className="h-10" />
-          <span className="font-display text-[13px] font-bold leading-tight">ENERGYA CONNECT</span>
-        </Link>
-        <nav className="flex-1 p-3 space-y-0.5 text-sm" aria-label="Internal product">
-          {NAV.map((item) => {
-            const active = navActive(location.pathname, item.to, 'end' in item && item.end);
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={`block px-3 py-2 rounded-btn ${active ? 'bg-white text-brand-900 font-semibold' : 'text-white/85 hover:bg-white/10'}`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="p-3 border-t border-white/10 space-y-1 text-xs">
-          <Link to={V2_HOME_PATH} className="block px-3 py-2 rounded-btn hover:bg-white/10">
-            Platform navigator
-          </Link>
-          <Link to={INTERNAL_HOME_PATH} className="block px-3 py-2 rounded-btn hover:bg-white/10">
-            Current version
-          </Link>
-        </div>
-      </aside>
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="lg:hidden bg-brand-900 text-white px-4 py-3 flex items-center gap-3">
-          <BrandLogo className="h-9" />
-          <span className="font-display text-sm font-bold">ENERGYA CONNECT</span>
-        </header>
-        <nav className="lg:hidden flex overflow-x-auto gap-1 px-3 py-2 border-b border-slate-200 bg-white text-sm" aria-label="Internal product">
-          {NAV.map((item) => {
-            const active = navActive(location.pathname, item.to, 'end' in item && item.end);
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={`shrink-0 px-3 py-1.5 rounded-btn ${active ? 'bg-brand-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-        <main className="flex-1 p-4 lg:p-6 overflow-auto space-y-4">
-          <Routes>
-            <Route path="/v2/internal" element={<InternalHome />} />
-            <Route path="/v2/internal/commercial" element={<InquiryQuotationWorkspace title="Commercial" />} />
-            <Route path="/v2/internal/*" element={<StubPage title="Internal workspace" />} />
-          </Routes>
-        </main>
-      </div>
-    </div>
+    <V2Frame>
+      <Routes>
+        <Route path="/v2/internal" element={<InternalHome />} />
+        <Route
+          path="/v2/internal/commercial"
+          element={
+            <>
+              <SectionBar />
+              <div className="space-y-4">
+                <InquiryQuotationWorkspace title="Commercial" />
+              </div>
+            </>
+          }
+        />
+        <Route
+          path="/v2/internal/*"
+          element={
+            <>
+              <SectionBar />
+              <EmptyState
+                title="Internal workspace"
+                hint="This page is not available yet. Use the current internal portal or the platform navigator for live work."
+              />
+            </>
+          }
+        />
+      </Routes>
+    </V2Frame>
   );
 }

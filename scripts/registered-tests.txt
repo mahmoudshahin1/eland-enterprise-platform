@@ -179,6 +179,8 @@ src/components/ui/pilot/DesignPreviewPage.dom.test.tsx
 src/components/ui/useUnsavedChangesGuard.dom.test.tsx
 src/components/ui/v2FoundationPrimitives.test.tsx
 src/components/v2/customer/v2CustomerInquiry.test.tsx
+src/components/v2/kpiValue.test.ts
+src/components/v2/v2Pages.dom.test.tsx
 src/domain/advarisIntegration.test.ts
 src/domain/approvedCableDrum.test.ts
 src/domain/approvedCableTds.test.ts

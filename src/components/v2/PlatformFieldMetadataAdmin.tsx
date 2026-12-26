@@ -1,14 +1,16 @@
 /**
- * Admin form + list/grid metadata on PlatformFieldDefinition.
- * Typed overlays only — not EAV, not schema mutation, not a workflow/costing engine.
+ * What the inquiry form and the inquiry list call their fields, and which of them they show. It writes a layer over
+ * the fields the program already has; it adds no field and changes no table.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import type { PlatformFieldMetadata } from '../../platform/metadata/metadataService';
+import { Badge, Card, ErrorState, Field, PermissionState, Select } from '../ui';
 import { ErpFormPanel } from './ErpFormPanel';
 import { ErpListPanel } from './ErpListPanel';
 
 const ENTITIES = ['INQUIRY', 'INQUIRY_LINE', 'CUSTOMER'] as const;
+const fieldKey = (field: PlatformFieldMetadata) => `${field.entityCode}:${field.fieldCode}`;
 
 export function PlatformFieldMetadataAdmin() {
   const { jwtToken, currentUser } = useAuth();
@@ -20,6 +22,8 @@ export function PlatformFieldMetadataAdmin() {
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const editor = useRef<HTMLDivElement>(null);
 
   const headers = useMemo(
     () => ({
@@ -32,13 +36,18 @@ export function PlatformFieldMetadataAdmin() {
   const load = useCallback(async () => {
     if (!token || isCustomer) return;
     setError(null);
-    const res = await fetch(`/api/v2/metadata/fields?entity=${encodeURIComponent(entity)}`, { headers });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(data.error || `Failed to load metadata (${res.status})`);
-      return;
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/v2/metadata/fields?entity=${encodeURIComponent(entity)}`, { headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || `Failed to load metadata (${res.status})`);
+        return;
+      }
+      setFields(data.fields || []);
+    } finally {
+      setLoading(false);
     }
-    setFields(data.fields || []);
   }, [entity, headers, isCustomer, token]);
 
   useEffect(() => {
@@ -56,15 +65,11 @@ export function PlatformFieldMetadataAdmin() {
       helpText: selected.helpText || '',
       section: selected.section || '',
     });
+    // On a narrow screen the editor stands under the long list: bring it into view.
+    editor.current?.scrollIntoView?.({ block: 'nearest' });
   }, [selected]);
 
-  if (isCustomer) {
-    return (
-      <div className="border border-amber-200 bg-amber-50 px-4 py-6 text-sm text-amber-900">
-        403 — Customers cannot mutate form or grid metadata. Runtime still uses customer-safe projections.
-      </div>
-    );
-  }
+  if (isCustomer) return <PermissionState moduleName="the field settings" />;
 
   const editorFields: PlatformFieldMetadata[] = [
     {
@@ -148,89 +153,97 @@ export function PlatformFieldMetadataAdmin() {
   ];
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-slate-600">
-        Low-code overlays <code>PlatformFieldDefinition</code> on typed inquiry/customer columns. Changes apply to
-        the commercial inquiry form and inquiry list immediately. Protected cost fields cannot be exposed to
-        customers.
+    <div className="space-y-5">
+      <p className="max-w-4xl text-[14px]">
+        Low-code overlays PlatformFieldDefinition on typed inquiry/customer columns. Changes apply to the commercial inquiry form and inquiry list immediately. Protected cost fields cannot be
+        exposed to customers.
       </p>
-      <label className="text-sm text-slate-700">
-        Entity{' '}
-        <select
-          className="ml-2 border border-slate-300 px-2 py-1"
-          value={entity}
-          onChange={(e) => {
-            setSelected(null);
-            setEntity(e.target.value as (typeof ENTITIES)[number]);
-          }}
-        >
-          {ENTITIES.map((e) => (
-            <option key={e} value={e}>
-              {e}
-            </option>
-          ))}
-        </select>
-      </label>
-      {error && <p className="text-sm text-red-700">{error}</p>}
-      <ErpListPanel<PlatformFieldMetadata>
-        title="Configured fields (runtime catalog)"
-        subtitle="List/grid labels and visibility come from this catalog."
-        rows={fields}
-        rowKey={(r) => `${r.entityCode}:${r.fieldCode}`}
-        columns={[
-          { id: 'fieldCode', header: 'Key', accessor: (r) => r.fieldCode },
-          { id: 'label', header: 'Label', accessor: (r) => r.label },
-          { id: 'visible', header: 'Visible', accessor: (r) => (r.visible ? 'Yes' : 'No') },
-          { id: 'order', header: 'Order', accessor: (r) => String(r.displayOrder) },
-          { id: 'source', header: 'Source', accessor: (r) => r.source },
-        ]}
-        onRowClick={(row) => setSelected(row)}
-        searchFilter={(row, q) =>
-          `${row.fieldCode} ${row.label}`.toLowerCase().includes(q.toLowerCase())
-        }
-      />
-      {selected && (
-        <ErpFormPanel
-          title={`Edit ${selected.entityCode}.${selected.fieldCode}`}
-          subtitle={selected.systemProtected ? 'Protected field — customer visibility cannot be enabled.' : undefined}
-          fields={editorFields}
-          values={values}
-          busy={busy}
-          error={error}
-          onChange={(code, value) => setValues((prev) => ({ ...prev, [code]: value }))}
-          onSubmit={async () => {
-            setBusy(true);
-            setError(null);
-            try {
-              const res = await fetch('/api/admin/platform/fields', {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({
-                  entityCode: selected.entityCode,
-                  fieldCode: selected.fieldCode,
-                  label: String(values.label || selected.label),
-                  dataType: selected.dataType,
-                  description: values.description,
-                  section: values.section || selected.section,
-                  visible: Boolean(values.visible),
-                  required: Boolean(values.required),
-                  displayOrder: Number(values.displayOrder ?? selected.displayOrder),
-                  customerVisible: selected.customerVisible,
-                  readOnly: selected.readOnly,
-                }),
-              });
-              const data = await res.json().catch(() => ({}));
-              if (!res.ok) {
-                setError(data.error || `Save failed (${res.status})`);
-                return;
-              }
-              await load();
-            } finally {
-              setBusy(false);
+      {error && !selected && <ErrorState title="The fields could not be loaded" message={error} />}
+      <div className={`grid items-start gap-5 ${selected ? 'xl:grid-cols-[minmax(0,1fr)_380px]' : ''}`}>
+        <div className="min-w-0 space-y-5">
+          <Card>
+            <Field label="Entity" htmlFor="field-entity" className="max-w-sm">
+              <Select
+                id="field-entity"
+                value={entity}
+                onChange={(e) => {
+                  setSelected(null);
+                  setEntity(e.target.value as (typeof ENTITIES)[number]);
+                }}
+              >
+                {ENTITIES.map((e) => (
+                  <option key={e} value={e}>
+                    {e}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </Card>
+          <ErpListPanel<PlatformFieldMetadata>
+            title="Configured fields (runtime catalog)"
+            subtitle="List/grid labels and visibility come from this catalog."
+            rows={fields}
+            rowKey={fieldKey}
+            selectedKey={selected ? fieldKey(selected) : null}
+            loadingMessage={loading ? 'Loading the fields…' : null}
+            columns={[
+              { id: 'fieldCode', header: 'Key', accessor: (r) => r.fieldCode },
+              { id: 'label', header: 'Label', accessor: (r) => r.label },
+              { id: 'visible', header: 'Visible', accessor: (r) => <Badge tone={r.visible ? 'success' : 'neutral'}>{r.visible ? 'Yes' : 'No'}</Badge> },
+              { id: 'order', header: 'Order', numeric: true, accessor: (r) => String(r.displayOrder) },
+              { id: 'source', header: 'Source', accessor: (r) => (r.source === 'CODE_MANIFEST' ? r.source : <Badge tone="info">{r.source}</Badge>) },
+            ]}
+            onRowClick={(row) => setSelected(row)}
+            searchFilter={(row, q) =>
+              `${row.fieldCode} ${row.label}`.toLowerCase().includes(q.toLowerCase())
             }
-          }}
-        />
-      )}
+          />
+        </div>
+        {selected && (
+          <div ref={editor} className="min-w-0 scroll-mt-24 xl:sticky xl:top-[90px]">
+            <ErpFormPanel
+              title={`Edit ${selected.entityCode}.${selected.fieldCode}`}
+              subtitle={selected.systemProtected ? 'Protected field — customer visibility cannot be enabled.' : undefined}
+              fields={editorFields}
+              values={values}
+              busy={busy}
+              error={error}
+              onChange={(code, value) => setValues((prev) => ({ ...prev, [code]: value }))}
+              onSubmit={async () => {
+                setBusy(true);
+                setError(null);
+                try {
+                  const res = await fetch('/api/admin/platform/fields', {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                      entityCode: selected.entityCode,
+                      fieldCode: selected.fieldCode,
+                      label: String(values.label || selected.label),
+                      dataType: selected.dataType,
+                      description: values.description,
+                      section: values.section || selected.section,
+                      visible: Boolean(values.visible),
+                      required: Boolean(values.required),
+                      displayOrder: Number(values.displayOrder ?? selected.displayOrder),
+                      customerVisible: selected.customerVisible,
+                      readOnly: selected.readOnly,
+                    }),
+                  });
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) {
+                    setError(data.error || `Save failed (${res.status})`);
+                    return;
+                  }
+                  await load();
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
