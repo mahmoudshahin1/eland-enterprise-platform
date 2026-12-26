@@ -1751,6 +1751,8 @@ model CommercialInquiry {
   approvedCustomCables          ApprovedCustomCable[]
   technicalClarificationThreads TechnicalClarificationThread[]
 
+  cableImports CableImportBatch[]
+
   @@index([customerId])
   @@index([customerMasterId])
   @@index([status])
@@ -1924,6 +1926,9 @@ model CommercialInquiryLine {
   // Cable Master Link or Unmapped Configuration
   materialNumber   String?
   /// R13-10A: the version of the cable this line is priced and quoted with (set by the database when the cable is bound; a copy keeps it).
+  /// The import row that lets this line use a cable, or a BOM, that is not in the Cable Master yet.
+  cableImportRowId String?
+  cableImportRow   CableImportRow? @relation(fields: [cableImportRowId], references: [id], onDelete: SetNull)
   cableVersionId   String?
   cableVersion     CableVersion? @relation(fields: [cableVersionId], references: [id], onDelete: Restrict)
   customerCode     String?
@@ -1993,6 +1998,7 @@ model CommercialInquiryLine {
   cableMatches                  InquiryLineCableMatch[]
   uploadedDesignBoms            DesignBom[]                     @relation("DesignBomSourceInquiryLine")
 
+  @@index([cableImportRowId])
   @@index([inquiryId])
   @@index([materialNumber])
   @@index([status])
@@ -6159,12 +6165,16 @@ model CableImportBatch {
   decidedByName    String?
   decidedAt        DateTime?
   decisionReason   String?
+  /// The quotation it was uploaded on; null on the cable import page.
+  inquiryId        String?
+  inquiry          CommercialInquiry?     @relation(fields: [inquiryId], references: [id], onDelete: SetNull)
   createdAt        DateTime               @default(now())
   rows             CableImportRow[]
   tds              CableImportTds[]
   drumRows         CableImportDrumRow[]
   cableDrumRows    CableImportCableDrumRow[]
 
+  @@index([inquiryId])
   @@index([status])
   @@index([uploadedByUserId])
 }
@@ -6189,6 +6199,7 @@ model CableImportRow {
   decidedByUserId       String?
   decidedByName         String?
   decidedAt             DateTime?
+  quotationLines        CommercialInquiryLine[]
   tds                   CableImportTds[]
 
   @@unique([batchId, sheetRow])
@@ -6332,7 +6343,7 @@ model CableVersion {
   validFrom           DateTime
   /// Null = the current version.
   validTo             DateTime?
-  /// CURRENT or SUPERSEDED.
+  /// CURRENT, SUPERSEDED, or PROPOSED: used by a quotation and not in the master (its validTo is set, so it is never current).
   status              String                  @default("CURRENT")
   /// description, family, voltage, conductor, conductorSize, cores, insulation, screen, armour, sheath, colours, standard, additives, diameter, weight, uom.
   snapshot            Json

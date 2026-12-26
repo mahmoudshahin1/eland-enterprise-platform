@@ -129,7 +129,7 @@ describe('cable import from C2 files', { skip: !hasDb && 'DATABASE_URL not set' 
     const files = [file('off.xlsx', cable(13, BOM, { weight: 200 })), file('good.xlsx', cable(10))];
     const taken = await uploadCableFiles({ files, acceptWeightOf: [no(13), no(11)] }, people.engineer);
     assert.deepEqual([taken.rows, taken.notTaken, /add up to 80, the file says 200.*Taken by C2F eng/.test(taken.readNotes.join(' '))], [1, [], true]);
-    assert.match(why[no(14)], /2 files or sheets with different figures/);
+    assert.match(why[no(14)], /several files or sheets with different figures/);
     assert.match(why['notes.txt'], /not an Excel/);
     assert.match(why['list.xlsx'], /No materials/);
     await assert.rejects(uploadCableFiles({ files: [file('off.xlsx', cable(13, BOM, { weight: 200 }))] }, people.engineer), /No cable could be taken.*add up to 80/s);

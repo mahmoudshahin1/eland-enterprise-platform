@@ -36,6 +36,7 @@ import { batchLiveState, bomSignature, comparedCablesOf, currentBomLinesOf, mast
 import { activeCableApprovers, tellCableApprovers } from './cableApprovers';
 import { cablesWaitingOnQuotations, type QuotationCableWaiting } from './quotationCablesWaiting';
 import { addNewMaterials, createImportedCables } from './cableImportNewCables';
+import { followApprovedProposal, pendingMasters, publishQuotationCables } from './quotationCableMaster';
 import { approveRowTds, rejectRowTds, tdsBlockers, waitingTdsByRow } from './cableImportTdsApproval';
 import { tdsViewsOf } from './cableImportTdsViews';
 import { approveCableDrumLists, approveDrumRows, drumApprovalRefusals, lockDrums } from './cableImportDrumApproval';
@@ -122,6 +123,8 @@ export interface CableImportSource {
   /** Materials nobody loaded yet, by code, with their description: taken, and added when the cable is approved. Any other unknown code is refused. */
   newMaterials?: ReadonlyMap<string, string>;
   notes?: readonly string[];
+  /** Uploaded on a quotation: what the quotation takes from it is written with it, all or nothing. `rowIds` by material number. */
+  quotation?: { inquiryId: string; label: string; write: (tx: Prisma.TransactionClient, batchId: string, rowIds: ReadonlyMap<string, string>) => Promise<void> };
 }
 
 export async function uploadCableImport(body: { fileName?: unknown; contentBase64?: unknown }, actor: RequestActor): Promise<UploadedCableImport> {
@@ -138,7 +141,7 @@ export async function uploadCableImport(body: { fileName?: unknown; contentBase6
 }
 
 /** Checks the tables and stages their rows as one import. Everything or nothing. The caller has checked who uploads. */
-export async function stageCableImport({ fileName, fileHash, workbook, newMaterials, notes }: CableImportSource, actor: RequestActor): Promise<UploadedCableImport> {
+export async function stageCableImport({ fileName, fileHash, workbook, newMaterials, notes, quotation }: CableImportSource, actor: RequestActor): Promise<UploadedCableImport> {
   const cables = readImportCableRows(workbook.cables);
   if (cables.missingColumns.length) {
     throw issue('VALIDATION_FAILED', `The "${IMPORT_CABLES_SHEET}" sheet is missing the column${cables.missingColumns.length > 1 ? 's' : ''}: ${cables.missingColumns.join(', ')}.`, { missingColumns: cables.missingColumns });
@@ -205,6 +208,7 @@ export async function stageCableImport({ fileName, fileHash, workbook, newMateri
       data: {
         fileName,
         fileHash,
+        inquiryId: quotation?.inquiryId ?? null,
         uploadedByUserId: actor.id!,
         uploadedByName: actor.name || actor.email || null,
         rowCount: cables.rows.length,
@@ -240,8 +244,12 @@ export async function stageCableImport({ fileName, fileHash, workbook, newMateri
       action: 'CABLE_IMPORT_UPLOADED',
       newValue: { fileName, rows: cables.rows.length, existingMaterials: existingByNumber.size, ...(stagedDrums.drums.length || stagedDrums.lists.length ? { drums: stagedDrums.drums.length, cableDrumRows: stagedDrums.lists.length } : {}) },
     });
+    if (quotation) {
+      const rows = await tx.cableImportRow.findMany({ where: { batchId: created.id }, select: { id: true, materialNumber: true } });
+      await quotation.write(tx, created.id, new Map(rows.map((r) => [r.materialNumber, r.id])));
+    }
     return created;
-  });
+  }, quotation ? CABLE_IMPORT_APPROVAL_TRANSACTION : undefined);
 
   // Every active Technical Office manager is told, but not the uploader.
   const managers = await activeCableApprovers(actor.id);
@@ -254,7 +262,7 @@ export async function stageCableImport({ fileName, fileHash, workbook, newMateri
   ].join(', ');
   await tellCableApprovers(actor, {
     title: 'Cable import waiting for approval',
-    message: `${actor.name || 'A Technical Office user'} uploaded ${fileName} with ${contents}. Open the cable import queue to approve or reject it.`,
+    message: `${actor.name || 'A Technical Office user'} uploaded ${fileName} with ${contents}${quotation ? ` on quotation ${quotation.label}. The quotation goes on meanwhile` : ''}. Open the cable import queue to approve or reject it.`,
     eventCode: 'CABLE_IMPORT_PENDING',
     entityType: 'CableImportBatch',
     entityId: batch.id,
@@ -274,7 +282,13 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
   assertSignedIn(actor);
   if (!canSeeCableImports(rolesOf(actor))) throw issue('UNAUTHORIZED', 'Only the Technical Office uses the cable import.');
   const prisma = db();
-  const batches = await prisma.cableImportBatch.findMany({ orderBy: { createdAt: 'desc' }, take: 50, include: { rows: { orderBy: { sheetRow: 'asc' } }, drumRows: true, cableDrumRows: true } });
+  // Everything that waits, however old, and the latest decided ones.
+  const include = { rows: { orderBy: { sheetRow: 'asc' as const } }, drumRows: true, cableDrumRows: true, inquiry: { select: { id: true, inquiryNumber: true, customerName: true } } };
+  const [open, decided] = await Promise.all([
+    prisma.cableImportBatch.findMany({ where: { status: 'PENDING_APPROVAL' }, orderBy: { createdAt: 'desc' }, include }),
+    prisma.cableImportBatch.findMany({ where: { status: { not: 'PENDING_APPROVAL' } }, orderBy: { createdAt: 'desc' }, take: 50, include }),
+  ]);
+  const batches = [...open, ...decided].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   // A waiting row is shown against what is in force now, read for all batches together.
   const waiting = batches.flatMap((b) => b.rows.filter((r) => r.status === 'PENDING_APPROVAL'));
   const masters = await masterNumbersOf(prisma, waiting.map((r) => r.materialNumber));
@@ -285,6 +299,7 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
   const tds = await tdsViewsOf(prisma, batches);
   const drumState = await drumLiveState(prisma, batches);
   const waitingTds = await waitingTdsByRow(prisma, waiting.map((r) => r.id));
+  const pending = await pendingMasters(prisma, waiting);
   const stateNow = (r: (typeof waiting)[number]) => {
     const stored = r.proposedChange && typeof r.proposedChange === 'object' ? (r.proposedChange as Record<string, { from: string; to: string }>) : null;
     if (r.status !== 'PENDING_APPROVAL') return { proposedChange: stored };
@@ -292,7 +307,8 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
     const cable = master ? cables.get(master.toUpperCase()) : undefined;
     const bom = stagedBomOf(r.bom);
     const cannotApprove = [
-      ...importApprovalBlockers({ materialNumber: r.materialNumber, existingMaterial: r.existingMaterial, values: stagedValuesOf(r.params), bom }, master, rawMaterials),
+      ...importApprovalBlockers({ materialNumber: r.materialNumber, existingMaterial: r.existingMaterial, values: stagedValuesOf(r.params), bom }, pending.masterFor(r, master), rawMaterials),
+      ...pending.blockers(r),
       ...tdsBlockers(waitingTds.get(r.id) ?? []),
     ];
     const change = r.existingMaterial && cable ? liveImportChange(stagedValuesOf(r.params), bom, { cable, bom: currentBom.get(master!.toUpperCase()) ?? [] }) : null;
@@ -307,19 +323,20 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
       tds: tds.ofRow(r.id),
       bomLines: Array.isArray(r.bom) ? r.bom.length : 0, status: r.status, appliedMaterialNumber: r.appliedMaterialNumber, decisionReason: r.decisionReason,
     }));
-    const pending = rows.filter((r) => r.status === 'PENDING_APPROVAL').length;
+    const pendingRows = rows.filter((r) => r.status === 'PENDING_APPROVAL').length;
     const { drums, cableDrums } = drumViewsOf(b, drumState);
     // Everything of the batch that still waits for a decision: cable rows, drum rows and cable drum lists.
-    const waitingItems = pending + [...drums, ...cableDrums].filter((x) => x.status === 'PENDING_APPROVAL').length;
+    const waitingItems = pendingRows + [...drums, ...cableDrums].filter((x) => x.status === 'PENDING_APPROVAL').length;
     return {
       id: b.id, fileName: b.fileName, uploadedByName: b.uploadedByName, uploadedByYou: b.uploadedByUserId === actor.id, createdAt: b.createdAt.toISOString(), status: b.status,
       decidedByName: b.decidedByName, decidedAt: b.decidedAt ? b.decidedAt.toISOString() : null, decisionReason: b.decisionReason,
       canDecide: gate.allowed && waitingItems > 0,
-      pendingRows: pending, readNotes: readNotesOf(b.readNotes, waitingItems), rows,
+      quotation: b.inquiry ? { inquiryId: b.inquiry.id, inquiryNumber: b.inquiry.inquiryNumber, customerName: b.inquiry.customerName } : null,
+      pendingRows, readNotes: readNotesOf(b.readNotes, waitingItems), rows,
       ...(drums.length ? { drums } : {}),
       ...(cableDrums.length ? { cableDrums } : {}),
       unmatchedTds: tds.unmatchedOf(b),
-      canChangeTds: pending > 0 && (b.uploadedByUserId === actor.id || canUploadCableImport(rolesOf(actor))),
+      canChangeTds: pendingRows > 0 && (b.uploadedByUserId === actor.id || canUploadCableImport(rolesOf(actor))),
     };
   });
   return { quotationCables: await cablesWaitingOnQuotations(prisma), canAddToMaster: ownUploadAllowed && decisionGateOf(actor, null, true).allowed, batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === 'APPROVED_NOT_APPLIED') };
@@ -339,6 +356,7 @@ export async function reviewCableImport(batchId: string, actor: RequestActor): P
   // A code only a stored change still names (a line removed by a decided row) has no description to show.
   const descriptions = await rawMaterialsOf(prisma, [...batch.rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)), ...[...currentBom.values()].flat().map((l) => l.rawMaterialCode)]);
   const rawMaterials = new Set(descriptions.keys());
+  const pending = await pendingMasters(prisma, batch.rows);
   const drumState = await drumLiveState(prisma, [batch]);
   const { drums, cableDrums } = drumReviewsOf(batch, drumState);
   return {
@@ -357,11 +375,11 @@ export async function reviewCableImport(batchId: string, actor: RequestActor): P
         },
         cable ? { cable, bom: currentBom.get(master!.toUpperCase()) ?? [] } : null,
         descriptions,
-        master,
+        pending.masterFor(r, master),
         rawMaterials,
       );
       const files = tdsByRow.get(r.id) ?? [];
-      const tdsWhy = tdsBlockers(files).map((why) => `Cannot be approved: ${why}`);
+      const tdsWhy = [...(r.status === 'PENDING_APPROVAL' ? pending.blockers(r) : []), ...tdsBlockers(files)].map((why) => `Cannot be approved: ${why}`);
       return {
         ...row,
         ...(tdsWhy.length ? { blockers: [...(row.blockers ?? []), ...tdsWhy] } : {}),
@@ -472,10 +490,12 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
       const masters = await masterNumbersOf(tx, rows.map((r) => r.materialNumber));
       const rawMaterials = new Set((await rawMaterialsOf(tx, rows.flatMap((r) => stagedBomOf(r.bom).map((l) => l.rawMaterialCode)))).keys());
       const tds = await waitingTdsByRow(tx, rows.map((r) => r.id));
+      const pending = await pendingMasters(tx, rows);
       const refused = rows.flatMap((row) => {
         const master = masters.get(row.materialNumber.toUpperCase()) ?? null;
         return [
-          ...importApprovalBlockers({ materialNumber: row.materialNumber, existingMaterial: row.existingMaterial, values: stagedValuesOf(row.params), bom: stagedBomOf(row.bom) }, master, rawMaterials),
+          ...importApprovalBlockers({ materialNumber: row.materialNumber, existingMaterial: row.existingMaterial, values: stagedValuesOf(row.params), bom: stagedBomOf(row.bom) }, pending.masterFor(row, master), rawMaterials),
+          ...pending.blockers(row),
           ...tdsBlockers(tds.get(row.id) ?? []),
         ]
           .map((why) => `Row ${row.sheetRow} (${row.materialNumber}) cannot be approved: ${why}`);
@@ -493,6 +513,7 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
           if (bomSignature(nowBom) !== bomSignature(seenBom.get(key))) throw issue('CONFLICT', CHANGED_SINCE_SEEN_MESSAGE);
         }
         const applied = await applyImportRowToExistingCable(tx, { ...row, materialNumber }, approver, { fileName: batch.fileName });
+        await followApprovedProposal(tx, row.id, materialNumber);
         await tx.cableImportRow.update({ where: { id: row.id }, data: { status: 'APPROVED_APPLIED', appliedMaterialNumber: materialNumber, ...stamp } });
         const files = (tds.get(row.id) ?? []).map((file) => ({ file, materialNumber }));
         await approveRowTds(tx, files, stamp);
@@ -500,7 +521,8 @@ export async function decideCableImport(batchId: string, body: { decision?: unkn
         out.versioned.push({ materialNumber, versionNo: applied.versionNo, changedFields: applied.changedFields });
       }
       const fresh = rows.filter((r) => !r.existingMaterial);
-      await createImportedCables(tx, fresh, actor, batch.fileName);
+      await publishQuotationCables(tx, fresh.filter((r) => pending.isOwn(r)), actor);
+      await createImportedCables(tx, fresh.filter((r) => !pending.isOwn(r)), actor, batch.fileName);
       if (fresh.length) {
         const ids = fresh.map((r) => r.id);
         await tx.cableImportRow.updateMany({ where: { id: { in: ids } }, data: { status: 'APPROVED_APPLIED', ...stamp } });

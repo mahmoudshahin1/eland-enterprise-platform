@@ -83,8 +83,10 @@ export async function resolveEffectiveBomVersion(materialNumber: string, costing
 /** The alarm text for a pinned BOM version that is no longer approved (null when it is). Costing shows it and goes on. */
 export async function pinnedBomVersionAlarm(materialNumber: string, versionNo: number | null | undefined): Promise<string | null> {
   if (versionNo == null) return null;
-  const row = await prismaOrThrow().bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo }, select: { status: true } });
+  const row = await prismaOrThrow().bomVersion.findFirst({ where: { cableMaterialNumber: materialNumber, versionNo }, select: { status: true, cableVersions: { where: { status: 'PROPOSED' }, select: { id: true }, take: 1 } } });
   if (!row || ['APPROVED', 'PUBLISHED'].includes(row.status)) return null;
+  // The BOM a quotation brought and that waits for the master: the quotation goes on with it, and its line says so.
+  if (row.status === 'DRAFT' && row.cableVersions.length > 0) return null;
   return `ALARM: BOM version ${versionNo} of ${materialNumber} is ${row.status.toLowerCase()} now. The line was made with it, so it is read as it was; please check it.`;
 }
 

@@ -28,6 +28,56 @@ export interface UploadedCableFile {
   contentBase64: string;
 }
 
+/** A cable read from C2 files (or found by its number) on a quotation, to review before it is added. */
+export interface ReviewCable {
+  materialNumber: string;
+  fileName: string | null;
+  description: string | null;
+  weightKgKm: number | null;
+  diameterMm: number | null;
+  sumKg: number;
+  lines: Array<{ code: string; description: string | null; quantity: number; uom: string; isNew: boolean }>;
+  state: 'NEW' | 'IN_MASTER' | 'IN_MASTER_DIFFERS' | 'CHECK';
+  reasons: string[];
+  note: string | null;
+  difference: {
+    added: Array<{ code: string; quantity: number; uom: string }>;
+    removed: Array<{ code: string; quantity: number; uom: string }>;
+    changed: Array<{ code: string; uom: string; from: number; to: number }>;
+    weight: { from: number; to: number } | null;
+    diameter: { from: number; to: number } | null;
+  } | null;
+  waiting: boolean;
+  tdsFileName: string | null;
+  itemId: string | null;
+  lengthMeters: number | null;
+}
+
+export interface ReviewItem {
+  id: string;
+  itemNo: number;
+  text: string;
+  lengthMeters: number | null;
+}
+
+export interface CableUploadReview {
+  cables: ReviewCable[];
+  items: ReviewItem[];
+  unusedFiles: Array<{ fileName: string; reason: string }>;
+}
+
+export interface ReviewedCableInput {
+  materialNumber: string;
+  description: string | null;
+  weightKgKm: number | null;
+  diameterMm: number | null;
+  lines: Array<{ code: string; description: string | null; quantity: number; uom: string }>;
+  useBom: 'MASTER' | 'FILE';
+  itemId: string | null;
+  lengthMeters: number;
+  tolerancePercent: number | null;
+}
+
 export interface BrowseCable {
   materialNumber: string;
   itemCode: string;
@@ -178,6 +228,14 @@ export const cableLibraryApi = {
   /** Names the cable the manager reviewed: a cable saved again since is refused (409, reload). */
   approveNewCable: (token: string, inquiryId: string, lineId: string, reviewed: { materialNumber: string; builtAt: string | null; cableUpdatedAt?: string | null }) =>
     httpClient.post<TechnicalQuotation>(`${BASE}/quotations/${id(inquiryId)}/lines/${id(lineId)}/new-cable/approve`, reviewed, { token }),
+  /** Reads C2's BOM files for review; `tdsNames` are matched by name. Nothing is written. */
+  readCables: (token: string, inquiryId: string, files: UploadedCableFile[], tdsNames: string[]) =>
+    httpClient.post<CableUploadReview>(`${BASE}/quotations/${id(inquiryId)}/cables/read`, { files, tdsNames }, { token }),
+  findCables: (token: string, inquiryId: string, numbers: string) => httpClient.post<CableUploadReview>(`${BASE}/quotations/${id(inquiryId)}/cables/find`, { numbers }, { token }),
+  addCables: (token: string, inquiryId: string, cables: ReviewedCableInput[]) =>
+    httpClient.post<{ added: Array<{ materialNumber: string; lineId: string; lineNumber: number; waits: boolean }>; technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/cables/add`, { cables }, { token }),
+  addCableTds: (token: string, inquiryId: string, lineId: string, file: UploadedCableFile) =>
+    httpClient.post<{ technical: TechnicalQuotation }>(`${BASE}/quotations/${id(inquiryId)}/cables/${id(lineId)}/tds`, file, { token }),
   addInBulk: (token: string, inquiryId: string, cables: BulkCableInput[], files: UploadedCableFile[]) =>
     httpClient.post<{ added: number; failed: Array<{ position: number; description: string; reason: string }>; technical: TechnicalQuotation }>(
       `${BASE}/quotations/${id(inquiryId)}/lines/bulk`,

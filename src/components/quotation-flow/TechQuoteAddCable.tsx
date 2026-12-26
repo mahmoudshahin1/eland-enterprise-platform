@@ -9,10 +9,11 @@ import { readCableParameters } from '../../domain/cableLibrary/cableParameters';
 import { CableMasterBrowser } from '../cable-build/CableMasterBrowser';
 import { CableSpecRematchPanel } from '../cable-build/CableSpecRematchPanel';
 import { CableFileImport } from '../cable-build/CableFileImport';
+import { QuotationCableUpload } from './cable-upload/QuotationCableUpload';
 import { specDraftFrom, type CableSpecDraft } from '../cable-build/CableSpecForm';
 
 type CableHit = CableSearchResult['cables'][number];
-type Tab = 'all' | 'specs' | 'file';
+type Tab = 'c2' | 'all' | 'specs' | 'file';
 
 // The parameter configurator is large; it loads only when the engineer opens it.
 const CableConfiguratorV2 = lazy(() =>
@@ -49,7 +50,8 @@ export interface TechQuoteAddCableProps {
 /**
  * Add cable / Build cable. Choose from every Cable Master cable; or enter the specs (tolerance included),
  * Rematch against the whole library with match % and differences and use a match or keep it as a new cable;
- * or upload files, in bulk (each cable a line) or one design file per cable. Build via Parameters opens the
+ * or upload files, in bulk (each cable a line) or one design file per cable. C2 cables takes the BOM and TDS files C2 made, or cables of the
+ * master by their numbers. Build via Parameters opens the
  * configurator. Only technical fields are shown.
  */
 export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inquiryId, adverseConnected, onAdded, onClose }) => {
@@ -124,12 +126,14 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
         activeId={tab}
         onChange={(id) => setTab(id as Tab)}
         items={[
+          { id: 'c2', label: 'C2 cables' },
           { id: 'all', label: 'All cables' },
           { id: 'specs', label: 'Specs & Rematch' },
           { id: 'file', label: 'Upload files' },
         ]}
       />
-      <div className="flex flex-wrap items-end gap-3 text-[13px]">
+      {tab === 'c2' && <QuotationCableUpload token={token} inquiryId={inquiryId} onAdded={onAdded} />}
+      {tab !== 'c2' && <div className="flex flex-wrap items-end gap-3 text-[13px]">
         <label>
           <span className="block text-[11px] uppercase text-slate-500">Required length (m)</span>
           <input type="number" min={1} aria-label="Required length" className="w-32 border border-[#ccdcec] px-2 py-1 text-right tabular-nums" value={length} onChange={(e) => setLength(e.target.value)} />
@@ -139,7 +143,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
           <input type="number" min={0} max={100} aria-label="Length tolerance" className="w-24 border border-[#ccdcec] px-2 py-1 text-right tabular-nums" value={tolerance} onChange={(e) => setTolerance(e.target.value)} />
         </label>
         {tab === 'file' && <span className="text-[12px] text-slate-500">Uploaded cables use the length and tolerance read from the file.</span>}
-      </div>
+      </div>}
 
       {tab === 'all' && (
         <>

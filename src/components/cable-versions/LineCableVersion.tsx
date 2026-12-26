@@ -20,6 +20,14 @@ export const LineCableVersion: React.FC<{
   const [error, setError] = useState<string | null>(null);
   if (!info || !line.materialNumber) return null;
 
+  if (info.proposed) {
+    return (
+      <p className="text-slate-600" data-testid="line-cable-version-proposed">
+        <span className="font-semibold text-[#002f60]">Design uploaded on this quotation.</span> The Cable Master keeps its own until a manager or Section Head adds this one.
+      </p>
+    );
+  }
+
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setBusy(true);
     setError(null);

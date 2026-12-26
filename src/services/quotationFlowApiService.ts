@@ -447,7 +447,7 @@ export interface TechnicalLine {
   lineNumber: number;
   materialNumber: string | null;
   /** R13-10A: the cable version the line is made with, and whether a newer one exists. Null for a line without a Cable Master cable. */
-  cableVersion?: { versionNo: number; latestVersionNo: number; isLatest: boolean; validFrom: string; validTo: string | null } | null;
+  cableVersion?: { versionNo: number; latestVersionNo: number; isLatest: boolean; /** Uploaded on this quotation, not in the Cable Master yet. */ proposed?: boolean; validFrom: string; validTo: string | null } | null;
   itemCode: string | null;
   customerCode: string | null;
   description: string | null;
@@ -490,6 +490,8 @@ export interface TechnicalLine {
   engineering?: TechnicalLineEngineering;
   /** The new cable built on this line (waiting for the Technical Office manager, or approved). */
   newCable?: TechnicalLineNewCable | null;
+  /** The cable or BOM uploaded on this quotation: it waits for the Cable Master, or was returned (with the reason). */
+  masterState?: { state: 'NOT_IN_MASTER' | 'NEW_BOM_WAITING' | 'RETURNED'; reason: string | null } | null;
 }
 
 export interface TechnicalLineNewCable {

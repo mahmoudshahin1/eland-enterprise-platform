@@ -464,6 +464,8 @@ export interface CableImportBatchView {
   decisionReason: string | null;
   /** Whether the viewer may approve or reject: Technical Office managers and Section Heads, their own upload included. */
   canDecide: boolean;
+  /** The quotation it was uploaded on, which goes on meanwhile; null when uploaded on the Cable import page. */
+  quotation?: { inquiryId: string; inquiryNumber: string; customerName: string } | null;
   pendingRows: number;
   /** What the upload did not read (columns the template does not know). */
   readNotes?: string[];

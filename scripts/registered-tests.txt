@@ -138,6 +138,7 @@ src/components/quotation-flow/TechQuoteLagging.dom.test.tsx
 src/components/quotation-flow/TechQuoteLineCablePanel.dom.test.tsx
 src/components/quotation-flow/TechQuoteModels.test.tsx
 src/components/quotation-flow/TechQuoteNewCable.dom.test.tsx
+src/components/quotation-flow/cable-upload/QuotationCableUpload.dom.test.tsx
 src/components/quotation-flow/TechQuotePacking.dom.test.tsx
 src/components/quotation-flow/TechQuotePageButtons.db.test.tsx
 src/components/quotation-flow/TechQuoteUnsavedGuard.dom.test.tsx
@@ -189,6 +190,7 @@ src/domain/cableConfigurator/mappingCompleteness.test.ts
 src/domain/cableConstructionFill.test.ts
 src/domain/cableLibrary/cableCandidates.test.ts
 src/domain/cableLibrary/bomFileReader.test.ts
+src/domain/cableLibrary/cableUploadReview.test.ts
 src/domain/cableLibrary/cableImport.test.ts
 src/domain/cableLibrary/cableImportReview.test.ts
 src/domain/cableLibrary/cableLibrary.test.ts
@@ -489,6 +491,7 @@ src/server/cableLibrary/cableImportWorkbook.test.ts
 src/server/cableLibrary/cableLibrary.db.test.ts
 src/server/cableLibrary/cableMatching.db.test.ts
 src/server/cableLibrary/quotationNewCable.db.test.ts
+src/server/cableLibrary/quotationCableUpload.db.test.ts
 src/server/cableVersions/cableVersions.db.test.ts
 src/server/cableVersions/cableVersionsSecondReview.db.test.ts
 src/server/catalogCountConsistency.test.ts

@@ -18,6 +18,10 @@
  *   POST /quotations/:inquiryId/lines/:lineId/use      "Use this" from a rematch
  *   GET  /quotations/:inquiryId/lines/:lineId/cable-version               the cable version the line uses, the latest, and what differs (R13-10A)
  *   POST /quotations/:inquiryId/lines/:lineId/cable-version/use-latest    "Use latest": { expectedLatestVersionNo } (the engineer has seen the difference)
+ *   POST /quotations/:inquiryId/cables/read            read the BOM files of C2 for review: { files, tdsNames }; writes nothing
+ *   POST /quotations/:inquiryId/cables/find            the same for cables of the master by number: { numbers }
+ *   POST /quotations/:inquiryId/cables/add             add the reviewed cables: { cables }
+ *   POST /quotations/:inquiryId/cables/:lineId/tds     the TDS of an added cable: { fileName, contentBase64 }
  *   POST /quotations/:inquiryId/lines/bulk             add the cables of an uploaded file as lines
  *   POST /quotations/:inquiryId/lines/:lineId/new-cable          save a custom line's cable as a new cable (waits for the manager)
  *   POST /quotations/:inquiryId/lines/:lineId/new-cable/approve  the Technical Office manager approves it
@@ -41,6 +45,7 @@ import {
 import { getVipBuildGroup, vipCablePrefill } from './vipCableBuildService';
 import { bindSearchedCable, libraryReadApprovedOnly, searchCables } from './cableSearchService';
 import { acceptExactItemProposals, bindItemProposal, listItemProposals, readItemListNow, refreshItemProposals } from './cableProposalService';
+import { addCableTds, addReviewedCables, reviewCableFiles, reviewCableNumbers } from './quotationCableUpload';
 import { approveQuotationLineCable, buildQuotationLineCable } from './quotationNewCableService';
 import { describeLineCableVersion, useLatestCableVersionOnLine } from '../cableVersions/cableVersionLineService';
 import type { CableLibraryContext } from './cableLibraryRepository';
@@ -129,6 +134,10 @@ cableLibraryRouter.post(
 );
 cableLibraryRouter.put('/quotations/:inquiryId/lines/:lineId/colour', route((req, actor) => saveQuotationLineColour(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
 cableLibraryRouter.put('/quotations/:inquiryId/lines/:lineId/spec', route((req, actor) => saveQuotationLineSpec(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/cables/read', route((req, actor) => reviewCableFiles(req.params.inquiryId, req.body || {}, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/cables/find', route((req, actor) => reviewCableNumbers(req.params.inquiryId, req.body || {}, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/cables/add', route((req, actor) => addReviewedCables(req.params.inquiryId, req.body || {}, actor)));
+cableLibraryRouter.post('/quotations/:inquiryId/cables/:lineId/tds', route((req, actor) => addCableTds(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
 cableLibraryRouter.post('/quotations/:inquiryId/lines/bulk', route((req, actor) => addQuotationCablesInBulk(req.params.inquiryId, req.body || {}, actor)));
 cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/use', route((req, actor) => useCableMatchOnLine(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));
 cableLibraryRouter.post('/quotations/:inquiryId/lines/:lineId/new-cable', route((req, actor) => buildQuotationLineCable(req.params.inquiryId, req.params.lineId, req.body || {}, actor)));

@@ -70,7 +70,7 @@ import {
 } from '../domain/technicalOfficeLine';
 import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
-import { quotationWaitsForMaster } from './cableLibrary/quotationCableUse';
+import { lineMasterStates, quotationWaitsForMaster } from './cableLibrary/quotationCableUse';
 import { mayAddCablesToMaster } from './cableLibrary/cableMasterRights';
 import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { pendingCableFor } from './bomAccess';
@@ -286,6 +286,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
     const master = cableOf(l);
     return { id: l.id, materialNumber: l.materialNumber, engineering: technicalLineEngineering({ masterDiameterMm: master?.diameter, masterWeightKgPerKm: master?.weight, configurationPayload: l.configurationPayload, description: l.cableDescription }) };
   }));
+  const masterStates = await lineMasterStates(prisma, inquiry.id);
   const newCables = await loadPendingNewCables(inquiry, inquiry.lines.map((l) => ({ lineId: l.id, record: readLineNewCable(l.configurationPayload) })));
   const drumCodes = [
     ...new Set(inquiry.lines.flatMap((l) => (parseInquiryDrumSchedule(l.drumSchedule)?.rows ?? []).map((r) => r.drumCode)).filter(Boolean)),
@@ -384,7 +385,7 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         materialNumber: l.materialNumber,
         /** R13-10A: the cable version this line is made with, and whether a newer one exists (the engineer may "Use latest" after seeing the difference). */
         cableVersion: cableVersion
-          ? { versionNo: cableVersion.versionNo, latestVersionNo: cableVersion.latestVersionNo, isLatest: cableVersion.isLatest, validFrom: cableVersion.validFrom, validTo: cableVersion.validTo }
+          ? { versionNo: cableVersion.versionNo, latestVersionNo: cableVersion.latestVersionNo, isLatest: cableVersion.isLatest, proposed: cableVersion.proposed, validFrom: cableVersion.validFrom, validTo: cableVersion.validTo }
           : null,
         itemCode: l.itemCode || cable?.itemCode || null,
         customerCode: l.customerCode,
@@ -412,6 +413,8 @@ export async function getTechnicalOfficeQuotation(inquiryId: string, actor: Requ
         isCustom: !l.materialNumber,
         // The new cable built on this line (waiting for the manager, or approved), with what the engineer saved.
         newCable: lineNewCableView(l.id, readLineNewCable(l.configurationPayload), newCables, actor),
+        /** A cable or a BOM uploaded on this quotation that waits for the Cable Master, or was returned; null when nothing waits. */
+        masterState: masterStates.get(l.id) ?? null,
         technicalOffer: engineerFile ? withoutKind(engineerFile) : null,
         approvedTds: approvedTdsView(approvedTds.get(l.id)),
         /** R13-14.6: the cable's approved default drum and length per drum, offered when nothing is entered; or null. */

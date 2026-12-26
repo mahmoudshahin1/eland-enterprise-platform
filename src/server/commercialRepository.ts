@@ -2226,6 +2226,7 @@ export async function duplicateInquiryLine(inquiryId: string, lineId: string, ac
       materialNumber: leaveCable ? null : line.materialNumber,
       // R13-10A: a copied line keeps the cable version of the line it was copied from.
       cableVersionId: leaveCable ? null : line.cableVersionId,
+      cableImportRowId: leaveCable ? null : line.cableImportRowId,
       customerCode: line.customerCode,
       itemCode: line.itemCode,
       cableDescription: line.cableDescription,

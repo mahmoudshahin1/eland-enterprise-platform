@@ -8,8 +8,8 @@
 
 import { appendServerAudit } from './serverAudit';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
-import { linesUsingPendingCable } from './cableLibrary/quotationCableUse';
-import { isQuotableCableApproval, lineNewCablePending, pendingCableOnLine, newCableAwaitingApprovalMessage } from '../domain/cableLibrary/lineNewCable';
+import { linesWithOwnPendingCable, quotationWaitsForMaster } from './cableLibrary/quotationCableUse';
+import { isQuotableCableApproval, lineNewCablePending, newCableAwaitingApprovalMessage } from '../domain/cableLibrary/lineNewCable';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { FINISH_ACTIONS as FINISH_ACTION_NAMES, cairoWeekStartYmd, shiftYmd } from '../domain/technicalOfficeMetrics';
 import { Prisma, type QuotationMarketRegion, type QuotationPriority } from '@prisma/client';
@@ -338,7 +338,8 @@ export async function linesWithNewCableAwaitingApproval(
     orderBy: { lineNumber: 'asc' },
     select: { id: true, lineNumber: true, materialNumber: true, configurationPayload: true },
   });
-  const usableHere = await linesUsingPendingCable(db, inquiryId, lines);
+  const ownHere = await linesWithOwnPendingCable(db, inquiryId, lines);
+  const waits = ownHere.size > 0 && (await quotationWaitsForMaster());
   const materials = [...new Set(lines.map((l) => l.materialNumber).filter((m): m is string => Boolean(m)))];
   const notQuotable = new Map(
     (materials.length
@@ -350,9 +351,9 @@ export async function linesWithNewCableAwaitingApproval(
   );
   return lines.flatMap((l): Array<{ lineNumber: number; materialNumber: string; approvalStatus: string; onLine: boolean }> => {
     if (l.materialNumber) {
-      const status = usableHere.has(l.id) ? undefined : notQuotable.get(l.materialNumber);
+      const status = ownHere.has(l.id) && !waits ? undefined : notQuotable.get(l.materialNumber);
       // A cable built here waits only when Administration says so, and then for the manager.
-      return status ? [{ lineNumber: l.lineNumber, materialNumber: l.materialNumber, approvalStatus: status, onLine: pendingCableOnLine(l) === null }] : [];
+      return status ? [{ lineNumber: l.lineNumber, materialNumber: l.materialNumber, approvalStatus: status, onLine: !ownHere.has(l.id) }] : [];
     }
     const pending = lineNewCablePending(l.configurationPayload);
     return pending

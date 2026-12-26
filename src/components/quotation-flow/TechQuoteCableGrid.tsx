@@ -83,6 +83,14 @@ export interface TechQuoteCableGridProps {
   renderLineExtra?: (line: TechnicalLine) => React.ReactNode;
 }
 
+/** What the cable or the BOM uploaded on this quotation waits for in the Cable Master. The quotation goes on with it. */
+const LineMasterMark: React.FC<{ state: NonNullable<TechnicalLine['masterState']> }> = ({ state }) =>
+  state.state === 'RETURNED' ? (
+    <span className="inline-flex flex-wrap items-center gap-1"><Badge tone="error">Returned</Badge>{state.reason && <span className="text-[11px] font-normal text-[#9a3412]">{state.reason}</span>}</span>
+  ) : (
+    <Badge tone="warning">{state.state === 'NEW_BOM_WAITING' ? 'New BOM, not in master yet' : 'Not in master yet'}</Badge>
+  );
+
 const COLUMNS = [
   'Cable & Specs',
   'Required length',
@@ -202,6 +210,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                         <span className="text-[11px] font-normal text-slate-500">({line.materialNumber})</span>
                       )}
                       {line.newCable?.status === 'PENDING_APPROVAL' && <Badge tone="warning">Not in master yet</Badge>}
+                      {line.masterState && <LineMasterMark state={line.masterState} />}
                       {line.cableVersion && (
                         <span
                           className="inline-flex border border-[#ccdcec] px-1.5 py-0.5 text-[11px] font-normal text-slate-700"

@@ -19,7 +19,8 @@ export interface CableVersionView {
   id: string;
   materialNumber: string;
   versionNo: number;
-  status: 'CURRENT' | 'SUPERSEDED';
+  /** PROPOSED: a quotation uses it, the Cable Master does not. */
+  status: 'CURRENT' | 'SUPERSEDED' | 'PROPOSED';
   validFrom: string;
   validTo: string | null;
   reason: string;
@@ -44,7 +45,7 @@ export function toCableVersionView(row: VersionRow): CableVersionView {
     id: row.id,
     materialNumber: row.cableMaterialNumber,
     versionNo: row.versionNo,
-    status: row.validTo === null ? 'CURRENT' : 'SUPERSEDED',
+    status: row.status === 'PROPOSED' ? 'PROPOSED' : row.validTo === null ? 'CURRENT' : 'SUPERSEDED',
     validFrom: row.validFrom.toISOString(),
     validTo: row.validTo ? row.validTo.toISOString() : null,
     reason: row.reason,
@@ -151,6 +152,8 @@ export interface LineCableVersionInfo {
   versionNo: number;
   latestVersionNo: number;
   isLatest: boolean;
+  /** The line uses a design uploaded on its quotation, not in the Cable Master yet. */
+  proposed: boolean;
   validFrom: string;
   validTo: string | null;
   snapshot: CableSnapshot;
@@ -169,7 +172,7 @@ export async function lineCableVersionInfo(
   if (pinnedIds.length === 0) return out;
   const materials = [...new Set(lines.map((l) => l.materialNumber).filter((v): v is string => Boolean(v)))];
   const [pinned, current] = await Promise.all([
-    client.cableVersion.findMany({ where: { id: { in: pinnedIds } }, select: { id: true, cableMaterialNumber: true, versionNo: true, validFrom: true, validTo: true, snapshot: true } }),
+    client.cableVersion.findMany({ where: { id: { in: pinnedIds } }, select: { id: true, cableMaterialNumber: true, versionNo: true, status: true, validFrom: true, validTo: true, snapshot: true } }),
     client.cableVersion.findMany({ where: { cableMaterialNumber: { in: materials }, validTo: null }, select: { cableMaterialNumber: true, versionNo: true } }),
   ]);
   const pinnedById = new Map(pinned.map((p) => [p.id, p]));
@@ -183,6 +186,7 @@ export async function lineCableVersionInfo(
       versionNo: p.versionNo,
       latestVersionNo: latest,
       isLatest: p.versionNo === latest,
+      proposed: p.status === 'PROPOSED',
       validFrom: p.validFrom.toISOString(),
       validTo: p.validTo ? p.validTo.toISOString() : null,
       snapshot: readCableSnapshot(p.snapshot),

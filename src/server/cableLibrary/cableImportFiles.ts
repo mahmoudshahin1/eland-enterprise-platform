@@ -11,7 +11,7 @@ import type { RequestActor } from '../auth';
 import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
 import { IMPORT_BOM_COLUMNS, IMPORT_CABLES_SHEET, IMPORT_CABLE_COLUMNS, canUploadCableImport, type ImportCableColumn } from '../../domain/cableLibrary/cableImport';
-import { readBomGrids, type ReadBomCable } from '../../domain/cableLibrary/bomFileReader';
+import { readBomGrids, type ReadBomCable, type ReadBomLine } from '../../domain/cableLibrary/bomFileReader';
 import { readCableParameters } from '../../domain/cableLibrary/cableParameters';
 import { matchTdsFile } from '../../domain/cableLibrary/tdsFileMatch';
 import type { ImportCell } from '../../domain/cableLibrary/importCells';
@@ -67,7 +67,7 @@ function workbookOf(cables: Array<Partial<Record<ImportCableColumn, string | num
 }
 
 /** What the cable needs beyond a sure BOM to become a cable. */
-function missingFigures(cable: ReadBomCable, inMaster: boolean): string[] {
+export function missingFigures(cable: ReadBomCable, inMaster: boolean): string[] {
   if (inMaster) return [];
   return [
     ...(cable.description ? [] : ['The file gives no description.']),
@@ -87,32 +87,35 @@ function designOf(description: string): Partial<Record<ImportCableColumn, string
 
 const signatureOf = (c: ReadBomCable) => JSON.stringify([c.weightKgKm, c.diameterMm, c.lines.map((l) => `${l.code.toUpperCase()}|${l.quantity}|${l.uom}`).sort()]);
 
-/**
- * `acceptWeightOf`: the cables a person takes although their kg do not add up to the written weight. Only those are then read from the files,
- * and the approver sees both figures.
- */
-export async function uploadCableFiles(body: { files?: unknown; acceptWeightOf?: unknown }, actor: RequestActor): Promise<UploadedCableFiles> {
-  assertMayUpload(actor);
-  const sent = (Array.isArray(body.files) ? body.files : []) as Array<{ fileName?: unknown; contentBase64?: unknown }>;
+export interface ReadCableFile {
+  /** Every file the cable was found in. */
+  fileNames: string[];
+  cable: ReadBomCable;
+  /** It stands in several files or sheets with different figures. */
+  twice: boolean;
+}
+
+/** The raw material codes the system has, by upper case, as they are stored. */
+export async function storedMaterialCodes(): Promise<Map<string, string>> {
+  return new Map((await db().rawMaterial.findMany({ select: { code: true } })).map((m) => [m.code.toUpperCase(), m.code]));
+}
+
+/** Reads the Excel files C2 makes: each cable once, and the files that gave none with the reason. Nothing is written. */
+export async function readCableFiles(files: unknown, storedCode: ReadonlyMap<string, string>): Promise<{ cables: ReadCableFile[]; notRead: NotTakenCable[]; hash: string; count: number; template: { fileName?: unknown; contentBase64?: unknown } | null }> {
+  const sent = (Array.isArray(files) ? files : []) as Array<{ fileName?: unknown; contentBase64?: unknown }>;
   if (sent.length === 0) throw issue('VALIDATION_FAILED', 'Choose the Excel files.');
   if (sent.length > BOM_FILES_MAX) throw issue('VALIDATION_FAILED', `At most ${BOM_FILES_MAX} files are uploaded at once; ${sent.length} were sent.`);
-
-  const accepted = Array.isArray(body.acceptWeightOf) ? new Set(body.acceptWeightOf.map(String)) : null;
-
-  const prisma = db();
-  const materials = await prisma.rawMaterial.findMany({ select: { code: true } });
-  const storedCode = new Map(materials.map((m) => [m.code.toUpperCase(), m.code]));
   const known = new Set(storedCode.keys());
   const limits = {
     weightTolerance: (await getAdminSetting<number>('cables.bomWeightTolerancePercent')) / 100,
     m2Shortfall: (await getAdminSetting<number>('cables.m2WeightShortfallPercent')) / 100,
   };
-  const notTaken: NotTakenCable[] = [];
+  const notRead: NotTakenCable[] = [];
   const read: Array<{ fileName: string; cable: ReadBomCable }> = [];
   const hash = createHash('sha256');
   for (const file of sent) {
     const fileName = String(file.fileName ?? '').trim().slice(0, 200) || 'File without a name';
-    const leaveOut = (reason: string) => notTaken.push({ fileName, materialNumber: null, reasons: [reason] });
+    const leaveOut = (reason: string) => notRead.push({ fileName, materialNumber: null, reasons: [reason] });
     if (!/\.(xlsx|xlsm|xls)$/i.test(fileName)) { leaveOut('It is not an Excel file.'); continue; }
     const bytes = Buffer.from(String(file.contentBase64 ?? '').replace(/^data:[^;]+;base64,/, ''), 'base64');
     if (bytes.length === 0) { leaveOut('The file is empty.'); continue; }
@@ -126,51 +129,47 @@ export async function uploadCableFiles(body: { files?: unknown; acceptWeightOf?:
       continue;
     }
     if (workbook.SheetNames.some((n) => n.trim().toLowerCase() === IMPORT_CABLES_SHEET.toLowerCase())) {
-      if (sent.length === 1) return { ...(await uploadCableImport(file, actor)), notTaken: [], newMaterials: [] };
+      if (sent.length === 1) return { cables: [], notRead: [], hash: '', count: 1, template: file };
       leaveOut('It is the import template. Upload the template on its own.');
       continue;
     }
     const grids = workbook.SheetNames.map((n) => XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[n], { header: 1, defval: null, raw: true }));
     const result = readBomGrids(grids, known, limits);
     if (result.cables.length === 0) leaveOut(result.notes.join(' ') || 'The file is empty.');
-    for (const cable of result.cables) if (!accepted || accepted.has(cable.materialNumber)) read.push({ fileName, cable });
+    for (const cable of result.cables) read.push({ fileName, cable });
   }
-
   // The same cable in two files: the same content is one cable; different content is for a person.
   const byNumber = new Map<string, Array<(typeof read)[number]>>();
   for (const item of read) byNumber.set(item.cable.materialNumber, [...(byNumber.get(item.cable.materialNumber) ?? []), item]);
-  const inMaster = new Set((await prisma.cableMaster.findMany({ where: { materialNumber: { in: [...byNumber.keys()] } }, select: { materialNumber: true } })).map((c) => c.materialNumber));
-  const taken: ReadBomCable[] = [];
-  for (const [materialNumber, items] of byNumber) {
-    const [{ fileName, cable }] = items;
-    const twice = new Set(items.map((i) => signatureOf(i.cable))).size > 1;
-    const missing = missingFigures(cable, inMaster.has(materialNumber));
-    const accept = !twice && missing.length === 0 && cable.onlyWeightDiffers;
-    if (accept && accepted) {
-      taken.push({ ...cable, note: `${cable.reasons.join(' ')} Taken by ${actor.name || 'the uploader'} as it is.` });
-      continue;
-    }
-    const reasons = twice
-      ? [`It is in ${items.length} files or sheets with different figures.`]
-      : [...cable.reasons, ...missing];
-    if (reasons.length) notTaken.push({ fileName: [...new Set(items.map((i) => i.fileName))].join(', '), materialNumber, reasons, ...(accept ? { canAccept: true } : {}) });
-    else taken.push(cable);
-  }
-  if (taken.length === 0) {
-    const why = notTaken.slice(0, 5).map((n) => `${n.materialNumber ?? n.fileName}: ${n.reasons.join(' ')}`).join(' ');
-    throw issue('VALIDATION_FAILED', `No cable could be taken from the files. ${why}${notTaken.length > 5 ? ` (and ${notTaken.length - 5} more)` : ''}`, { notTaken });
-  }
+  const cables = [...byNumber.values()].map((items): ReadCableFile => ({
+    cable: items[0].cable, fileNames: [...new Set(items.map((i) => i.fileName))], twice: new Set(items.map((i) => signatureOf(i.cable))).size > 1,
+  }));
+  return { cables, notRead, hash: hash.digest('hex'), count: sent.length, template: null };
+}
 
+export const TWICE_REASON = 'It is in several files or sheets with different figures.';
+
+export interface CableToStage {
+  materialNumber: string;
+  description: string | null;
+  lines: readonly ReadBomLine[];
+  weightKgKm: number | null;
+  diameterMm: number | null;
+  note?: string | null;
+}
+
+/** The tables, the new materials and the notes of these cables, for stageCableImport. Codes take the spelling the system has. */
+export function sourceOfCables(cables: readonly CableToStage[], storedCode: ReadonlyMap<string, string>, inMaster: ReadonlySet<string>) {
   const newMaterials = new Map<string, string>();
   const spelling = new Map(storedCode);
-  const bom = taken.flatMap((cable) => cable.lines.map((l): [string, string, number, string] => {
+  const bom = cables.flatMap((cable) => cable.lines.map((l): [string, string, number, string] => {
     const key = l.code.toUpperCase();
     if (!spelling.has(key)) spelling.set(key, l.code);
     const code = spelling.get(key)!;
     if (!storedCode.has(key) && !newMaterials.get(code)) newMaterials.set(code, l.description ?? '');
     return [cable.materialNumber, code, l.quantity, l.uom];
   }));
-  const rows = taken.map((c) => ({
+  const rows = cables.map((c) => ({
     ...(inMaster.has(c.materialNumber) ? {} : designOf(c.description!)),
     'Material No.': c.materialNumber,
     // An existing cable keeps its own text when the file gives none.
@@ -178,20 +177,49 @@ export async function uploadCableFiles(body: { files?: unknown; acceptWeightOf?:
     'Outer Diameter mm': c.diameterMm,
     'Weight kg/km': c.weightKgKm,
   }));
-  const staged = await stageCableImport(
-    {
-      fileName: sent.length === 1 ? String(sent[0].fileName).trim().slice(0, 200) : `${sent.length} BOM files`,
-      fileHash: hash.digest('hex'),
-      workbook: workbookOf(rows, bom),
-      newMaterials,
-      notes: [
-        ...(newMaterials.size ? [`${newMaterials.size} new material${newMaterials.size === 1 ? '' : 's'}, added without a price when approved: ${[...newMaterials.keys()].join(', ')}.`] : []),
-        ...taken.filter((c) => c.note).map((c) => `${c.materialNumber}: ${c.note}`),
-      ],
-    },
-    actor
-  );
-  return { ...staged, notTaken, newMaterials: [...newMaterials.keys()] };
+  return {
+    workbook: workbookOf(rows, bom),
+    newMaterials,
+    notes: [
+      ...(newMaterials.size ? [`${newMaterials.size} new material${newMaterials.size === 1 ? '' : 's'}, added without a price when approved: ${[...newMaterials.keys()].join(', ')}.`] : []),
+      ...cables.filter((c) => c.note).map((c) => `${c.materialNumber}: ${c.note}`),
+    ],
+  };
+}
+
+/**
+ * `acceptWeightOf`: the cables a person takes although their kg do not add up to the written weight. Only those are then read from the files,
+ * and the approver sees both figures.
+ */
+export async function uploadCableFiles(body: { files?: unknown; acceptWeightOf?: unknown }, actor: RequestActor): Promise<UploadedCableFiles> {
+  assertMayUpload(actor);
+  const accepted = Array.isArray(body.acceptWeightOf) ? new Set(body.acceptWeightOf.map(String)) : null;
+  const storedCode = await storedMaterialCodes();
+  const read = await readCableFiles(body.files, storedCode);
+  if (read.template) return { ...(await uploadCableImport(read.template, actor)), notTaken: [], newMaterials: [] };
+  const cables = read.cables.filter((c) => !accepted || accepted.has(c.cable.materialNumber));
+  const notTaken = [...read.notRead];
+  const inMaster = new Set((await db().cableMaster.findMany({ where: { materialNumber: { in: cables.map((c) => c.cable.materialNumber) } }, select: { materialNumber: true } })).map((c) => c.materialNumber));
+  const taken: ReadBomCable[] = [];
+  for (const { cable, fileNames, twice } of cables) {
+    const missing = missingFigures(cable, inMaster.has(cable.materialNumber));
+    const accept = !twice && missing.length === 0 && cable.onlyWeightDiffers;
+    if (accept && accepted) {
+      taken.push({ ...cable, note: `${cable.reasons.join(' ')} Taken by ${actor.name || 'the uploader'} as it is.` });
+      continue;
+    }
+    const reasons = twice ? [TWICE_REASON] : [...cable.reasons, ...missing];
+    if (reasons.length) notTaken.push({ fileName: fileNames.join(', '), materialNumber: cable.materialNumber, reasons, ...(accept ? { canAccept: true } : {}) });
+    else taken.push(cable);
+  }
+  if (taken.length === 0) {
+    const why = notTaken.slice(0, 5).map((n) => `${n.materialNumber ?? n.fileName}: ${n.reasons.join(' ')}`).join(' ');
+    throw issue('VALIDATION_FAILED', `No cable could be taken from the files. ${why}${notTaken.length > 5 ? ` (and ${notTaken.length - 5} more)` : ''}`, { notTaken });
+  }
+  const source = sourceOfCables(taken, storedCode, inMaster);
+  const names = Array.isArray(body.files) ? (body.files as Array<{ fileName?: unknown }>) : [];
+  const staged = await stageCableImport({ fileName: read.count === 1 ? String(names[0].fileName).trim().slice(0, 200) : `${read.count} BOM files`, fileHash: read.hash, ...source }, actor);
+  return { ...staged, notTaken, newMaterials: [...source.newMaterials.keys()] };
 }
 
 /**

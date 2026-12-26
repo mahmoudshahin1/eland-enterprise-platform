@@ -1,7 +1,7 @@
 /** One uploaded file in the approval queue: its rows, what each would do, and (for who may) Approve and Reject. R13-9, R13-14.1. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { cableImportApi, type CableImportBatchView, type ImportCableDrumReview, type ImportDrumReview, type ImportRowReview } from '../../../services/cableImportApiService';
-import { flowErrorMessage } from '../../../services/quotationFlowApiService';
+import { flowErrorMessage, quotationFlowLinks } from '../../../services/quotationFlowApiService';
 import { cairoDateTime } from '../../../domain/cairoDateTime';
 import { CableImportApproveTds } from './CableImportApproveTds';
 import { CableImportChangeList } from './CableImportChangeList';
@@ -113,6 +113,11 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
         </div>
         <span className="border border-[#ccdcec] px-2 py-0.5 text-[12px] font-semibold" data-testid="cable-import-status">{STATUS_LABEL[b.status] ?? b.status}</span>
       </div>
+      {b.quotation && (
+        <p className="text-[12px] text-slate-600" data-testid="cable-import-quotation">
+          Uploaded on quotation <a className="font-semibold text-[#0050a2] underline" href={quotationFlowLinks.technicalOffice(b.quotation.inquiryId)}>{b.quotation.inquiryNumber}</a> of {b.quotation.customerName}. The quotation goes on meanwhile.
+        </p>
+      )}
       {hasDrums && <p className="text-[12px] text-slate-600" data-testid="cable-import-counts">In this file: {importCounts(b.rows.length, drums.length, lists.length)}</p>}
       {b.decidedAt && (
         <p className="text-[12px] text-slate-600">

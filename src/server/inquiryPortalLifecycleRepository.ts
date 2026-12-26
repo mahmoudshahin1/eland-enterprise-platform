@@ -86,6 +86,8 @@ function lineCreates(
     materialNumber: leaveCable ? null : line.materialNumber,
     // R13-10A: a revised version keeps the cable version its line was priced with.
     cableVersionId: leaveCable ? null : line.cableVersionId,
+    // What lets the line use a cable, or a BOM, that is not in the Cable Master yet.
+    cableImportRowId: leaveCable ? null : line.cableImportRowId,
     customerCode: line.customerCode,
     itemCode: line.itemCode,
     cableDescription: line.cableDescription,

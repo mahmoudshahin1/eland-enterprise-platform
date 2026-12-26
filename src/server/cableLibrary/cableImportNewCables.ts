@@ -28,31 +28,37 @@ const chunks = <T>(list: T[]): T[][] => Array.from({ length: Math.ceil(list.leng
 
 /**
  * The materials that came with the BOM files of these rows and that nobody loaded yet: added without a price, so Costing sees them as
- * missing prices. Copper and aluminium rods are recognised by the rule the raw material import uses. Returns the codes added.
+ * missing prices. `waiting`: they come with a quotation's cables and stay under review until those are added to the master. Copper and aluminium rods are recognised by the rule the raw material import uses. Returns the codes added.
  */
-export async function addNewMaterials(tx: Tx, rows: ReadonlyArray<{ bom: Prisma.JsonValue }>, actor: RequestActor, batchId: string): Promise<string[]> {
+export async function addNewMaterials(tx: Tx, rows: ReadonlyArray<{ bom: Prisma.JsonValue }>, actor: RequestActor, batchId: string, opts: { waiting?: boolean } = {}): Promise<string[]> {
   const wanted = new Map(rows.flatMap((row) => stagedBomOf(row.bom)).filter((l) => l.newMaterial !== undefined).map((l) => [l.rawMaterialCode, l]));
   if (wanted.size === 0) return [];
   const by = actor.name || actor.email || null;
+  // Those a quotation brought are confirmed with the cable that uses them.
+  if (!opts.waiting) await tx.rawMaterial.updateMany({ where: { code: { in: [...wanted.keys()] }, status: 'REVIEW' }, data: { status: 'ACTIVE' } });
   const there = new Set((await tx.rawMaterial.findMany({ where: { code: { in: [...wanted.keys()] } }, select: { code: true } })).map((m) => m.code));
   const data = [...wanted.values()].filter((l) => !there.has(l.rawMaterialCode)).map((l) => ({
     code: l.rawMaterialCode,
     description: l.newMaterial || l.rawMaterialCode,
     uom: l.uom,
     ...suggestedClassificationFromCode(l.rawMaterialCode, l.newMaterial, l.uom),
-    notes: `Added with a cable import approved by ${by ?? 'the Technical Office'}.`,
+    status: opts.waiting ? ('REVIEW' as const) : ('ACTIVE' as const),
+    notes: opts.waiting ? `Came with cables ${by ?? 'an engineer'} uploaded on a quotation.` : `Added with a cable import approved by ${by ?? 'the Technical Office'}.`,
     sourceBatch: `${IMPORT_BATCH_PREFIX}${batchId}`,
   }));
   await tx.rawMaterial.createMany({ data, skipDuplicates: true });
   return data.map((m) => m.code);
 }
 
-/** Creates the cables of rows that are all of one batch. The caller has checked that no number is in the Cable Master. */
-export async function createImportedCables(tx: Tx, rows: NewImportRow[], actor: RequestActor, fileName: string): Promise<void> {
+/**
+ * Creates the cables of rows that are all of one batch. The caller has checked that no number is in the Cable Master. `waiting`: for a
+ * quotation, seen by no customer and in no catalog until they are added.
+ */
+export async function createImportedCables(tx: Tx, rows: NewImportRow[], actor: RequestActor, fileName: string, opts: { waiting?: boolean } = {}): Promise<void> {
   if (rows.length === 0) return;
   const by = actor.name || actor.email || null;
   const source = `${IMPORT_BATCH_PREFIX}${rows[0].batchId}`;
-  await setCableVersionContext(tx, { by, reason: `Cable import ${fileName} approved`, batch: source });
+  await setCableVersionContext(tx, { by, reason: opts.waiting ? `Uploaded on quotation ${fileName}` : `Cable import ${fileName} approved`, batch: source });
   const number = (stored: string | undefined) => {
     const n = storedImportNumber(stored);
     return new Prisma.Decimal(n.ok && n.value !== null ? n.value : 0);
@@ -77,8 +83,8 @@ export async function createImportedCables(tx: Tx, rows: NewImportRow[], actor: 
       diameter: number(v['Outer Diameter mm']),
       weight: number(v['Weight kg/km']),
       uom: 'M',
-      approvalStatus: 'APPROVED',
-      visibilityScope: 'GLOBAL',
+      approvalStatus: opts.waiting ? 'PENDING_TO_APPROVAL' : 'APPROVED',
+      visibilityScope: opts.waiting ? 'CUSTOMER_ONLY' : 'GLOBAL',
       sourceBatch: source,
       createdBy: by,
       updatedBy: by,
