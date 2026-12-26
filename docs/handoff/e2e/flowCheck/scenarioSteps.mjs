@@ -84,7 +84,7 @@ async function s1(sc) {
   await sc.step('التسعير', 'اللي الكوستنج بيشوفه: الكابلات والدرامات وعدد الـ containers', c.getByTestId('costing-technical-view'));
   await sc.step('التسعير', 'التكلفة: كل كابل بالـ BOM وسعر الكيلو والهالك والدرامات والمصاريف', c.getByTestId('cost-preview'), { wide: true });
   const alarm = /Overlapping ACTIVE scrap rules/.test(await mainText(c));
-  sc.check('مفيش تنبيه غلط عن الهالك', !alarm, { expected: 'none', shown: alarm ? 'Overlapping ACTIVE scrap rules' : 'none', known: 'F4' });
+  sc.check('مفيش تنبيه غلط عن الهالك', !alarm, { expected: 'none', shown: alarm ? 'Overlapping ACTIVE scrap rules' : 'none' });
   const c1 = await checkCost(sc, c, 1, LV, d1);
   const c2 = await checkCost(sc, c, 2, ARMOURED, d2);
   await F.costingDone(c);
