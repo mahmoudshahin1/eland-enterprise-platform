@@ -796,13 +796,17 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
         // 1 km of this cable does not fit on the 1400 drum.
         { materialNumber: m.material, drums: [{ drumCode: m.drums.small, noOfDrums: 1, cuttingLengthM: 1000 }] },
         { materialNumber: `${m.material}-MISSING`, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
-        // Longer than the cable can be made in one run.
-        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 3000 }] },
+        { materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] },
       ],
       { sales: people.sales, engineer: people.engineer }
     );
     // Release waits for the drums, so line 4 loses them after it (a quotation released before that rule).
     await getPrisma()!.commercialInquiryLine.update({ where: { id: lineIds[3] }, data: { drumSchedule: Prisma.DbNull } });
+    // Release refuses a piece longer than the cable can be made in one run, so line 8 gets one after it.
+    await getPrisma()!.commercialInquiryLine.update({
+      where: { id: lineIds[7] },
+      data: { drumSchedule: { rows: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 3000 }], source: 'MANUAL' } },
+    });
     // Release took the cable as approved; the Cable Master changed before Costing done.
     await getPrisma()!.cableMaster.update({ where: { materialNumber: m.unapprovedMaterial }, data: { approvalStatus: 'DRAFT' } });
     const err = await refusal(inquiryId);
