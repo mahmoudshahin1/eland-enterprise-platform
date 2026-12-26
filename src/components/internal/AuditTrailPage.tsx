@@ -1,3 +1,4 @@
+import { csvSafeText } from '../../domain/csvCell';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
@@ -5,7 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../ui/PageHeader';
 import { fetchAudit, type AuditRow } from '../../services/orderReleaseApiService';
 
-const csvCell = (v: string | null) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+const csvCell = (v: string | null) => `"${csvSafeText(v).replace(/"/g, '""')}"`;
 
 /** /internal/audit — read-only search over the server audit log (who did what, when, on which record). */
 export default function AuditTrailPage() {

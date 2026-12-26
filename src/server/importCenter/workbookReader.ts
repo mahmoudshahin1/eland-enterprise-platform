@@ -26,6 +26,8 @@ import { createReadStream } from 'node:fs';
 import { promises as fsPromises } from 'node:fs';
 import readline from 'node:readline';
 import ExcelJS from 'exceljs';
+import { readUploadedWorkbook } from '../safeWorkbook';
+import { importCenterLimits } from './fileIntake';
 import * as XLSX from 'xlsx';
 import type { CellValue } from './normalize';
 
@@ -49,7 +51,7 @@ export async function listSheets(file: WorkbookFile): Promise<SheetListing[]> {
   // xl/workbook.xml (sheet declarations), never any worksheet's row data, so this stays cheap
   // even for a file at the upload size limit.
   const buffer = await fsPromises.readFile(file.path);
-  const wb = XLSX.read(buffer, { type: 'buffer', bookSheets: true });
+  const wb = readUploadedWorkbook(buffer, { type: 'buffer', bookSheets: true }, importCenterLimits());
   return wb.SheetNames.map((name, index) => ({ name, index, hidden: false }));
 }
 

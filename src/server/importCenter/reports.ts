@@ -5,6 +5,7 @@
 // report can cover hundreds of thousands of rows.
 
 import type { Response } from 'express';
+import { csvSafeText } from '../../domain/csvCell';
 import { getPrisma } from '../db';
 import { issue } from '../../platform/errors/domainError';
 
@@ -12,7 +13,7 @@ const PAGE_SIZE = 5000;
 
 function csvCell(v: unknown): string {
   if (v === null || v === undefined) return '';
-  const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  const s = typeof v === 'object' ? JSON.stringify(v) : csvSafeText(v);
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

@@ -7,6 +7,7 @@
  * Promoted DesignBom rows carry `sourceInquiryLineId` and status `'PENDING_APPROVAL'` (turning `'REJECTED'`
  * if the TO-Manager rejects the request, excluding them from Option 1's candidate pool).
  */
+import { readUploadedWorkbook } from './safeWorkbook';
 import crypto from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import type { Readable } from 'node:stream';
@@ -114,7 +115,7 @@ function isExcelJsStreamingSheetsError(file: WorkbookFile, err: unknown): boolea
 /** The same discovery and rows read whole with SheetJS (used when the streaming reader fails, see above). */
 async function loadWorkbookWithSheetJs(file: WorkbookFile): Promise<LoadedWorkbook> {
   const buffer = await fs.readFile(file.path);
-  const wb = XLSX.read(buffer, { type: 'buffer', cellDates: true });
+  const wb = readUploadedWorkbook(buffer, { type: 'buffer', cellDates: true });
   const rowsByIndex = new Map<number, WorkbookRow[]>();
   const sheets: SheetDiscovery[] = [];
   const headerHashes: Record<string, string> = {};

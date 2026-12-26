@@ -1,3 +1,4 @@
+import { csvSafeText } from '../../domain/csvCell';
 import { InquiryVersionExpander, InquiryVersionRows } from './InquiryVersionRows';
 import { quotationRef } from '../../domain/documentNumbers';
 import { DRAFT_OFFER_NUMBER_LABEL, isOfferIssued, realQuotationNumber } from '../../domain/quotationDraftNumber';
@@ -291,7 +292,7 @@ export const CommercialInquiryList: React.FC<CommercialInquiryListProps> = ({
     const body = rows
       .map((row) =>
         visibleColumns
-          .map((c) => `"${cellValue(row, c.id).replace(/"/g, '""')}"`)
+          .map((c) => `"${csvSafeText(cellValue(row, c.id)).replace(/"/g, '""')}"`)
           .join(',')
       )
       .join('\n');

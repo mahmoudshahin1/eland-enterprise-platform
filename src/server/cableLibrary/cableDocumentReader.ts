@@ -4,6 +4,7 @@
  * The RFQ intake (Sales) reads BOQ files with `readIntakeFileLines`, kept here so both readers share the
  * same Excel handling.
  */
+import { readUploadedWorkbook } from '../safeWorkbook';
 import * as XLSX from 'xlsx';
 import { extractBoqLines, extractTextLines, type IntakeLineInput } from '../../domain/rfqIntakeAgent';
 import { readCableParameters } from '../../domain/cableLibrary/cableParameters';
@@ -53,7 +54,7 @@ export function readIntakeFileLines(file: CableDocumentFile, warnings: string[])
   const { name, bytes } = decoded;
   const ext = extensionOf(name);
   if (TABLE_EXTENSIONS.includes(ext)) {
-    const wb = XLSX.read(bytes, XLSX_READ_OPTIONS);
+    const wb = readUploadedWorkbook(bytes, XLSX_READ_OPTIONS);
     const lines: IntakeLineInput[] = [];
     for (const sheetName of wb.SheetNames) {
       const rows = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], { header: 1, blankrows: false, raw: false });
@@ -111,7 +112,7 @@ export async function readItemListLines(file: { name: string; bytes: Buffer }, w
 }
 
 function readTableFile(name: string, bytes: Buffer, warnings: string[], room: number): CableDocumentEntry[] {
-  const wb = XLSX.read(bytes, XLSX_READ_OPTIONS);
+  const wb = readUploadedWorkbook(bytes, XLSX_READ_OPTIONS);
   const entries: CableDocumentEntry[] = [];
   for (const sheetName of wb.SheetNames) {
     // Enough cables found: the other sheets are not read.

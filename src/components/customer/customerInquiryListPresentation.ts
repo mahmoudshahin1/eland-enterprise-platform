@@ -1,3 +1,4 @@
+import { csvSafeText } from '../../domain/csvCell';
 import type { BadgeTone } from '../ui';
 import { quotationFreightTotal } from '../../domain/costing/quotationFreight';
 import { customerRequestStageListLabel } from '../../domain/customerRequestStage';
@@ -373,7 +374,7 @@ export function exportInquiryListCsv(rows: CustomerInquiryListRow[]): string {
       row.statusLabel,
       row.lastUpdated,
     ]
-      .map((value) => `"${String(value).replace(/"/g, '""')}"`)
+      .map((value) => `"${csvSafeText(value).replace(/"/g, '""')}"`)
       .join(',')
   );
   return `${header.join(',')}\n${body.join('\n')}`;
