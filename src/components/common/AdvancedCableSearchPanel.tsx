@@ -12,7 +12,7 @@ import {
 } from '../../services/v2AdvancedCableSearchApiService';
 
 const EMPTY_FILTERS = {
-  matchMode: 'contains',
+  matchMode: 'contains' as const,
   materialNumber: '',
   itemCode: '',
   customerCode: '',
@@ -28,7 +28,7 @@ const EMPTY_FILTERS = {
   armour: '',
   sheath: '',
   sortBy: 'materialNumber',
-  sortDir: 'asc',
+  sortDir: 'asc' as const,
 };
 
 export function AdvancedCableSearchPanel(props: {

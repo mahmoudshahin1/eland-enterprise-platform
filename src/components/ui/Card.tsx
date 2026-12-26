@@ -7,7 +7,7 @@ import type { InquiryStage } from '../../domain/inquiryStage';
  * (item 9.3). It fades in with an 8px rise on mount, a clickable card lifts on hover (item 9.4),
  * and a card for an inquiry can carry its stage tint as a top band (item 9.2).
  */
-export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
+export interface CardProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
   action?: React.ReactNode;

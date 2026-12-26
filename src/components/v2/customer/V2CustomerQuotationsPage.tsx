@@ -43,7 +43,8 @@ export function V2CustomerQuotationsPage() {
       setRows(quoted);
       setLoadState(quoted.length ? 'ready' : 'empty');
     } catch (err) {
-      setLoadState(classifyCustomerInquiryError(err) === 'error' ? 'error' : classifyCustomerInquiryError(err));
+      const kind = classifyCustomerInquiryError(err);
+      setLoadState(kind === 'not_found' ? 'error' : kind);
       setErrorMessage(err instanceof Error ? err.message : 'Unable to load quotations');
     }
   }, [jwtToken]);

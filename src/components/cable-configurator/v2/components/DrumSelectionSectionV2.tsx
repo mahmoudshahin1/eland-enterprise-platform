@@ -228,12 +228,12 @@ export const DrumSelectionSectionV2: React.FC<DrumSelectionSectionV2Props> = ({
             Drum Selection & Packaging Plan
           </h4>
           <p className="text-xs text-slate-500 mt-1">
-            {resolvedCable.cableCode} · {contextHandoff.cuttingLengthMeters} m total · Ø{' '}
+            {resolvedCable.materialNumber} · {contextHandoff.cuttingLengthMeters} m total · Ø{' '}
             {contextHandoff.cableDiameterMm} mm
           </p>
         </div>
         {drumPlan && (
-          <Badge variant={drumPlan.lifecycleStatus === 'CONFIRMED' ? 'success' : 'default'}>
+          <Badge tone={drumPlan.lifecycleStatus === 'CONFIRMED' ? 'success' : 'neutral'}>
             {drumPlan.lifecycleStatus} · {drumPlan.selectionMethod} · v{drumPlan.versionNo}
           </Badge>
         )}

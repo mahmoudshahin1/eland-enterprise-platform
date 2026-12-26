@@ -233,17 +233,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           ) : !isCollapsed ? (
             <div className="hidden">
               <div
-                className={`w-8 h-8 rounded-none flex items-center justify-center text-xs font-black shadow-sm shrink-0 ${
-                  platformMode === 'customer'
-                    ? 'bg-white/15 text-white'
-                    : 'bg-accent-600 text-white'
-                }`}
+                className="w-8 h-8 rounded-none flex items-center justify-center text-xs font-black shadow-sm shrink-0 bg-accent-600 text-white"
               >
                 {currentUser?.fullName ? currentUser.fullName.charAt(0) : 'E'}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="font-extrabold text-sm truncate text-white">
-                  {currentUser?.fullName || (platformMode === 'customer' ? 'Customer' : 'Energya User')}
+                  {currentUser?.fullName || 'Energya User'}
                 </p>
                 <div className="flex items-center gap-1 text-[10px] font-medium truncate text-white/70">
                   <ShieldCheck className="h-3 w-3 text-emerald-500 shrink-0" />
@@ -424,11 +420,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 `w-full flex items-center ${
                   isCollapsed ? 'justify-center px-2' : 'justify-between px-[22px]'
                 } py-2 text-[14px] transition-colors ${
-                  platformMode === 'customer'
-                    ? isActive
-                      ? 'bg-white text-brand-800 shadow-sm'
-                      : 'text-white/80 hover:bg-white/10 hover:text-white'
-                    : costingNavy
+                  costingNavy
                       ? isActive
                         ? 'bg-white/15 text-white shadow-sm'
                         : 'text-white/80 hover:bg-white/10 hover:text-white'
@@ -442,11 +434,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <div className="flex items-center gap-3 truncate">
                   <UserRound
                     className={`h-4 w-4 shrink-0 ${
-                      platformMode === 'customer'
-                        ? isActive
-                          ? 'text-accent-500'
-                          : 'text-white/70'
-                        : isActive || costingNavy
+                      isActive || costingNavy
                           ? 'text-white'
                           : 'text-white/60'
                     }`}

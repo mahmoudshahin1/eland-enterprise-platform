@@ -49,6 +49,7 @@ export const MetalClassificationPanel: React.FC<CostingPanelProps> = ({ token, d
       return {
         ...r,
         code,
+        description: String(r.description || ''),
         currentCat,
         currentMetal,
         suggested,
@@ -133,7 +134,7 @@ export const MetalClassificationPanel: React.FC<CostingPanelProps> = ({ token, d
             .map((r) => (
               <tr key={r.code}>
                 <CostingTd className="font-mono font-semibold">{r.code}</CostingTd>
-                <CostingTd>{String(r.description || '')}</CostingTd>
+                <CostingTd>{r.description}</CostingTd>
                 <CostingTd>
                   {r.currentCat} / {r.currentMetal}
                 </CostingTd>

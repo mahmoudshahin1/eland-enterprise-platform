@@ -1781,7 +1781,7 @@ function prepareAuthRowsForApply(
   for (const raw of rows) {
     let row = { ...raw };
 
-    if (model === 'CustomerUser' || model === 'UserAccount') {
+    if (model === 'CustomerUser') {
       const customerRemapped = remapCustomerFieldsPure(model, row, customerMap);
       if (customerRemapped.errors.length) {
         throw new Error(customerRemapped.errors.join('; '));

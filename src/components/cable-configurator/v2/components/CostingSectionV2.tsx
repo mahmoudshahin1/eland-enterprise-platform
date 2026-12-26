@@ -127,7 +127,7 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
           </p>
         </div>
         {display?.lineage && (
-          <Badge variant="default">
+          <Badge tone="neutral">
             Drum v{display.lineage.drumPlanVersionNo}
           </Badge>
         )}
@@ -146,7 +146,7 @@ export const CostingSectionV2: React.FC<CostingSectionV2Props> = ({
 
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <span>Decision 5:</span>
-        <Badge variant="warning">{DECISION5_STATUS.replace(/_/g, ' ')}</Badge>
+        <Badge tone="warning">{DECISION5_STATUS.replace(/_/g, ' ')}</Badge>
       </div>
 
       {error && (

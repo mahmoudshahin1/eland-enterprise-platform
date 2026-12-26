@@ -8,13 +8,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version-file: .node-version, cache: npm }
       - run: npm ci --registry=https://registry.npmjs.org/ --replace-registry-host=registry.npmmirror.com
-      - name: Typecheck against known baseline (41)
+      - name: Typecheck (no error allowed)
         run: |
           set +e; NODE_OPTIONS=--max-old-space-size=4096 npx tsc --noEmit > tsc.log 2>&1; rc=$?; set -e
           test "$rc" -eq 0 -o "$rc" -eq 2
           count=$(grep -c 'error TS' tsc.log || true)
-          echo "tsc errors: $count (baseline 41)"
-          test "$count" -le 41
+          echo "tsc errors: $count (none allowed)"
+          test "$count" -eq 0
       - run: npm run check:secrets
       - run: npm run check:design
       - name: Registered tests are all registered

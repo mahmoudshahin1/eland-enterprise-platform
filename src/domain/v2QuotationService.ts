@@ -128,6 +128,8 @@ function pushBomBlock(input: V2LineReadinessInput, stage: QuotationGateStage, bl
 }
 
 export type QuotationReadinessOptions = {
+  /** A line with no material cost yet is a warning, not a stop (the price step lets the rest be priced). */
+  allowPartialQuotation?: boolean;
   /** Decision 5 (CostSheet port) is signed off 2026-11-26. Default signed; pass false to simulate the legacy unsigned state. */
   decision5Signed?: boolean;
   /**

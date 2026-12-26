@@ -238,7 +238,7 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
     const boxY = y;
     const boxW = 78;
     const validityText = presentText(offer.validityLabel);
-    const boxes = [
+    const boxes: Array<[string, string, boolean]> = [
       ['Quotation No.', offerQuotationNumberText(offer), false],
       ['Date', offerDateLabel(offer.generatedAt), false],
       ['Validity', validityText, true],

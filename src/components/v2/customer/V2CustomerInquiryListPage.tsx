@@ -56,7 +56,7 @@ export function V2CustomerInquiryListPage() {
     } catch (err) {
       const kind = classifyCustomerInquiryError(err);
       setErrorMessage(err instanceof Error ? err.message : 'Unable to load inquiries');
-      setLoadState(kind === 'error' ? 'error' : kind);
+      setLoadState(kind === 'not_found' ? 'error' : kind);
     }
   }, [jwtToken, appliedSearch, appliedStatus, page]);
 

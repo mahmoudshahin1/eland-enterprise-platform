@@ -51,7 +51,7 @@ export function V2CustomerDashboardPage() {
     } catch (err) {
       const kind = classifyCustomerInquiryError(err);
       setErrorMessage(err instanceof Error ? err.message : 'Unable to load dashboard');
-      setLoadState(kind === 'error' ? 'error' : kind);
+      setLoadState(kind === 'not_found' ? 'error' : kind);
     }
   }, [jwtToken]);
 

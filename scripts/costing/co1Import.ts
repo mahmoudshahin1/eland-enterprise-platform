@@ -615,6 +615,7 @@ async function costSheetPreview(prisma: NonNullable<ReturnType<typeof getPrisma>
     quantity: 1,
     lengthMeters: 1000,
     currency: 'USD',
+    previewOnly: true,
   };
   const fxRows = await prisma.costingExchangeRate.findMany({
     where: { isCurrent: true, status: 'ACTIVE', workflowStatus: { in: ['ACTIVE', 'APPROVED'] } },

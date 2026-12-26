@@ -32,7 +32,7 @@ function authHeaders(token?: string | null): HeadersInit {
 
 export async function fetchAdvancedCableSearch(
   token: string | null | undefined,
-  query: Partial<V2AdvancedCableSearchQuery> & Record<string, string | number | undefined>
+  query: { [K in keyof V2AdvancedCableSearchQuery]?: string | number | boolean | null }
 ): Promise<V2AdvancedCableSearchResponse> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {

@@ -67,7 +67,7 @@ async function run() {
 
     // Verify 5 KPI cards
     const kpiTexts = await page.$$eval('button:has(p.text-2xl)', (btns) =>
-      btns.map((b) => b.innerText.replace(/\n+/g, ' — '))
+      btns.map((b) => (b as HTMLElement).innerText.replace(/\n+/g, ' — '))
     );
     record(`- Found ${kpiTexts.length} KPI cards:`);
     kpiTexts.forEach((txt, idx) => record(`  [${idx + 1}] ${txt}`));

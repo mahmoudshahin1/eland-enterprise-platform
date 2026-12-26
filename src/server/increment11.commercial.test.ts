@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { CableConfigInput } from '../domain/cableAuthority';
 import { describe, it, before, after } from 'node:test';
 import dotenv from 'dotenv';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
@@ -307,7 +308,7 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
           insulation: 'XLPE',
           sheathing: 'PVC',
           coreColors: ['Black'],
-        },
+        } as CableConfigInput,
         requestedQuantity: 1,
         cableDescription: 'Unapproved draft configuration',
         forceCustomCable: true,
@@ -337,7 +338,7 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
           insulation: 'XLPE',
           sheathing: 'PVC',
           coreColors: ['Black'],
-        },
+        } as CableConfigInput,
         requestedQuantity: 3,
         cableDescription: 'Cu / XLPE 0.6/1 kV 1X95 mm2 Custom Design',
       },
@@ -368,7 +369,7 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
               cores: '1',
               insulation: 'XLPE',
               coreColors: ['Black'],
-            },
+            } as CableConfigInput,
           },
           customerA
         ),

@@ -4,7 +4,7 @@ import path from 'path';
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.readFile(path.join(process.cwd(), 'docs/import-center/task-8.5-final/Task-8.5-Review-Workbook.xlsx'));
   wb.eachSheet((ws) => {
-    console.log(ws.name.padEnd(34), 'rows(excl header):', ws.rowCount - 1, 'cols:', ws.columnCount, 'frozen:', JSON.stringify((ws.views ?? [])[0]?.ySplit), 'filter:', ws.autoFilter ? 'yes' : 'no');
+    console.log(ws.name.padEnd(34), 'rows(excl header):', ws.rowCount - 1, 'cols:', ws.columnCount, 'frozen:', JSON.stringify((ws.views?.[0] as { ySplit?: number } | undefined)?.ySplit), 'filter:', ws.autoFilter ? 'yes' : 'no');
   });
   const ws = wb.getWorksheet('1 CableMaster Matching')!;
   const hdr = (ws.getRow(1).values as any[]).slice(1);

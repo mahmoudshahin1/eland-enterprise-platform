@@ -47,6 +47,11 @@ export interface WorkflowTemplateView {
   proposedById?: string | null;
   publishedById?: string | null;
   emergency?: boolean;
+  emergencyReason?: string | null;
+  emergencyPublishedAt?: Date | string | null;
+  retrospectiveApprovalRequired?: boolean;
+  retrospectiveApprovedById?: string | null;
+  retrospectiveApprovedAt?: Date | string | null;
 }
 
 export interface WorkflowTransitionContext {
@@ -55,8 +60,8 @@ export interface WorkflowTransitionContext {
 }
 
 export interface WorkflowDefinitionValidationInput {
-  steps: Array<Pick<WorkflowTemplateStepView, 'stepCode'> & Partial<Pick<WorkflowTemplateStepView, 'isTerminal' | 'approvalLevel' | 'approverRoleCodes' | 'rejectTargetStepCode' | 'returnTargetStepCode'>>>;
-  transitions: Array<Pick<WorkflowTemplateTransitionView, 'transitionCode' | 'fromStepCode' | 'toStepCode'> & Partial<Pick<WorkflowTemplateTransitionView, 'conditionJson'>>>;
+  steps: Array<Pick<WorkflowTemplateStepView, 'stepCode'> & Partial<Pick<WorkflowTemplateStepView, 'isTerminal' | 'approvalLevel' | 'rejectTargetStepCode' | 'returnTargetStepCode'>> & { /** As stored or typed: checked here. */ approverRoleCodes?: unknown }>;
+  transitions: Array<Pick<WorkflowTemplateTransitionView, 'transitionCode' | 'fromStepCode' | 'toStepCode'> & { /** As stored or typed: checked here. */ conditionJson?: unknown }>;
 }
 
 /**

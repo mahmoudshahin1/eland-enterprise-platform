@@ -331,10 +331,10 @@ function vipQuotationReadinessOptions(
 
 const VIP_ISSUE_STATUS_LADDER = ['DRAFT', 'SUBMITTED', 'ENGINEERING_REVIEW', 'READY_FOR_COMMERCIAL'] as const;
 
-async function advanceVipInquiryToReadyForCommercial(
+async function advanceVipInquiryToReadyForCommercial<S extends string>(
   tx: Prisma.TransactionClient,
-  inquiry: { id: string; status: (typeof VIP_ISSUE_STATUS_LADDER)[number] | string; commercialMetadata?: unknown }
-): Promise<string> {
+  inquiry: { id: string; status: S; commercialMetadata?: unknown }
+): Promise<S> {
   if (!canCalculateInquiry(inquiry)) return inquiry.status;
   return advanceInquiryAlongIssueLadder(tx, inquiry);
 }
@@ -2363,7 +2363,7 @@ export async function recordCustomerQuotationDecision(
     inquiry: { isCurrent: true },
   };
 
-  let updated: Awaited<ReturnType<typeof getV2CurrentQuotation>>;
+  let updated: Omit<NonNullable<Awaited<ReturnType<typeof getV2CurrentQuotation>>>, 'inquiry'>;
 
   if (decision === 'ACCEPT') {
     // SO-1: Standard V2 ACCEPT prepares exactly one DRAFT Sales Order in the same transaction.

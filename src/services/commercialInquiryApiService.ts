@@ -102,6 +102,7 @@ export interface CommercialInquiryDto {
     /** Set once Sales issued the offer; before that the number is shown as "Draft". */
     issuedAt?: string | null;
     commercialApprovalStatus?: string | null;
+    commercialPricingStatus?: string | null;
     fulfillmentType?: string | null;
     costingCalculationId?: string | null;
   }[];

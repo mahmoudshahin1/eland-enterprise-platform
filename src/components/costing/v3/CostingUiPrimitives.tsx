@@ -164,8 +164,8 @@ export function CostingTh({ children, className = '' }: { children: React.ReactN
   );
 }
 
-export function CostingTd({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <td className={`px-3 py-2.5 border-b border-slate-100 text-slate-800 ${className}`}>{children}</td>;
+export function CostingTd({ children, className = '', title }: { children: React.ReactNode; className?: string; title?: string }) {
+  return <td title={title} className={`px-3 py-2.5 border-b border-slate-100 text-slate-800 ${className}`}>{children}</td>;
 }
 
 export function CostingSidePanel({

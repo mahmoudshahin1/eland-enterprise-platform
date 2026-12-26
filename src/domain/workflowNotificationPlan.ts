@@ -651,6 +651,8 @@ export function planWorkflowNotification(
         notificationPaths.vipCables()
       );
     }
+    case 'CUSTOMER_APPROVED_TO_SALES':
+      throw new Error('CUSTOMER_APPROVED_TO_SALES is sent by the custom cable service, not planned here.');
     default: {
       const never: never = event;
       throw new Error(`Unknown workflow notification event ${String(never)}`);

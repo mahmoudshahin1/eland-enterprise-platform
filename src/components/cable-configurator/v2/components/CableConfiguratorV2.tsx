@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import type { ConfiguratorSelections } from '../../../../domain/cableConfigurator/cableConfiguratorFields';
 import { RotateCcw } from 'lucide-react';
 import { CustomerPortalTab, type MasterCableCatalogItem } from '../../../../types';
 import { CableRecordV2, SelectionStateV2, TechnicalValidationResultV2 } from '../types';
@@ -45,7 +46,7 @@ interface CableConfiguratorV2Props {
   /** Host closes the builder without saving; shown as Cancel next to Reset. */
   onCancel?: () => void;
   /** When set, replaces "Send to Technical Office" with "Add to Queue" — parent handles bulk submission. */
-  onAddToQueue?: (data: { selections: SelectionStateV2; construction: string; requestAnyway: boolean }) => void;
+  onAddToQueue?: (data: { selections: ConfiguratorSelections; construction: string; requestAnyway: boolean }) => void;
   /** Labels for the onAddToQueue buttons (default "Add to Queue"). */
   queueLabels?: { add: string; anyway: string };
 }

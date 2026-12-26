@@ -111,7 +111,6 @@ export async function approveAndPublishNewCableToMaster(
         outerDiameter: request.estimatedDiameterMm,
         weightKgKm: request.estimatedWeightKgKm,
         designParameters: request.selections,
-        bomStructure: request.bomLines,
       }),
     });
     if (!res.ok) {
@@ -122,23 +121,18 @@ export async function approveAndPublishNewCableToMaster(
     console.warn('Custom cable approval API call failed, falling back to local TCR state only:', err);
   }
 
-  const author = 'Technical Office';
   try {
     await updateTechnicalOfficeRequestStatusViaApi(jwtToken, request.id, {
       status: 'Released',
       comments: `Approved and coded in Advaris as Material #${materialNumberAssigned} (Stored in ApprovedCustomCable registry)`,
     });
   } catch {
-    updateTechnicalRequestStatus(
+    await updateTechnicalRequestStatus(
       request.id,
       'Released',
-      author,
       `Approved and coded in Advaris as Material #${materialNumberAssigned} (Stored in ApprovedCustomCable registry)`,
-      {
-        erpMaterialNumber: materialNumberAssigned,
-        approvalDate: new Date().toISOString().split('T')[0],
-        approvedBy: author,
-      }
+      undefined,
+      jwtToken
     );
   }
 
@@ -153,9 +147,7 @@ export async function approveAndPublishNewCableToMaster(
       description: request.generatedDescription,
       family: request.selections.family || 'LV',
       voltageClass: (request.selections.voltageClass as any) || 'LV',
-      voltage: request.selections.voltage || '0.6/1 kV',
-      conductorMaterial: (request.selections.conductorMaterial as any) || 'CU',
-      conductorClass: request.selections.conductorClass || 'Class 2',
+      conductor: /al/i.test(String(request.selections.conductorMaterial ?? '')) ? 'Aluminum' : 'Copper',
       cores: `${coresNum} Core`,
       crossSectionMm2: condSizeNum,
       outerDiameterMm: request.estimatedDiameterMm ?? 0,
