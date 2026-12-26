@@ -86,9 +86,10 @@ describe('customer portal in the approved look', () => {
     assert.deepEqual(list.map((item) => item.id), ['status-s1', 'comment-c1', 'status-s2']);
   });
 
-  it('sign-in is one plain page: no picture panel, no version number', () => {
+  it('sign-in is a floating card over the photo slideshow: no side panel, no version number', () => {
     const src = readFileSync('src/auth/LoginPage.tsx', 'utf8');
     assert.doesNotMatch(src, /login-cables|<aside|Version/);
+    assert.match(src, /<LoginBackdrop \/>[\s\S]*<FloatingCard>/);
     for (const kept of ['Remember me', 'Forgot password?', 'Contact us', 'Show password', 'role="alert"', 'isPostLoginBlocked']) assert.ok(src.includes(kept), kept);
   });
 });

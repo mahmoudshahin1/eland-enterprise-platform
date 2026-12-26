@@ -480,3 +480,39 @@ body {
     animation: none !important;
   }
 }
+
+/* Sign-in: the floating card above the photo slideshow. Only a fine mouse without reduced motion moves it,
+   and it lies flat while someone types in it, so text and fields stay sharp. */
+.login-card {
+  box-shadow:
+    0 2px 4px rgba(0, 16, 36, 0.24),
+    0 12px 24px rgba(0, 16, 36, 0.28),
+    0 32px 64px rgba(0, 16, 36, 0.36),
+    0 64px 120px -24px rgba(0, 16, 36, 0.5);
+}
+.login-card .eq-panel {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .login-float {
+    animation: login-float 8s ease-in-out infinite;
+  }
+  .login-float:hover,
+  .login-float:focus-within {
+    animation-play-state: paused;
+  }
+  .login-card {
+    transform: perspective(1200px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+    transition: transform 200ms ease-out;
+  }
+  .login-float:focus-within .login-card {
+    transform: none;
+  }
+}
+/* Rests at the bottom and at the top, so the button is not a moving target all the time. */
+@keyframes login-float {
+  0%, 35%, 100% { translate: 0 4px; }
+  50%, 85% { translate: 0 -6px; }
+}
