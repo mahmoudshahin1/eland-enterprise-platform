@@ -71,8 +71,8 @@ export function lengthDifference(totalM: number, requiredM: number | null | unde
 }
 
 export const DIFFERENCE_CLASS: Record<LengthDifferenceTone, string> = {
-  over: 'text-[#0050a2]',
-  under: 'text-[#f05335]',
+  over: 'text-brand-500',
+  under: 'text-accent-700',
   exact: 'text-green-700',
   unknown: 'text-slate-500',
 };
@@ -282,8 +282,8 @@ export function cuttingProgress(cutM: number, requiredInput: number | null | und
 
 export const CUTTING_TONE_CLASS: Record<CuttingTone, string> = {
   complete: 'text-green-700',
-  left: 'text-[#f05335]',
-  over: 'text-[#0050a2]',
+  left: 'text-accent-700',
+  over: 'text-brand-500',
   unset: 'text-slate-500',
 };
 

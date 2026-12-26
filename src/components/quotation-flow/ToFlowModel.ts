@@ -61,7 +61,7 @@ export function chipToneClass(tone: CounterTone): string {
     case 'PAUSED':
       return 'border-slate-400 bg-slate-100 text-slate-700';
     default:
-      return 'border-[#ccdcec] bg-white text-[#002f60]';
+      return 'border-line bg-white text-ink';
   }
 }
 

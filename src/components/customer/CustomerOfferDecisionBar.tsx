@@ -217,7 +217,7 @@ export const CustomerOfferDecisionBar: React.FC<{
     <section aria-label="Offer ready — action required" data-testid="offer-ready-bar" className="border-2 border-brand-500 bg-white">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 bg-brand-500 px-4 py-3 text-white">
         <span className="inline-flex items-center gap-2 text-[14px] font-bold">
-          <BadgeCheck className="h-5 w-5 text-accent-700" aria-hidden />
+          <BadgeCheck className="h-5 w-5 text-white" aria-hidden />
           Offer ready — action required
         </span>
         <span className="text-[13px]">

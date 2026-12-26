@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Moves class names in src/**\/*.tsx to the approved look (shape A, 26 December 2026): the shared colours by name in
+ * Moves class names in src/**\/*.ts and *.tsx (the server's aside) to the approved look (shape A, 26 December 2026): the shared colours by name in
  * place of hex values, the shared corner radii in place of square corners, and sentence case in place of capitals.
  *
  *   node scripts/design/applyShapeA.mjs            changes the files
@@ -202,7 +202,9 @@ export function moveSource(code, fileName = 'file.tsx') {
       const all = parts.map((p) => p.text).join(' ');
       for (const part of parts) if (!seen.has(part)) { seen.add(part); change(part, tag, all); }
     } else if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) && !seen.has(node)) {
-      if (!ts.isImportDeclaration(node.parent) && isClassText(node.text)) { seen.add(node); change(node, '', node.text); }
+      // Outside className only a string of several classes counts: never a plain word, and never another attribute's value.
+      const several = /\S\s+\S/.test(node.text) || node.text.includes('-');
+      if (!ts.isImportDeclaration(node.parent) && !ts.isJsxAttribute(node.parent) && several && isClassText(node.text)) { seen.add(node); change(node, '', node.text); }
     }
     ts.forEachChild(node, walk);
   };
@@ -213,8 +215,9 @@ export function moveSource(code, fileName = 'file.tsx') {
 function sources(dir, out = []) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) sources(path, out);
-    else if (/\.tsx$/.test(name) && !/\.test\.tsx$/.test(name)) out.push(path);
+    if (statSync(path).isDirectory()) {
+      if (name !== 'server') sources(path, out);
+    } else if (/\.tsx?$/.test(name) && !/\.(test|d)\.tsx?$/.test(name)) out.push(path);
   }
   return out;
 }

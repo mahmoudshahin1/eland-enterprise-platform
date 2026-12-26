@@ -176,6 +176,7 @@ describe('item 9.2: stage colour on the card, the dot and the chart', () => {
 describe('item 9.5: calmer tables', () => {
   it('defines one calm table: 44px rows, 13px sentence-case labels, tabular right-aligned figures', () => {
     const th = block('.eq-table th');
+    assert.match(th, /height: 40px/);
     assert.match(th, /font-size: 13px/);
     assert.doesNotMatch(th, /text-transform: uppercase/);
     assert.match(block('.eq-table td'), /height: 44px/);

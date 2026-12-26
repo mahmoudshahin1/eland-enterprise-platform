@@ -28,7 +28,7 @@ shared piece to use for what. If a piece exists here, use it; do not draw a seco
 | On the screen | Piece | From |
 | --- | --- | --- |
 | Top of a page: path, title, one main button | `PageHeader` (stands on the page, no box) | `components/ui` |
-| Group of fields or facts | `Card` (`title`, `subtitle`, `headerRight`) | `components/ui` |
+| Group of fields or facts | `Card` (`title`, `subtitle`, `action`) | `components/ui` |
 | Facts about a record | `KeyFacts` | `components/ui` |
 | List of quotations, orders, cases, requests as a table | `<Table raised>` and `<Tr tone={rowTone({ late, returned, … })}>` | `components/ui` |
 | The same list as cards or lines | `RowList`, `Row`, `RowNumber` | `components/ui` |
@@ -70,8 +70,8 @@ the bottom bar. Screens draw nothing of this themselves.
 
 ## Row motion
 
-Rows of a `RowList` and of a raised `Table` lean slightly after the pointer. `startRowMotion()` runs once in the shell;
-a screen only uses the shared row. It is off for people who asked their device for less motion.
+Rows of a `RowList` and of a raised `Table` lean slightly after the pointer. `startRowMotion()` runs once in the staff and customer shell (`App.tsx`), not yet in the V2 shells;
+a screen only uses the shared row. A dialog opened from a row belongs outside the list. It is off for people who asked their device for less motion.
 
 ## Words
 

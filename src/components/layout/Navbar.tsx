@@ -74,7 +74,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, [showUserMenu]);
 
   return (
-    <header className="eq-top">
+    <header className="eq-top" style={isCustomer && customerBranding ? { borderBottomColor: customerBranding.primary } : undefined}>
       <div className="max-w-full py-2 pl-3 pr-2 sm:pl-5 sm:pr-3.5">
         <div className="relative flex items-center justify-between gap-3">
           {/* Mobile Sidebar Toggle & Logo */}

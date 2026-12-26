@@ -47,4 +47,4 @@ export function decidedSentence(decision: 'APPROVE' | 'REJECT', r: CableImportDe
 }
 
 /** The quiet link-like button of the queue. */
-export const QUIET_LINK = 'text-[#0050a2] hover:underline';
+export const QUIET_LINK = 'text-brand-500 hover:underline';

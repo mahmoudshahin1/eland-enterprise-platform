@@ -60,7 +60,8 @@ function walk(dir, exts, out = []) {
 
 const hits = [];
 
-for (const file of walk(join(root, 'src'), ['.tsx'])) {
+for (const file of walk(join(root, 'src'), ['.ts', '.tsx'])) {
+  if (file.startsWith(join(root, 'src', 'server') + sep)) continue; // class names live in the screens
   const lines = readFileSync(file, 'utf8').split('\n');
   const inPilotDir = file.startsWith(PILOT_DIR);
   lines.forEach((line, i) => {
