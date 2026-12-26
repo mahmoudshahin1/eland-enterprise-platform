@@ -108,32 +108,32 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
   return (
     <div className="space-y-3 text-[12px]" data-testid="quotation-cable-upload">
       <div className="grid gap-3 md:grid-cols-2">
-        <div className="space-y-2 border border-dashed border-[#99b9da] p-3" data-testid="quotation-cable-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!busy) readFiles(Array.from(e.dataTransfer.files)); }}>
-          <p className="font-semibold text-[#002f60]">BOM and TDS files from C2</p>
+        <div className="space-y-2 border border-dashed border-line-strong p-3" data-testid="quotation-cable-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!busy) readFiles(Array.from(e.dataTransfer.files)); }}>
+          <p className="font-semibold text-ink">BOM and TDS files from C2</p>
           <p className="text-slate-600">Drop them here all together. Each TDS is named by its material number.</p>
           <label className="eq-btn2 inline-flex cursor-pointer items-center gap-1">
             <Upload className="h-3.5 w-3.5" aria-hidden /> Choose files
             <input ref={input} type="file" multiple accept=".xlsx,.xlsm,.xls,.pdf" className="sr-only" aria-label="BOM and TDS files" disabled={busy !== null} onChange={(e) => readFiles(Array.from(e.target.files ?? []))} />
           </label>
         </div>
-        <div className="space-y-2 border border-[#ccdcec] p-3">
-          <label className="block font-semibold text-[#002f60]" htmlFor="cable-numbers">Cables already in the master</label>
+        <div className="space-y-2 border border-line p-3">
+          <label className="block font-semibold text-ink" htmlFor="cable-numbers">Cables already in the master</label>
           <textarea id="cable-numbers" className="eq-input w-full" rows={2} placeholder="Paste the material numbers" value={numbers} disabled={busy !== null} onChange={(e) => setNumbers(e.target.value)} data-testid="quotation-cable-numbers" />
           <button type="button" className="eq-btn2" disabled={busy !== null || !numbers.trim()} onClick={find} data-testid="quotation-cable-find">Find</button>
         </div>
       </div>
       {busy && <p className="text-slate-600" role="status">{busy}</p>}
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert" data-testid="quotation-cable-error">{error}</p>}
-      {notice && <p className="border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[#0050a2]" role="status" data-testid="quotation-cable-notice">{notice}</p>}
+      {notice && <p className="border border-line bg-brand-surface px-3 py-2 text-brand-500" role="status" data-testid="quotation-cable-notice">{notice}</p>}
       {unused.length > 0 && (
-        <div className="border border-[#ccdcec] px-3 py-2" data-testid="quotation-cable-unused">
-          <p className="font-semibold text-[#002f60]">Not used ({unused.length})</p>
+        <div className="border border-line px-3 py-2" data-testid="quotation-cable-unused">
+          <p className="font-semibold text-ink">Not used ({unused.length})</p>
           <ul className="m-0 list-disc pl-5">{unused.map((u) => <li key={u.fileName}><span className="font-semibold">{u.fileName}</span>: {u.reason}</li>)}</ul>
         </div>
       )}
       {drafts.length > 0 && (
         <>
-          <div className="overflow-x-auto border border-[#ccdcec]">
+          <div className="overflow-x-auto border border-line">
             <table className="eq-table text-[12px]" data-testid="quotation-cable-review">
               <thead><tr><th className="w-8"><span className="sr-only">Add</span></th><th>Cable</th><th>{items.length > 0 ? 'Sales item and TDS' : 'TDS'}</th><th>Length and tolerance</th></tr></thead>
               <tbody>
@@ -148,14 +148,14 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
                         <td><input type="checkbox" checked={d.include} onChange={(e) => change({ ...d, include: e.target.checked })} aria-label={`Add ${no}`} /></td>
                         <td>
                           <div className="flex flex-wrap items-center gap-2">
-                            <button type="button" className="inline-flex items-center gap-1 font-semibold text-[#0050a2]" aria-expanded={shown} onClick={() => setOpen((was) => { const next = new Set(was); if (!next.delete(no)) next.add(no); return next; })} data-testid={`cable-review-toggle-${no}`}>
+                            <button type="button" className="inline-flex items-center gap-1 font-semibold text-brand-500" aria-expanded={shown} onClick={() => setOpen((was) => { const next = new Set(was); if (!next.delete(no)) next.add(no); return next; })} data-testid={`cable-review-toggle-${no}`}>
                               {shown ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />} {no}
                             </button>
                             <Badge tone={label.tone}>{label.text}</Badge>
                           </div>
                           <div>{d.description || '—'}</div>
                           <div className="text-slate-500">{plural(d.lines.length, 'material')}{d.weight ? ` · ${d.weight} kg/km` : ''}{d.cable.fileName ? ` · ${d.cable.fileName}` : ''}</div>
-                          <div className={`font-semibold ${need.length ? 'text-[#9a3412]' : 'text-green-700'}`} data-testid={`cable-review-need-${no}`}>{need.length ? need.join('. ') : 'Ready'}</div>
+                          <div className={`font-semibold ${need.length ? 'text-accent-700' : 'text-green-700'}`} data-testid={`cable-review-need-${no}`}>{need.length ? need.join('. ') : 'Ready'}</div>
                         </td>
                         <td className="w-[220px]">
                           <div className="space-y-1">

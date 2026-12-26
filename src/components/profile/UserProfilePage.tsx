@@ -55,17 +55,17 @@ export const UserProfilePage: React.FC = () => {
         />
       ) : null}
       <div className="max-w-4xl mx-auto space-y-6">
-      <div className="bg-white rounded-none border border-slate-200 shadow-sm p-6 sm:p-8">
+      <div className="bg-white rounded-panel border border-slate-200 shadow-sm p-6 sm:p-8">
         <div className="flex items-start gap-4">
           <div
-            className={`w-14 h-14 rounded-none flex items-center justify-center text-xl font-black text-white shrink-0 ${
+            className={`w-14 h-14 rounded-field flex items-center justify-center text-xl font-black text-white shrink-0 ${
               isCustomer ? 'bg-brand-800' : 'bg-accent-600'
             }`}
           >
             {currentUser.fullName.charAt(0)}
           </div>
           <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400">Account profile</p>
+            <p className="text-[11px] font-bold text-slate-400">Account profile</p>
             {isCustomer ? (
               <p className="text-2xl font-black text-brand-800 tracking-tight truncate">{currentUser.fullName}</p>
             ) : (
@@ -86,12 +86,12 @@ export const UserProfilePage: React.FC = () => {
         </div>
       </div>
 
-      <div className="bg-white rounded-none border border-slate-200 shadow-sm p-6 sm:p-8 space-y-4">
-        <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-500">Profile details</h2>
+      <div className="bg-white rounded-panel border border-slate-200 shadow-sm p-6 sm:p-8 space-y-4">
+        <h2 className="text-sm font-extrabold text-slate-500">Profile details</h2>
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {fields.map((field) => (
-            <div key={field.key} className="rounded-none border border-slate-100 bg-slate-50 px-4 py-3">
-              <dt className="text-[11px] font-bold uppercase tracking-wide text-slate-400">{field.label}</dt>
+            <div key={field.key} className="rounded-panel border border-slate-100 bg-slate-50 px-4 py-3">
+              <dt className="text-[11px] font-bold text-slate-400">{field.label}</dt>
               <dd className="mt-1 text-sm font-semibold text-slate-800 break-words">{field.value}</dd>
             </div>
           ))}
@@ -99,10 +99,10 @@ export const UserProfilePage: React.FC = () => {
       </div>
 
       {!isCustomer && <NewDesignSwitch />}
-      <div className="bg-white rounded-none border border-slate-200 shadow-sm p-6 sm:p-8">
+      <div className="bg-white rounded-panel border border-slate-200 shadow-sm p-6 sm:p-8">
         <div className="flex items-center gap-2 mb-4">
-          <KeyRound className="h-4 w-4 text-accent-600" />
-          <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-500">Change password</h2>
+          <KeyRound className="h-4 w-4 text-accent-700" />
+          <h2 className="text-sm font-extrabold text-slate-500">Change password</h2>
         </div>
         <form className="space-y-4 max-w-md" onSubmit={onSubmit}>
           <label className="block text-xs font-bold text-slate-600">
@@ -112,7 +112,7 @@ export const UserProfilePage: React.FC = () => {
               autoComplete="current-password"
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="mt-1 w-full rounded-none border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800"
+              className="mt-1 w-full rounded-field border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800"
               required
             />
           </label>
@@ -123,7 +123,7 @@ export const UserProfilePage: React.FC = () => {
               autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="mt-1 w-full rounded-none border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800"
+              className="mt-1 w-full rounded-field border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800"
               required
               minLength={8}
             />
@@ -135,7 +135,7 @@ export const UserProfilePage: React.FC = () => {
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="mt-1 w-full rounded-none border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800"
+              className="mt-1 w-full rounded-field border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800"
               required
               minLength={8}
             />
@@ -145,7 +145,7 @@ export const UserProfilePage: React.FC = () => {
           <button
             type="submit"
             disabled={submitting}
-            className="px-4 py-2.5 rounded-none bg-accent-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-extrabold"
+            className="px-4 py-2.5 rounded-btn bg-accent-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-extrabold"
           >
             {submitting ? 'Updating…' : 'Update password'}
           </button>

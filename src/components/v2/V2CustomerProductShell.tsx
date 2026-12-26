@@ -51,7 +51,7 @@ export function V2CustomerProductShell() {
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center gap-4">
           <Link to={V2_CUSTOMER_HOME_PATH} className="inline-flex items-center gap-3 min-w-0">
             <BrandLogo className="h-10" />
-            <span className="font-display text-[15px] font-bold tracking-[0.16em]">ENERGYA CONNECT</span>
+            <span className="font-display text-[15px] font-bold">ENERGYA CONNECT</span>
           </Link>
           <nav className="flex flex-wrap items-center gap-1 text-sm" aria-label="Customer product">
             {NAV.map((item) => {
@@ -60,7 +60,7 @@ export function V2CustomerProductShell() {
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`px-3 py-1.5 rounded-none ${active ? 'bg-white text-brand-800 font-semibold' : 'text-white/85 hover:bg-white/10'}`}
+                  className={`px-3 py-1.5 rounded-btn ${active ? 'bg-white text-brand-800 font-semibold' : 'text-white/85 hover:bg-white/10'}`}
                 >
                   {item.label}
                 </Link>

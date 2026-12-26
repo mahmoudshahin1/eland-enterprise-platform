@@ -8,7 +8,7 @@ import { formatKg } from './TechQuoteHelpers';
  */
 
 export const STACK_WORDS = { CAN_STACK: 'CAN STACK', CANNOT_STACK: 'CANNOT STACK', NOT_CHECKED: 'NOT CHECKED' } as const;
-const STACK_TONE = { CAN_STACK: 'text-green-800', CANNOT_STACK: 'text-[#f05335]', NOT_CHECKED: 'text-amber-700' } as const;
+const STACK_TONE = { CAN_STACK: 'text-green-800', CANNOT_STACK: 'text-accent-700', NOT_CHECKED: 'text-amber-700' } as const;
 
 export const StackWord: React.FC<{ result: keyof typeof STACK_WORDS }> = ({ result }) => <span className={`font-bold ${STACK_TONE[result]}`}>{STACK_WORDS[result]}</span>;
 
@@ -38,7 +38,7 @@ export const TechQuoteContainerUnits: React.FC<{ plan: StudyPlanView; units: Stu
           return (
             <tr key={u.id} data-testid="techquote-container-unit" data-kind={u.kind}>
               <td>{u.lineNumber}</td>
-              <td className="font-semibold text-[#002f60]">
+              <td className="font-semibold text-ink">
                 {u.label}
                 {u.lagged ? ' (lagged)' : ''}
                 {u.missing.length > 0 && (

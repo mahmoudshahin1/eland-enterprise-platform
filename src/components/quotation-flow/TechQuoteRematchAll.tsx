@@ -66,15 +66,15 @@ export const TechQuoteRematchAll: React.FC<TechQuoteRematchAllProps> = ({ token,
               const best = l.candidates[0];
               const isOpen = openLine === l.lineId;
               return (
-                <div key={l.lineId} className="border border-[#ccdcec]">
+                <div key={l.lineId} className="border border-line">
                   <button type="button" className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left text-[12px]" onClick={() => setOpenLine(isOpen ? null : l.lineId)} aria-expanded={isOpen}>
-                    <span className="font-semibold text-[#002f60]">Line {l.lineNumber}</span>
+                    <span className="font-semibold text-ink">Line {l.lineNumber}</span>
                     <span className="flex-1 text-slate-700">{l.description}</span>
                     {best ? <Badge tone={matchTone(best.matchPercent)}>Best {best.matchPercent}%</Badge> : <Badge>No match</Badge>}
                     <span className="text-slate-500">Seen {l.history.timesSeen} time{l.history.timesSeen === 1 ? '' : 's'} before</span>
                   </button>
                   {isOpen && (
-                    <div className="space-y-3 border-t border-[#e3ebf4] p-3">
+                    <div className="space-y-3 border-t border-line p-3">
                       <RematchResults
                         candidates={l.candidates}
                         busy={busy}

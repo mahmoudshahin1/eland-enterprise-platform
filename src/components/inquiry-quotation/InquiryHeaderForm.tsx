@@ -78,13 +78,13 @@ interface InquiryHeaderFormProps {
 }
 
 const inputClass =
-  'w-full bg-white border border-slate-200 rounded-none px-3 py-2 text-xs text-slate-800 font-medium placeholder-slate-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
+  'w-full bg-white border border-slate-200 rounded-panel px-3 py-2 text-xs text-slate-800 font-medium placeholder-slate-400 outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
 const readOnlyClass =
-  'w-full rounded-none border border-slate-200 px-3 py-2 bg-slate-50 text-xs font-medium text-slate-700 select-all';
+  'w-full rounded-panel border border-slate-200 px-3 py-2 bg-slate-50 text-xs font-medium text-slate-700 select-all';
 const metalInputClass =
-  'w-full bg-white border border-slate-200 rounded-none px-3 py-2.5 text-sm text-slate-900 font-semibold outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
+  'w-full bg-white border border-slate-200 rounded-panel px-3 py-2.5 text-sm text-slate-900 font-semibold outline-none transition-colors focus:border-blue-500 focus:ring-1 focus:ring-blue-500';
 const uomFixedClass =
-  'shrink-0 rounded-none border border-slate-200 px-2.5 py-2 text-center text-xs font-semibold bg-slate-100 text-slate-600';
+  'shrink-0 rounded-field border border-slate-200 px-2.5 py-2 text-center text-xs font-semibold bg-slate-100 text-slate-600';
 
 function isVisible(fields: InquiryFieldDefinition[], id: string): boolean {
   return fields.some((f) => f.id === id);
@@ -297,10 +297,10 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
       <div
         className={
           note.tone === 'warn'
-            ? 'text-[10px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-none border border-amber-200'
+            ? 'text-[10px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-field border border-amber-200'
             : note.tone === 'muted'
-              ? 'text-[10px] font-semibold text-slate-500 bg-slate-50 px-2 py-0.5 rounded-none border border-slate-200'
-              : 'text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-none border border-emerald-200'
+              ? 'text-[10px] font-semibold text-slate-500 bg-slate-50 px-2 py-0.5 rounded-field border border-slate-200'
+              : 'text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-field border border-emerald-200'
         }
       >
         {note.text}
@@ -354,11 +354,11 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
     if (!hasAny) return null;
 
     return (
-      <div className="bg-white border border-slate-200 rounded-none p-4 flex flex-col justify-between">
+      <div className="bg-white border border-slate-200 rounded-panel p-4 flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100">
             <Building2 className="h-4 w-4 text-brand-600" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-brand-800">
+            <h3 className="text-xs font-bold text-brand-800">
               Commercial Details
             </h3>
           </div>
@@ -457,7 +457,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                     <button
                       type="button"
                       title="Add New Customer"
-                      className="p-2 bg-emerald-600 text-white rounded-none hover:bg-emerald-700 shrink-0"
+                      className="p-2 bg-emerald-600 text-white rounded-btn hover:bg-emerald-700 shrink-0"
                     >
                       <Plus className="h-3.5 w-3.5" />
                     </button>
@@ -559,11 +559,11 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
 
 
     return (
-      <div className="bg-white border border-slate-200 rounded-none p-4 flex flex-col justify-between">
+      <div className="bg-white border border-slate-200 rounded-panel p-4 flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100">
             <Coins className="h-4 w-4 text-brand-600" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-brand-800">
+            <h3 className="text-xs font-bold text-brand-800">
               Pricing & Currency
             </h3>
           </div>
@@ -709,7 +709,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
           </div>
         </div>
 
-        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-start gap-1.5 text-[11px] text-blue-700 bg-blue-50/70 p-2 rounded-none">
+        <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-start gap-1.5 text-[11px] text-blue-700 bg-blue-50/70 p-2 rounded-field">
           <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-blue-600" />
           <span>
             {metalRatesEditable
@@ -738,14 +738,14 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
       <div
         id="inquiry-delivery-information"
         data-delivery-information="true"
-        className={`bg-white border rounded-none p-4 flex flex-col justify-between ${
+        className={`bg-white border rounded-panel p-4 flex flex-col justify-between ${
           deliveryFocused ? 'border-amber-400 ring-2 ring-amber-300' : 'border-slate-200'
         }`}
       >
         <div>
           <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100">
             <Truck className="h-4 w-4 text-brand-600" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-brand-800">
+            <h3 className="text-xs font-bold text-brand-800">
               Delivery Information
             </h3>
           </div>
@@ -896,7 +896,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
             <button
               type="button"
               onClick={onReturnToContainerStudy}
-              className="mt-3 inline-flex items-center px-3 py-1.5 rounded-none border border-blue-300 bg-blue-50 text-blue-800 font-bold hover:bg-blue-100"
+              className="mt-3 inline-flex items-center px-3 py-1.5 rounded-btn border border-blue-300 bg-blue-50 text-blue-800 font-bold hover:bg-blue-100"
               data-return-to-container-study="true"
             >
               Return to Container Study
@@ -911,11 +911,11 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
     if (!hasAny) return null;
 
     return (
-      <div className="bg-white border border-slate-200 rounded-none p-4 flex flex-col justify-between">
+      <div className="bg-white border border-slate-200 rounded-panel p-4 flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-100">
             <ShieldCheck className="h-4 w-4 text-brand-600" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-brand-800">
+            <h3 className="text-xs font-bold text-brand-800">
               Status & Ownership
             </h3>
           </div>
@@ -925,7 +925,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
               <HeaderField label="Status">
                 <div className="py-1">
                   {!isCustomer && statusText ? (
-                    <span className="text-xs font-semibold text-[#002f60]" data-testid="header-status-where-now">
+                    <span className="text-xs font-semibold text-ink" data-testid="header-status-where-now">
                       {statusText}
                     </span>
                   ) : (
@@ -937,7 +937,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
 
             <HeaderField label="Process">
               <div className="py-1">
-                <span className="inline-flex items-center rounded-none border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                <span className="inline-flex items-center rounded-chip border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
                   {processLabel}
                 </span>
               </div>
@@ -956,7 +956,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                     <button
                       type="button"
                       onClick={onNewVersion}
-                      className="px-2.5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-none font-bold text-xs shrink-0 shadow flex items-center gap-1"
+                      className="px-2.5 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-btn font-bold text-xs shrink-0 shadow flex items-center gap-1"
                       title="Create new inquiry version"
                     >
                       <Plus className="h-3 w-3" />
@@ -1003,14 +1003,14 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   };
 
   const customerCardClass =
-    'rounded-none border border-slate-200/80 bg-white p-4 min-w-0 flex flex-col justify-start';
+    'rounded-panel border border-slate-200/80 bg-white p-4 min-w-0 flex flex-col justify-start';
   const customerTitleClass = 'flex items-center gap-2 pb-2 mb-3 border-b border-slate-100 font-display text-sm font-bold text-brand-600';
   const customerInputClass =
-    'w-full h-9 bg-white border border-slate-200 rounded-none px-3 text-[13px] text-slate-800 font-medium placeholder-slate-400 outline-none transition-all focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20';
+    'w-full h-9 bg-white border border-slate-200 rounded-panel px-3 text-[13px] text-slate-800 font-medium placeholder-slate-400 outline-none transition-all focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20';
   const customerReadOnlyClass =
-    'w-full h-9 flex items-center rounded-none border border-slate-200/80 px-3 bg-[#F1F4F9] text-[13px] font-medium text-slate-700 select-all';
+    'w-full h-9 flex items-center rounded-panel border border-slate-200/80 px-3 bg-brand-surface text-[13px] font-medium text-slate-700 select-all';
   const customerMetalInputClass =
-    'w-full h-9 bg-white border border-amber-300 rounded-none px-3 text-[13px] text-slate-900 font-semibold tabular-nums outline-none transition-all focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20';
+    'w-full h-9 bg-white border border-amber-300 rounded-panel px-3 text-[13px] text-slate-900 font-semibold tabular-nums outline-none transition-all focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20';
   const paymentTermOptions = Array.from(
     new Set([...PAYMENT_TERM_OPTIONS, form.paymentTerms].filter((value) => String(value || '').trim()))
   );
@@ -1023,7 +1023,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
             <button
               type="button"
               onClick={() => setHeaderExpanded((open) => !open)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-brand-700 rounded-none hover:bg-slate-100 transition-colors"
+              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-bold text-slate-700 hover:text-brand-700 rounded-btn hover:bg-slate-100 transition-colors"
               aria-expanded={headerExpanded}
               aria-label={`Toggle ${headerTitle}`}
             >
@@ -1495,7 +1495,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
                     <button
                       type="button"
                       onClick={onReturnToContainerStudy}
-                      className="inline-flex items-center px-3.5 py-2 rounded-none border border-brand-200 bg-brand-50 text-brand-800 font-bold hover:bg-brand-100 transition-colors shadow-2xs"
+                      className="inline-flex items-center px-3.5 py-2 rounded-btn border border-brand-200 bg-brand-50 text-brand-800 font-bold hover:bg-brand-100 transition-colors shadow-2xs"
                       data-return-to-container-study="true"
                     >
                       Return to Container Study
@@ -1507,7 +1507,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
           )}
         </div>
 
-        <div className="rounded-none border border-slate-200 bg-white overflow-hidden">
+        <div className="rounded-panel border border-slate-200 bg-white overflow-hidden">
           <button
             type="button"
             onClick={() => setRemarksExpanded((open) => !open)}
@@ -1540,7 +1540,7 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
   }
 
   return (
-    <div className="bg-white border border-slate-200 rounded-none overflow-hidden shadow-sm">
+    <div className="bg-white border border-slate-200 rounded-panel overflow-hidden shadow-sm">
       <button
         type="button"
         onClick={() => setHeaderExpanded((open) => !open)}
@@ -1548,10 +1548,10 @@ export const InquiryHeaderForm: React.FC<InquiryHeaderFormProps> = ({
         aria-expanded={headerExpanded}
       >
         <div className="flex items-center gap-2">
-          <div className="p-1 rounded-none bg-brand-100 text-brand-700">
+          <div className="p-1 rounded-field bg-brand-100 text-brand-700">
             <Building2 className="h-4 w-4" />
           </div>
-          <span className="text-xs font-bold uppercase tracking-wider text-brand-800">
+          <span className="text-xs font-bold text-brand-800">
             {headerTitle}
           </span>
           {!headerExpanded && (

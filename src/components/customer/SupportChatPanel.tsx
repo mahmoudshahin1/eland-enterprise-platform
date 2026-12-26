@@ -28,7 +28,7 @@ type SupportChatPanelProps = {
 
 function AssistantAvatar() {
   return (
-    <span className="inline-flex h-8 w-8 items-center justify-center rounded-none bg-slate-100 text-slate-500 shrink-0">
+    <span className="inline-flex h-8 w-8 items-center justify-center rounded-chip bg-slate-100 text-slate-500 shrink-0">
       <Bot className="h-4 w-4" strokeWidth={1.75} />
     </span>
   );
@@ -122,7 +122,7 @@ export function SupportChatPanel({ compact, initialChannel, onNewCase, onOpenCas
       aria-label="Chat with our Support Team"
     >
       <div className="px-4 pt-4 pb-3 flex items-center gap-2.5">
-        <span className="inline-flex h-8 w-8 items-center justify-center rounded-none border border-slate-200 text-brand-500">
+        <span className="inline-flex h-8 w-8 items-center justify-center rounded-chip border border-slate-200 text-brand-500">
           <MessageCircle className="h-4 w-4" strokeWidth={1.75} />
         </span>
         <h2 className="text-[15px] font-bold text-slate-800 tracking-tight">Chat with our Support Team</h2>
@@ -167,8 +167,8 @@ export function SupportChatPanel({ compact, initialChannel, onNewCase, onOpenCas
               key={item.id}
               className={
                 item.role === 'CUSTOMER'
-                  ? 'ml-8 rounded-none bg-brand-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700 whitespace-pre-wrap'
-                  : 'rounded-none bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-600 whitespace-pre-wrap'
+                  ? 'ml-8 rounded-field bg-brand-50 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-700 whitespace-pre-wrap'
+                  : 'rounded-field bg-slate-100 px-3.5 py-2.5 text-[13px] leading-relaxed text-slate-600 whitespace-pre-wrap'
               }
             >
               {item.body}
@@ -177,7 +177,7 @@ export function SupportChatPanel({ compact, initialChannel, onNewCase, onOpenCas
         )}
 
         {channel === 'ENGINEER' && session && (
-          <div className="rounded-none border border-slate-100 bg-slate-50 px-3 py-2.5 text-xs text-slate-600 space-y-2">
+          <div className="rounded-panel border border-slate-100 bg-slate-50 px-3 py-2.5 text-xs text-slate-600 space-y-2">
             <p>
               Engineer status:{' '}
               <span className="font-semibold text-slate-800">{engineerStatusLabel(session.engineerStatus)}</span>
@@ -199,7 +199,7 @@ export function SupportChatPanel({ compact, initialChannel, onNewCase, onOpenCas
                 type="button"
                 onClick={() => void requestEngineer()}
                 disabled={sending}
-                className="inline-flex items-center justify-center rounded-none bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold px-3 py-2"
+                className="inline-flex items-center justify-center rounded-btn bg-brand-500 hover:bg-brand-600 text-white text-xs font-semibold px-3 py-2"
               >
                 Request Engineer
               </button>
@@ -224,7 +224,7 @@ export function SupportChatPanel({ compact, initialChannel, onNewCase, onOpenCas
       )}
 
       <div className="px-4 pb-2">
-        <div className="flex items-center gap-2 rounded-none bg-slate-100 pl-4 pr-1 py-1">
+        <div className="flex items-center gap-2 rounded-field bg-slate-100 pl-4 pr-1 py-1">
           <input
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -243,7 +243,7 @@ export function SupportChatPanel({ compact, initialChannel, onNewCase, onOpenCas
             onClick={() => void send(draft)}
             disabled={sending || !draft.trim()}
             aria-label="Send message"
-            className="h-9 w-9 rounded-none bg-brand-500 hover:bg-brand-600 disabled:opacity-40 text-white inline-flex items-center justify-center shrink-0"
+            className="h-9 w-9 rounded-btn bg-brand-500 hover:bg-brand-600 disabled:opacity-40 text-white inline-flex items-center justify-center shrink-0"
           >
             <Send className="h-4 w-4" strokeWidth={2} />
           </button>

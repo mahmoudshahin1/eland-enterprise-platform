@@ -283,13 +283,13 @@ export const AdministrationHub: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white border border-[#ccdcec] px-[22px] py-[18px] flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:items-end">
+      <div className="bg-white border border-line px-[22px] py-[18px] flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:items-end">
         <div>
-          <span className="block text-[12px] tracking-[0.14em] uppercase text-[#3373b5]">
+          <span className="block text-[12px] text-muted">
             PLATFORM CONTROL PLANE
           </span>
           <h1 className="eq-h1 mt-1">Administration</h1>
-          <p className="text-[15px] text-black mt-1.5 max-w-4xl">
+          <p className="text-[15px] text-ink mt-1.5 max-w-4xl">
             Persistent users, hashed passwords, database-backed roles and permissions. Business modules stay governed by their own services.
           </p>
         </div>
@@ -304,7 +304,7 @@ export const AdministrationHub: React.FC = () => {
         </div>
       </div>
 
-      <div className="flex flex-wrap bg-white border border-[#ccdcec]" role="tablist" aria-label="Administration sections">
+      <div className="flex flex-wrap bg-white border border-line" role="tablist" aria-label="Administration sections">
         {tabs.map((item) => {
           const Icon = item.icon;
           return (
@@ -314,7 +314,7 @@ export const AdministrationHub: React.FC = () => {
               aria-selected={tab === item.id}
               onClick={() => setTab(item.id)}
               className={`px-[14px] py-3 text-[14px] flex items-center gap-2 border-b-[3px] ${
-                tab === item.id ? 'border-[#f05335] text-[#0050a2] font-bold' : 'border-transparent text-black hover:text-[#0050a2]'
+                tab === item.id ? 'border-accent-500 text-brand-500 font-bold' : 'border-transparent text-ink hover:text-brand-500'
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -325,7 +325,7 @@ export const AdministrationHub: React.FC = () => {
       </div>
 
       {error && (
-        <div className="rounded-none border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm font-semibold flex items-start gap-2">
+        <div className="rounded-panel border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm font-semibold flex items-start gap-2">
           <AlertTriangle className="h-4 w-4 mt-0.5" />
           <span>{error}</span>
         </div>
@@ -353,7 +353,7 @@ export const AdministrationHub: React.FC = () => {
 
       {tab === 'overview' && summary && (
         <div className="grid md:grid-cols-2 gap-4">
-          <div className="bg-white rounded-none border border-slate-200 p-4">
+          <div className="bg-white rounded-panel border border-slate-200 p-4">
             <h2 className="font-extrabold text-sm mb-3">Recent logins</h2>
             <ul className="space-y-2 text-xs">
               {(summary.recentLogins || []).length === 0 && <li className="text-slate-500">No logins recorded yet.</li>}
@@ -365,7 +365,7 @@ export const AdministrationHub: React.FC = () => {
               ))}
             </ul>
           </div>
-          <div className="bg-white rounded-none border border-slate-200 p-4">
+          <div className="bg-white rounded-panel border border-slate-200 p-4">
             <h2 className="font-extrabold text-sm mb-3">Recent administrative actions</h2>
             <ul className="space-y-2 text-xs">
               {(summary.recentAdminActions || []).length === 0 && <li className="text-slate-500">No administrative actions yet.</li>}
@@ -381,7 +381,7 @@ export const AdministrationHub: React.FC = () => {
       )}
 
       {tab === 'security' && summary && (
-        <div className="bg-white rounded-none border border-slate-200 p-4 text-xs space-y-2">
+        <div className="bg-white rounded-panel border border-slate-200 p-4 text-xs space-y-2">
           <p className="font-bold">Figures above are counted from PostgreSQL (`UserAccount`, `Role`, `Permission`, `AuditEvent`). Nothing is fabricated.</p>
           <p className="text-slate-500">Passwords are stored as bcrypt hashes only. Reset uses a hashed ticket; the plaintext token is never written to AuditEvent.</p>
         </div>
@@ -390,7 +390,7 @@ export const AdministrationHub: React.FC = () => {
       {tab === 'settings' && (
         <div className="space-y-3">
           <BusinessRulesPanel api={api} rules={settings.filter((s) => s.rule)} onRulesChanged={loadSettings} />
-          <div className="bg-white rounded-none border border-slate-200 p-4">
+          <div className="bg-white rounded-panel border border-slate-200 p-4">
             <h2 className="text-sm font-extrabold">Technical settings</h2>
             <p className="text-xs text-slate-500 mt-1">Validated settings are stored in PostgreSQL and every change is audited.</p>
           </div>
@@ -398,7 +398,7 @@ export const AdministrationHub: React.FC = () => {
             const isBoolean = typeof setting.valueJson === 'boolean';
             const value = setting.valueJson as boolean | number;
             return (
-              <div key={setting.key} className="bg-white rounded-none border border-slate-200 p-4 flex flex-wrap items-center gap-3">
+              <div key={setting.key} className="bg-white rounded-panel border border-slate-200 p-4 flex flex-wrap items-center gap-3">
                 <div className="min-w-[280px] flex-1">
                   <p className="text-xs font-extrabold">{setting.key}</p>
                   <p className="text-[11px] text-slate-500">{setting.persisted ? 'Persisted override' : 'Default value'}</p>
@@ -419,7 +419,7 @@ export const AdministrationHub: React.FC = () => {
                     min={0}
                     onChange={(e) => setSettings((rows) => rows.map((row) => row.key === setting.key ? { ...row, valueJson: Number(e.target.value) } : row))}
                     onBlur={(e) => void runAction(async () => { await api(`/api/admin/platform/settings/${encodeURIComponent(setting.key)}`, { method: 'PUT', body: JSON.stringify({ value: Number(e.target.value) }) }); })}
-                    className="w-48 rounded-none border border-slate-300 px-2 py-1 text-xs"
+                    className="w-48 rounded-field border border-slate-300 px-2 py-1 text-xs"
                   />
                 )}
               </div>
@@ -439,7 +439,7 @@ export const AdministrationHub: React.FC = () => {
       {tab === 'users' && (
         <div className="space-y-4">
           <RegionCoverageBanner token={token} reloadKey={users.filter((u) => (u as { isActive?: boolean }).isActive !== false).length} />
-          <div className="bg-white rounded-none border border-slate-200 p-4 flex flex-wrap gap-2 items-center">
+          <div className="bg-white rounded-panel border border-slate-200 p-4 flex flex-wrap gap-2 items-center">
             <div className="relative">
               <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
               <input
@@ -449,25 +449,25 @@ export const AdministrationHub: React.FC = () => {
                   setQ(e.target.value);
                 }}
                 placeholder="Search name, email, department"
-                className="bg-slate-50 border border-slate-300 rounded-none pl-9 pr-3 py-1.5 text-xs font-semibold w-56"
+                className="bg-slate-50 border border-slate-300 rounded-field pl-9 pr-3 py-1.5 text-xs font-semibold w-56"
               />
             </div>
-            <select value={status} onChange={(e) => { setSkip(0); setStatus(e.target.value); }} className="rounded-none border px-3 py-1.5 text-xs font-bold">
+            <select value={status} onChange={(e) => { setSkip(0); setStatus(e.target.value); }} className="rounded-field border px-3 py-1.5 text-xs font-bold">
               <option value="all">All statuses</option>
               <option value="ACTIVE">Active</option>
               <option value="INACTIVE">Inactive</option>
               <option value="LOCKED">Locked</option>
             </select>
-            <input value={roleFilter} onChange={(e) => { setSkip(0); setRoleFilter(e.target.value); }} placeholder="Role code" className="rounded-none border px-3 py-1.5 text-xs w-36" />
-            <input value={deptFilter} onChange={(e) => { setSkip(0); setDeptFilter(e.target.value); }} placeholder="Department" className="rounded-none border px-3 py-1.5 text-xs w-36" />
-            <input value={customerFilter} onChange={(e) => { setSkip(0); setCustomerFilter(e.target.value); }} placeholder="Customer id" className="rounded-none border px-3 py-1.5 text-xs w-36" />
-            <select value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-none border px-3 py-1.5 text-xs font-bold">
+            <input value={roleFilter} onChange={(e) => { setSkip(0); setRoleFilter(e.target.value); }} placeholder="Role code" className="rounded-field border px-3 py-1.5 text-xs w-36" />
+            <input value={deptFilter} onChange={(e) => { setSkip(0); setDeptFilter(e.target.value); }} placeholder="Department" className="rounded-field border px-3 py-1.5 text-xs w-36" />
+            <input value={customerFilter} onChange={(e) => { setSkip(0); setCustomerFilter(e.target.value); }} placeholder="Customer id" className="rounded-field border px-3 py-1.5 text-xs w-36" />
+            <select value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-field border px-3 py-1.5 text-xs font-bold">
               <option value="createdAt">Newest</option>
               <option value="fullName">Name</option>
               <option value="email">Email</option>
               <option value="lastLoginAt">Last login</option>
             </select>
-            <button onClick={() => setCreateOpen(true)} className="ml-auto px-3 py-2 rounded-none bg-brand-500 text-white text-xs font-extrabold flex items-center gap-1">
+            <button onClick={() => setCreateOpen(true)} className="ml-auto px-3 py-2 rounded-btn bg-brand-500 text-white text-xs font-extrabold flex items-center gap-1">
               <Plus className="h-4 w-4" /> Create
             </button>
           </div>
@@ -498,7 +498,7 @@ export const AdministrationHub: React.FC = () => {
             ))}
           </div>
 
-          <div className="hidden md:block overflow-x-auto bg-white rounded-none border border-slate-200">
+          <div className="hidden md:block overflow-x-auto bg-white rounded-panel border border-slate-200">
             <table className="min-w-full text-xs">
               <thead className="bg-slate-50 text-left">
                 <tr>
@@ -564,9 +564,9 @@ export const AdministrationHub: React.FC = () => {
           <div className="flex items-center justify-between text-xs">
             <span>{totalUsers} users</span>
             <div className="flex gap-2">
-              <button disabled={page <= 1} onClick={() => setSkip(Math.max(0, skip - take))} className="px-3 py-1 rounded-none border disabled:opacity-40">Previous</button>
+              <button disabled={page <= 1} onClick={() => setSkip(Math.max(0, skip - take))} className="px-3 py-1 rounded-btn border disabled:opacity-40">Previous</button>
               <span>Page {page} / {pageCount}</span>
-              <button disabled={page >= pageCount} onClick={() => setSkip(skip + take)} className="px-3 py-1 rounded-none border disabled:opacity-40">Next</button>
+              <button disabled={page >= pageCount} onClick={() => setSkip(skip + take)} className="px-3 py-1 rounded-btn border disabled:opacity-40">Next</button>
             </div>
           </div>
         </div>
@@ -574,7 +574,7 @@ export const AdministrationHub: React.FC = () => {
 
       {tab === 'roles' && (
         <div className="grid lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-1 bg-white rounded-none border border-slate-200 p-4">
+          <div className="lg:col-span-1 bg-white rounded-panel border border-slate-200 p-4">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-extrabold text-sm">Roles</h2>
               <button onClick={() => setRoleFormOpen(true)} className="text-xs font-bold text-red-600">Create role</button>
@@ -584,7 +584,7 @@ export const AdministrationHub: React.FC = () => {
                 <li key={r.id}>
                   <button
                     onClick={() => setSelectedRole(r.id)}
-                    className={`w-full text-left rounded-none px-3 py-2 border ${selectedRole === r.id ? 'border-red-500 bg-red-50' : 'border-slate-200'}`}
+                    className={`w-full text-left rounded-field px-3 py-2 border ${selectedRole === r.id ? 'border-red-500 bg-red-50' : 'border-slate-200'}`}
                   >
                     <div className="font-bold">{r.name}</div>
                     <div className="text-slate-500">{r.code} · {r.isActive ? 'Active' : 'Inactive'} · {r.userCount} users · {r.permissionCount} perms</div>
@@ -593,7 +593,7 @@ export const AdministrationHub: React.FC = () => {
               ))}
             </ul>
           </div>
-          <div className="lg:col-span-2 bg-white rounded-none border border-slate-200 p-4">
+          <div className="lg:col-span-2 bg-white rounded-panel border border-slate-200 p-4">
             {!roleDetail && <p className="text-sm text-slate-500">Select a role to view the permission matrix.</p>}
             {roleDetail && (
               <div className="space-y-3">
@@ -620,7 +620,7 @@ export const AdministrationHub: React.FC = () => {
                     </button>
                     {canAssign && (
                       <button
-                        className="px-3 py-1.5 rounded-none bg-brand-500 text-white text-xs font-bold"
+                        className="px-3 py-1.5 rounded-btn bg-brand-500 text-white text-xs font-bold"
                         onClick={() =>
                           runAction(async () => {
                             await api(`/api/admin/roles/${roleDetail.id}/permissions`, {
@@ -702,7 +702,7 @@ export const AdministrationHub: React.FC = () => {
                 {CREATE_USER_FIELD_LABEL[key]}
                 <input
                   type={key === 'password' ? 'password' : 'text'}
-                  className="border rounded-none px-2 py-1.5"
+                  className="border rounded-field px-2 py-1.5"
                   value={(form as any)[key]}
                   onChange={(e) => setForm({ ...form, [key]: e.target.value })}
                 />
@@ -710,14 +710,14 @@ export const AdministrationHub: React.FC = () => {
             ))}
             <label className="flex flex-col gap-1 font-semibold">
               Type
-              <select className="border rounded-none px-2 py-1.5" value={form.userType} onChange={(e) => setForm({ ...form, userType: e.target.value })}>
+              <select className="border rounded-field px-2 py-1.5" value={form.userType} onChange={(e) => setForm({ ...form, userType: e.target.value })}>
                 <option value="internal">Internal (staff)</option>
                 <option value="customer">Customer</option>
               </select>
             </label>
             <label className="flex flex-col gap-1 font-semibold">
               Role
-              <select className="border rounded-none px-2 py-1.5" value={form.roleCodes[0]} onChange={(e) => setForm({ ...form, roleCodes: [e.target.value] })}>
+              <select className="border rounded-field px-2 py-1.5" value={form.roleCodes[0]} onChange={(e) => setForm({ ...form, roleCodes: [e.target.value] })}>
                 {roles.map((r) => (
                   <option key={r.code} value={r.code}>{roleOptionLabel(r)}</option>
                 ))}
@@ -725,7 +725,7 @@ export const AdministrationHub: React.FC = () => {
             </label>
           </div>
           <button
-            className="mt-4 w-full bg-brand-500 text-white rounded-none py-2 text-xs font-extrabold"
+            className="mt-4 w-full bg-brand-500 text-white rounded-btn py-2 text-xs font-extrabold"
             onClick={() =>
               runAction(async () => {
                 await api('/api/admin/users', { method: 'POST', body: JSON.stringify(form) });
@@ -765,11 +765,11 @@ export const AdministrationHub: React.FC = () => {
       {roleFormOpen && (
         <Modal title="Create role" onClose={() => setRoleFormOpen(false)}>
           <div className="space-y-2 text-xs">
-            <input className="border rounded-none px-2 py-1.5 w-full" placeholder="CODE" value={roleForm.code} onChange={(e) => setRoleForm({ ...roleForm, code: e.target.value })} />
-            <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Name" value={roleForm.name} onChange={(e) => setRoleForm({ ...roleForm, name: e.target.value })} />
-            <textarea className="border rounded-none px-2 py-1.5 w-full" placeholder="Description" value={roleForm.description} onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })} />
+            <input className="border rounded-field px-2 py-1.5 w-full" placeholder="CODE" value={roleForm.code} onChange={(e) => setRoleForm({ ...roleForm, code: e.target.value })} />
+            <input className="border rounded-field px-2 py-1.5 w-full" placeholder="Name" value={roleForm.name} onChange={(e) => setRoleForm({ ...roleForm, name: e.target.value })} />
+            <textarea className="border rounded-field px-2 py-1.5 w-full" placeholder="Description" value={roleForm.description} onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })} />
             <button
-              className="w-full bg-brand-500 text-white rounded-none py-2 font-extrabold"
+              className="w-full bg-brand-500 text-white rounded-btn py-2 font-extrabold"
               onClick={() =>
                 runAction(async () => {
                   await api('/api/admin/roles', { method: 'POST', body: JSON.stringify(roleForm) });
@@ -787,8 +787,8 @@ export const AdministrationHub: React.FC = () => {
         <Modal title={confirm.title} onClose={() => setConfirm(null)}>
           <p className="text-sm text-slate-600 mb-4">{confirm.body}</p>
           <div className="flex justify-end gap-2">
-            <button className="px-3 py-1.5 rounded-none border text-xs" onClick={() => setConfirm(null)}>Cancel</button>
-            <button className="px-3 py-1.5 rounded-none bg-red-600 text-white text-xs font-bold" onClick={confirm.onConfirm}>Confirm</button>
+            <button className="px-3 py-1.5 rounded-btn border text-xs" onClick={() => setConfirm(null)}>Cancel</button>
+            <button className="px-3 py-1.5 rounded-btn bg-red-600 text-white text-xs font-bold" onClick={confirm.onConfirm}>Confirm</button>
           </div>
         </Modal>
       )}
@@ -799,7 +799,7 @@ export const AdministrationHub: React.FC = () => {
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
     <div className="fixed inset-0 z-50 bg-brand-900/40 flex items-center justify-center p-4">
-      <div className="bg-white rounded-none max-w-lg w-full p-5">
+      <div className="bg-white rounded-panel max-w-lg w-full p-5">
         <div className="flex justify-between items-center mb-3">
           <h3 className="font-extrabold">{title}</h3>
           <button onClick={onClose} className="text-slate-400">✕</button>
@@ -835,11 +835,11 @@ function EditUserForm({
   const [roleCode, setRoleCode] = useState(user.roles?.[0] || '');
   return (
     <div className="space-y-2 text-xs">
-      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Full Name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
-      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Department" value={department} onChange={(e) => setDepartment(e.target.value)} />
-      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Section" value={section} onChange={(e) => setSection(e.target.value)} />
-      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
-      <select className="border rounded-none px-2 py-1.5 w-full" value={reportToUserId} onChange={(e) => setReportToUserId(e.target.value)}>
+      <input className="border rounded-field px-2 py-1.5 w-full" placeholder="Full Name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+      <input className="border rounded-field px-2 py-1.5 w-full" placeholder="Department" value={department} onChange={(e) => setDepartment(e.target.value)} />
+      <input className="border rounded-field px-2 py-1.5 w-full" placeholder="Section" value={section} onChange={(e) => setSection(e.target.value)} />
+      <input className="border rounded-field px-2 py-1.5 w-full" placeholder="Company" value={company} onChange={(e) => setCompany(e.target.value)} />
+      <select className="border rounded-field px-2 py-1.5 w-full" value={reportToUserId} onChange={(e) => setReportToUserId(e.target.value)}>
         <option value="">Reports to: None</option>
         {users
           .filter((candidate) => candidate.id !== user.id)
@@ -861,15 +861,15 @@ function EditUserForm({
         <input type="checkbox" checked={isSectionHead} onChange={(e) => setIsSectionHead(e.target.checked)} data-testid="section-head-checkbox" />
         Technical Office Section Head (a label only; import approval comes from the Technical Office Manager role)
       </label>
-      <input className="border rounded-none px-2 py-1.5 w-full" placeholder="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
+      <input className="border rounded-field px-2 py-1.5 w-full" placeholder="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
       <UserRolesList roles={user.roles || []} onRemove={onRemoveRole} />
-      <select className="border rounded-none px-2 py-1.5 w-full" value={roleCode} onChange={(e) => setRoleCode(e.target.value)}>
+      <select className="border rounded-field px-2 py-1.5 w-full" value={roleCode} onChange={(e) => setRoleCode(e.target.value)}>
         {roles.map((r) => (
           <option key={r.code} value={r.code}>{roleOptionLabel(r)}</option>
         ))}
       </select>
       <button
-        className="w-full bg-brand-500 text-white rounded-none py-2 font-extrabold"
+        className="w-full bg-brand-500 text-white rounded-btn py-2 font-extrabold"
         onClick={() =>
           onSave(
             {

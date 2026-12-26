@@ -31,7 +31,7 @@ export const KpiChip: React.FC<{
 }> = ({ label, value, selected, onSelect, onOpen, testId }) => {
   const body = (
     <>
-      <span className="block text-[11px] font-semibold uppercase tracking-wide" style={{ color: selected ? 'inherit' : 'var(--pilot-fg-subtle)' }}>
+      <span className="block text-[11px] font-semibold" style={{ color: selected ? 'inherit' : 'var(--pilot-fg-subtle)' }}>
         {label}
       </span>
       <span className="block text-[18px] font-bold">{value}</span>

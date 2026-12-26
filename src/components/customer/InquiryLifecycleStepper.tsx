@@ -26,7 +26,7 @@ export const InquiryLifecycleStepper: React.FC<InquiryLifecycleStepperProps> = (
           <React.Fragment key={step.id}>
             <div className="flex flex-col items-center gap-1.5 w-16 sm:w-20 text-center">
               <div
-                className={`relative flex items-center justify-center w-6 h-6 rounded-none transition-all duration-300 ${
+                className={`relative flex items-center justify-center w-6 h-6 rounded-field transition-all duration-300 ${
                   isComplete
                     ? 'bg-white text-brand-900 border-2 border-white shadow-xs'
                     : isCurrent

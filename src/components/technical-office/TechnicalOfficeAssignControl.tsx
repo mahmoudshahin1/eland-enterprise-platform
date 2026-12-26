@@ -57,7 +57,7 @@ export const TechnicalOfficeAssignControl: React.FC<{
     <div className="flex flex-wrap items-center gap-1.5" data-row-click="ignore" data-testid={`assign-control-${requestId}`}>
       <select
         aria-label={`${verb} engineer for ${requestLabel}`}
-        className={`border border-[#ccdcec] bg-white ${compact ? 'px-2 py-1 text-[12px]' : 'px-2.5 py-1.5 text-[13px]'}`}
+        className={`border border-line bg-white ${compact ? 'px-2 py-1 text-[12px]' : 'px-2.5 py-1.5 text-[13px]'}`}
         value={engineerId}
         onChange={(e) => setEngineerId(e.target.value)}
       >

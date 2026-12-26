@@ -23,13 +23,13 @@ export const TechQuoteDrumSummary: React.FC<{ line: TechnicalLine; open: boolean
   const source = line.drumSchedule?.source === 'AUTO' ? 'chosen automatically' : 'set by hand';
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-700" data-testid="techquote-drum-summary">
-      <span className="font-semibold text-[#002f60]">
+      <span className="font-semibold text-ink">
         {drums} drum{drums === 1 ? '' : 's'}, {formatMetres(scheduleTotalM(rows))}
       </span>
       {rows.map((r, i) => {
         const lag = line.lagging?.rows.find((x) => x.key === drumRowKey(r.drumCode, Number(r.cuttingLengthM)));
         return (
-          <span key={`${r.drumCode}-${i}`} className="inline-flex flex-wrap items-center gap-1.5 border border-[#ccdcec] bg-white px-1.5 py-0.5 tabular-nums" data-testid="techquote-drum-chip">
+          <span key={`${r.drumCode}-${i}`} className="inline-flex flex-wrap items-center gap-1.5 border border-line bg-white px-1.5 py-0.5 tabular-nums" data-testid="techquote-drum-chip">
             <span>
               {Number(r.noOfDrums)} × {r.drumCode} @ {formatMetres(Number(r.cuttingLengthM))}
             </span>
@@ -46,12 +46,12 @@ export const TechQuoteDrumSummary: React.FC<{ line: TechnicalLine; open: boolean
                 compact
               />
             )}
-            {lag?.lagged && !lagging && <span className="text-[10px] font-bold uppercase text-[#0050a2]">lagged</span>}
+            {lag?.lagged && !lagging && <span className="text-[10px] font-bold text-brand-500">lagged</span>}
           </span>
         );
       })}
       <span className="text-slate-500">({source})</span>
-      <button type="button" className="text-[#0050a2] underline" onClick={onToggle} aria-expanded={open}>
+      <button type="button" className="text-brand-500 underline" onClick={onToggle} aria-expanded={open}>
         {open ? 'Hide each drum' : 'Show each drum'}
       </button>
     </div>

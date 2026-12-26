@@ -17,8 +17,8 @@ import {
 } from '../../services/quotationFlowApiService';
 import { EMPTY_FILTER, filterIsSet, type FlowFilterValue } from './ToFlowModel';
 
-const SELECT = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px] text-slate-800';
-const LABEL = 'text-[12px] text-[#3373b5]';
+const SELECT = 'border border-line bg-white px-2 py-1.5 text-[13px] text-slate-800';
+const LABEL = 'text-[12px] text-muted';
 
 export interface ExtendedFilters {
   statuses: string[];
@@ -179,7 +179,7 @@ export const ToFlowFilters: React.FC<{
         {trailing ? <div className="ml-auto flex items-center gap-2">{trailing}</div> : null}
       </div>
       {open && (
-        <div id="to-more-filters" className="flex flex-wrap items-end gap-2 border border-[#ccdcec] bg-[#f8fafd] p-3" data-testid="to-more-filters">
+        <div id="to-more-filters" className="flex flex-wrap items-end gap-2 border border-line bg-brand-surface p-3" data-testid="to-more-filters">
           {extended.optionsError && (
             <p role="alert" className="w-full text-[12px] text-red-700">
               The Sales agent and Engineer lists could not be loaded: {extended.optionsError}{' '}

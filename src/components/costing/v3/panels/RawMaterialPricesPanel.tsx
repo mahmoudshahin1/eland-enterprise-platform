@@ -41,7 +41,7 @@ function FilterSelect({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="border border-slate-200 rounded-none px-2.5 py-2 text-sm bg-white text-slate-800 min-w-[88px]"
+        className="border border-slate-200 rounded-field px-2.5 py-2 text-sm bg-white text-slate-800 min-w-[88px]"
       >
         <option value="">All</option>
         {options.map((opt) => (
@@ -277,7 +277,7 @@ export const RawMaterialPricesPanel: React.FC<CostingPanelProps> = ({
                       <div className="flex items-center gap-0.5">
                         <button
                           type="button"
-                          className="p-1 text-[#0050a2] rounded-none hover:bg-blue-50"
+                          className="p-1 text-brand-500 rounded-btn hover:bg-blue-50"
                           onClick={() => openEdit(p)}
                           aria-label="Edit"
                         >

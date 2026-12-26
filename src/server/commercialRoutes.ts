@@ -1261,7 +1261,8 @@ quotationsRouter.post('/:id/versions', async (req, res) => {
     // B3: FORBIDDEN (not the quotation's Sales owner), as POST /inquiries/:id/quotation.
     if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
+    if (err.code === 'METAL_OVERRIDE_VIP_ONLY') return res.status(422).json({ error: err.message, code: err.code });
+    res.status(500).json({ error: err.message, code: err.code });
   }
 });
 

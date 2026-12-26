@@ -46,12 +46,12 @@ export function StaffV2QuotationPanel(props: {
   return (
     <div className="space-y-3">
       {canManageV2Quotation ? (
-        <div className="rounded-none border border-slate-200 bg-white p-3.5">
-          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">V2 quotation actions</p>
+        <div className="rounded-field border border-slate-200 bg-white p-3.5">
+          <p className="mb-2 text-[11px] font-bold text-slate-500">V2 quotation actions</p>
           {showCustomerMetalOverrideMarker ? (
             <div
               data-testid="customer-metal-price-override-marker"
-              className="mb-3 rounded-none border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950"
+              className="mb-3 rounded-panel border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950"
             >
               Customer metal price override
             </div>

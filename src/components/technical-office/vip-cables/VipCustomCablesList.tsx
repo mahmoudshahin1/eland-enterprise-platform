@@ -25,7 +25,7 @@ export const VipCustomCablesList: React.FC<{ token: string; onOpen: (groupKey: s
               key={p}
               type="button"
               aria-pressed={list.phase === p}
-              className={`eq-btn2 px-2.5 py-1 text-[12px] ${list.phase === p ? 'border-[#0050a2] bg-[#eef4fa] text-[#002f60]' : ''}`}
+              className={`eq-btn2 px-2.5 py-1 text-[12px] ${list.phase === p ? 'border-brand-500 bg-brand-50 text-ink' : ''}`}
               onClick={() => list.setPhase(p)}
               data-testid={`vip-phase-${p}`}
             >
@@ -35,7 +35,7 @@ export const VipCustomCablesList: React.FC<{ token: string; onOpen: (groupKey: s
         </div>
         <div className="flex items-center gap-2">
           <div className="relative">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-[#3373b5]" aria-hidden />
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted" aria-hidden />
             <input
               type="search"
               value={list.query}
@@ -75,7 +75,7 @@ export const VipCustomCablesList: React.FC<{ token: string; onOpen: (groupKey: s
               list.visible.map((g) => (
                 <tr
                   key={g.key}
-                  className="cursor-pointer hover:bg-[#f4f8fc]"
+                  className="cursor-pointer hover:bg-brand-surface"
                   tabIndex={0}
                   onClick={() => onOpen(g.key)}
                   onKeyDown={(e) => {
@@ -83,7 +83,7 @@ export const VipCustomCablesList: React.FC<{ token: string; onOpen: (groupKey: s
                   }}
                   data-testid="vip-group-row"
                 >
-                  <td className="font-semibold text-[#0050a2]">{g.inquiryNumber || 'No inquiry'}</td>
+                  <td className="font-semibold text-brand-500">{g.inquiryNumber || 'No inquiry'}</td>
                   <td>{g.customerName || '—'}</td>
                   <td className="max-w-xs truncate">{g.requests.map((r) => r.requestNumber).join(', ')}</td>
                   <td className="eq-num">{g.openCount}</td>

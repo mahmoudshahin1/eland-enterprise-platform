@@ -38,7 +38,7 @@ export const QuotationRevisionDiffPanel: React.FC<{ inquiryId: string; refreshKe
   return (
     <section
       aria-label="Changes versus previous version"
-      className="rounded-none border border-blue-200 bg-blue-50/60 p-3 text-xs text-slate-800"
+      className="rounded-panel border border-blue-200 bg-blue-50/60 p-3 text-xs text-slate-800"
     >
       <h3 className="flex items-center gap-1.5 font-bold text-blue-900">
         <GitCompare className="h-3.5 w-3.5" />
@@ -56,7 +56,7 @@ export const QuotationRevisionDiffPanel: React.FC<{ inquiryId: string; refreshKe
               change.kind === 'ADDED' ? 'text-emerald-700' : change.kind === 'REMOVED' ? 'text-red-700' : 'text-amber-700';
             return (
               <li key={`${change.kind}-${line.lineNumber}-${index}`} className="flex flex-wrap items-baseline gap-x-2">
-                <span className={`font-bold uppercase ${tone}`}>{change.kind}</span>
+                <span className={`font-bold ${tone}`}>{change.kind}</span>
                 <span className="font-semibold">Line {line.lineNumber}</span>
                 <span className="font-mono text-[11px]">{line.materialNumber || '—'}</span>
                 <span className="text-slate-600">{line.description}</span>

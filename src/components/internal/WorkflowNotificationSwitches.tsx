@@ -52,7 +52,7 @@ export const WorkflowNotificationSwitches: React.FC<{ token: string | null }> = 
       {error && <div role="alert" className="border border-red-200 bg-red-50 text-red-800 px-3 py-2 text-xs font-semibold">{error}</div>}
       <table className="w-full text-left text-[13px]">
         <thead>
-          <tr className="text-[11px] uppercase text-slate-500">
+          <tr className="text-[11px] text-slate-500">
             <th className="py-1">Step</th>
             {NOTIFICATION_CHANNEL_ORDER.map((c) => (
               <th key={c}>{NOTIFICATION_CHANNEL_LABEL[c]}</th>

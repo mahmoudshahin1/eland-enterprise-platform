@@ -118,7 +118,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
       {!isStandalonePage && (
         <button
           onClick={closeLoginModal}
-          className="absolute top-4 right-4 z-30 p-2 rounded-none border border-slate-200 text-slate-500 hover:bg-slate-50"
+          className="absolute top-4 right-4 z-30 p-2 rounded-btn border border-slate-200 text-slate-500 hover:bg-slate-50"
           title="Close"
         >
           <X className="h-4 w-4" />
@@ -152,11 +152,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         <div className="flex-1 flex flex-col min-h-0 bg-white">
           <section className="relative flex flex-col flex-1 bg-white overflow-y-auto pt-8">
             <div className="flex-1 flex items-center justify-center px-6 pb-16 relative z-10">
-              <div className="w-full max-w-[420px] bg-white rounded-none border border-slate-100 p-8">
+              <div className="w-full max-w-[420px] bg-white rounded-panel border border-slate-100 p-8">
                 <EnergyaLogo size="md" className="mb-5" />
                 {portalConfig ? (
                   <>
-                    <span className="inline-flex items-center rounded-none bg-slate-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    <span className="inline-flex items-center rounded-chip bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600">
                       {portalConfig.badge}
                     </span>
                     <h2 className={`text-[22px] font-bold text-slate-900 mt-3 ${portalConfig.accentClass}`}>
@@ -168,19 +168,19 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   <>
                     <h2 className="text-[22px] font-bold text-slate-900">
                       Welcome to <span className="text-brand-600">Energya</span>{' '}
-                      <span className="text-accent-500">Connect</span>
+                      <span className="text-accent-700">Connect</span>
                     </h2>
                     <p className="text-[13px] text-slate-500 mt-1">Sign in to access your portal</p>
                   </>
                 )}
 
                 {errorMessage && (
-                  <div role="alert" className="mt-4 p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-none text-[12px]">
+                  <div role="alert" className="mt-4 p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-field text-[12px]">
                     {errorMessage}
                   </div>
                 )}
                 {successMessage && (
-                  <div className="mt-4 p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-none text-[12px] flex items-center gap-2">
+                  <div className="mt-4 p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-field text-[12px] flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4" />
                     {successMessage}
                   </div>
@@ -201,7 +201,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       }}
                       placeholder="Email or Username"
                       aria-invalid={Boolean(errorMessage)}
-                      className="w-full border border-slate-200 rounded-none py-3 pl-10 pr-3 text-[13px] outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 disabled:bg-slate-50"
+                      className="w-full border border-slate-200 rounded-field py-3 pl-10 pr-3 text-[13px] outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 disabled:bg-slate-50"
                     />
                   </div>
                   <div className="relative">
@@ -218,7 +218,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       }}
                       placeholder="Password"
                       aria-invalid={Boolean(errorMessage)}
-                      className="w-full border border-slate-200 rounded-none py-3 pl-10 pr-10 text-[13px] outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 disabled:bg-slate-50"
+                      className="w-full border border-slate-200 rounded-field py-3 pl-10 pr-10 text-[13px] outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-600 disabled:bg-slate-50"
                     />
                     <button
                       type="button"
@@ -235,7 +235,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                         type="checkbox"
                         checked={rememberMe}
                         onChange={(e) => setRememberMe(e.target.checked)}
-                        className="rounded-none border-slate-300 text-brand-600"
+                        className="rounded-field border-slate-300 text-brand-600"
                       />
                       Remember me
                     </label>
@@ -251,7 +251,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                   <button
                     type="submit"
                     disabled={isAuthenticating}
-                    className={`w-full py-3 rounded-none text-white text-[14px] font-semibold flex items-center justify-center gap-2 disabled:opacity-50 ${
+                    className={`w-full py-3 rounded-btn text-white text-[14px] font-semibold flex items-center justify-center gap-2 disabled:opacity-50 ${
                       portalConfig?.buttonClass ?? 'bg-brand-600 hover:bg-brand-700'
                     }`}
                   >

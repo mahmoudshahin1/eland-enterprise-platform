@@ -30,20 +30,20 @@ export const RematchResults: React.FC<RematchResultsProps> = ({ candidates, onUs
         No cable in the Cable Master, the C2 library, earlier quotations or VIP requests shares these parameters.
       </p>
     ) : (
-      <ul className="divide-y divide-[#e3ebf4] border border-[#ccdcec]">
+      <ul className="divide-y divide-line border border-line">
         {candidates.map((c, i) => {
           const kind = candidateKind(c);
           const key = candidateKey(c);
           return (
-            <li key={key} className={`flex flex-wrap items-start gap-3 px-3 py-2 text-[12px] ${chosenKey === key ? 'bg-[#f2f6fb]' : ''}`} data-testid="rematch-candidate">
+            <li key={key} className={`flex flex-wrap items-start gap-3 px-3 py-2 text-[12px] ${chosenKey === key ? 'bg-brand-surface' : ''}`} data-testid="rematch-candidate">
               <div className="w-16 shrink-0 text-center">
-                <div className="text-[18px] font-bold tabular-nums text-[#002f60]" data-testid="rematch-percent">{c.matchPercent}%</div>
+                <div className="text-[18px] font-bold tabular-nums text-ink" data-testid="rematch-percent">{c.matchPercent}%</div>
                 <Badge tone={matchTone(c.matchPercent)}>{kind ?? 'Partial'}</Badge>
               </div>
               <div className="min-w-[220px] flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge tone={SOURCE_TONE[c.source]}>{sourceLabel(c.source)}</Badge>
-                  <span className="font-semibold text-[#002f60]">{c.reference || c.materialNumber || c.id}</span>
+                  <span className="font-semibold text-ink">{c.reference || c.materialNumber || c.id}</span>
                   {c.customerName && <span className="text-slate-500">{c.customerName}</span>}
                   {c.at && <span className="text-slate-400">{formatDate(c.at)}</span>}
                 </div>
@@ -51,7 +51,7 @@ export const RematchResults: React.FC<RematchResultsProps> = ({ candidates, onUs
                 {c.differences.length > 0 ? (
                   <ul className="space-y-0.5" data-testid="rematch-differences">
                     {c.differences.map((d) => (
-                      <li key={d.key} className="text-[#9a3412]">
+                      <li key={d.key} className="text-accent-700">
                         {d.label}: asked {d.requested}, this cable {d.candidate}
                       </li>
                     ))}

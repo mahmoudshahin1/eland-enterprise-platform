@@ -62,7 +62,7 @@ export const QuotationFilesPanel: React.FC<Props> = ({ token, inquiryId, canWrit
       {mine.length === 0 ? (
         <p className="text-slate-600">No file added yet.</p>
       ) : (
-        <ul className="divide-y divide-[#ccdcec]">
+        <ul className="divide-y divide-line">
           {mine.map((f) => (
             <li key={f.id} className="flex flex-wrap items-center gap-2 py-1" data-testid="quotation-file-row">
               <span className="font-semibold">{f.fileName}</span>

@@ -21,7 +21,7 @@ export const TechQuoteLaggingSwitch: React.FC<{ page: Pick<TechQuotationPage, 'd
         testId="techquote-lagging-quotation"
       />
       {lagging.error && (
-        <span className="text-[12px] font-semibold text-[#f05335]" role="alert" data-testid="techquote-lagging-error">
+        <span className="text-[12px] font-semibold text-accent-700" role="alert" data-testid="techquote-lagging-error">
           {lagging.error}
         </span>
       )}

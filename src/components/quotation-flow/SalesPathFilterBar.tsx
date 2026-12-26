@@ -3,21 +3,21 @@ import { MARKET_REGIONS, type FlowStage, type MarketRegion } from '../../service
 import { SALES_STAGE_FILTERS } from './salesPathFilters';
 import type { SalesPathList } from './useSalesPathList';
 
-export const salesFieldCls = 'border border-[#ccdcec] bg-white px-2 py-1.5 text-[13px]';
+export const salesFieldCls = 'border border-line bg-white px-2 py-1.5 text-[13px]';
 
 /** The list's first filter row: Mine / All, stage, region, search and Open by number. */
 export const SalesPathFilterBar: React.FC<{ list: SalesPathList }> = ({ list }) => {
   const { filters, updateFilter } = list;
   return (
-    <div className="flex flex-wrap items-end gap-3 border-b border-[#ccdcec] p-3">
-      <div role="radiogroup" aria-label="Whose quotations" className="flex border border-[#ccdcec]">
+    <div className="flex flex-wrap items-end gap-3 border-b border-line p-3">
+      <div role="radiogroup" aria-label="Whose quotations" className="flex border border-line">
         {(['mine', 'all'] as const).map((s) => (
           <button
             key={s}
             type="button"
             role="radio"
             aria-checked={filters.scope === s}
-            className={`px-3 py-1.5 text-[13px] ${filters.scope === s ? 'bg-[#0050a2] font-semibold text-white' : 'bg-white text-[#002f60] hover:bg-[#f2f6fb]'}`}
+            className={`px-3 py-1.5 text-[13px] ${filters.scope === s ? 'bg-brand-500 font-semibold text-white' : 'bg-white text-ink hover:bg-brand-surface'}`}
             onClick={() => updateFilter({ scope: s })}
           >
             {s === 'mine' ? 'Mine' : 'All'}
@@ -56,7 +56,7 @@ export const SalesPathFilterBar: React.FC<{ list: SalesPathList }> = ({ list }) 
           e.preventDefault();
           void list.openByNumber();
         }}
-        className="flex items-end gap-2 border-l border-[#ccdcec] pl-3"
+        className="flex items-end gap-2 border-l border-line pl-3"
       >
         <label className="text-[12px] text-slate-600">
           <span className="mb-1 block">Open by number</span>

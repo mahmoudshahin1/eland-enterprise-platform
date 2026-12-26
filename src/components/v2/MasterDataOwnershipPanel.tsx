@@ -28,10 +28,10 @@ export function MasterDataOwnershipPanel() {
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em]" style={{ color: VERMILION }}>
+        <p className="text-xs font-semibold" style={{ color: VERMILION }}>
           Master Data IA
         </p>
-        <h1 className="mt-1 text-2xl font-semibold text-[#002f60]">Ownership surfaces</h1>
+        <h1 className="mt-1 text-2xl font-semibold text-ink">Ownership surfaces</h1>
         <p className="mt-1 text-sm text-slate-600 max-w-3xl">
           Write ownership is exclusive to the owning module. Reads go through published APIs.
           Frozen rows stay frozen (fulfillment + CostingMetalCostComponent).
@@ -90,7 +90,7 @@ export function MasterDataOwnershipPanel() {
             header: 'V2 surface',
             accessor: (r) =>
               r.displayPath ? (
-                <Link to={r.displayPath} className="text-[#E10600] text-xs hover:underline">
+                <Link to={r.displayPath} className="text-accent-700 text-xs hover:underline">
                   Open
                 </Link>
               ) : (

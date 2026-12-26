@@ -135,10 +135,10 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
         }
         className="mb-0"
       />
-      {error ? <div role="alert" className="border border-[#f05335] bg-[#fdeeea] px-3 py-2 text-[14px]">{error}</div> : null}
-      {notice ? <div role="status" className="border border-[#99b9da] bg-[#eef4fa] px-3 py-2 text-[14px]">{notice}</div> : null}
+      {error ? <div role="alert" className="border border-accent-500 bg-accent-50 px-3 py-2 text-[14px]">{error}</div> : null}
+      {notice ? <div role="status" className="border border-line-strong bg-brand-50 px-3 py-2 text-[14px]">{notice}</div> : null}
 
-      <div role="tablist" aria-label="Release stage" className="eq-tabs flex flex-wrap gap-0 border-b border-[#ccdcec]">
+      <div role="tablist" aria-label="Release stage" className="eq-tabs flex flex-wrap gap-0 border-b border-line">
         {RELEASE_STAGES.map((s) => (
           <button
             key={s}
@@ -149,7 +149,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
               setStage(s);
               setSelected(null);
             }}
-            className={`px-4 py-2 text-[14px] border-b-2 -mb-px ${stage === s ? 'border-[#f05335] text-[#002f60] font-semibold' : 'border-transparent text-[#3373b5]'}`}
+            className={`px-4 py-2 text-[14px] border-b-2 -mb-px ${stage === s ? 'border-accent-500 text-ink font-semibold' : 'border-transparent text-muted'}`}
           >
             {RELEASE_STAGE_LABEL[s]} <span className="tabular-nums">({queue?.counts?.[s] ?? 0})</span>
           </button>
@@ -174,7 +174,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
                     <td className="tabular-nums">{r.totalQuantityKm ?? '—'} km · {r.lineCount} lines</td>
                     <td>{r.owner}</td>
                     <td>
-                      <span className={`eq-chip ${r.late ? 'bg-[#f05335] text-black' : 'bg-[#eef4fa] text-[#002f60]'}`}>
+                      <span className={`eq-chip ${r.late ? 'bg-accent-500 text-black' : 'bg-brand-50 text-ink'}`}>
                         {formatDuration(r.hoursInStage)}{r.late ? ' · late' : ''}
                       </span>
                     </td>
@@ -200,7 +200,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
                 Workflow &amp; lifecycle
               </a>
             )}
-            <span className={`eq-chip ${detail.release.late ? 'bg-[#f05335] text-black' : 'bg-[#eef4fa] text-[#002f60]'}`}>
+            <span className={`eq-chip ${detail.release.late ? 'bg-accent-500 text-black' : 'bg-brand-50 text-ink'}`}>
               {detail.release.stageLabel} · {formatDuration(detail.release.hoursInStage)}
               {detail.release.targetHours ? ` of ${detail.release.targetHours} h target` : ''}
             </span>
@@ -264,9 +264,9 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
             <ol className="flex flex-col gap-1.5 text-[14px]">
               {detail.release.events.map((ev) => (
                 <li key={ev.id} className="flex flex-wrap gap-x-2">
-                  <span className="tabular-nums text-[#3373b5]">{new Date(ev.createdAt).toLocaleString()}</span>
+                  <span className="tabular-nums text-muted">{new Date(ev.createdAt).toLocaleString()}</span>
                   <span className="font-semibold">{ACTION_LABEL[ev.action] || ev.action}</span>
-                  {ev.overridden ? <span className="eq-chip bg-[#f05335] text-black">override</span> : null}
+                  {ev.overridden ? <span className="eq-chip bg-accent-500 text-black">override</span> : null}
                   <span>{ev.actorName || 'system'}</span>
                   {ev.note ? <span className="eq-muted">— {ev.note}</span> : null}
                 </li>

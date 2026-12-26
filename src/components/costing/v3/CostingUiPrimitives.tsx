@@ -9,7 +9,7 @@ export function CostingBadge({
   children: React.ReactNode;
 }) {
   const tones: Record<string, string> = {
-    success: 'bg-[#E6F4EA] text-[#1E8E3E] border-[#C6E6C6]',
+    success: 'bg-success-50 text-success-700 border-success-100',
     warning: 'bg-amber-50 text-amber-800 border-amber-200',
     danger: 'bg-red-50 text-red-700 border-red-200',
     info: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -38,7 +38,7 @@ export function CostingCard({
   className?: string;
 }) {
   return (
-    <div className={`bg-white border border-slate-200 rounded-none shadow-sm ${className}`}>
+    <div className={`bg-white border border-slate-200 rounded-panel shadow-sm ${className}`}>
       {(title || action) && (
         <div className="px-4 py-3 border-b border-slate-100 flex items-start justify-between gap-3">
           <div>
@@ -113,7 +113,7 @@ export function CostingSearchInput({
     <div className="relative min-w-[220px] flex-1 max-w-md">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
       <input
-        className="w-full border border-slate-200 rounded-none pl-9 pr-3 py-2 text-sm bg-white"
+        className="w-full border border-slate-200 rounded-field pl-9 pr-3 py-2 text-sm bg-white"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -138,7 +138,7 @@ export function CostingBtn({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-none border text-sm font-semibold transition-colors disabled:opacity-50 ${styles}`}
+      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-btn border text-sm font-semibold transition-colors disabled:opacity-50 ${styles}`}
       {...props}
     >
       {children}
@@ -148,7 +148,7 @@ export function CostingBtn({
 
 export function CostingTable({ children }: { children: React.ReactNode }) {
   return (
-    <div className="overflow-auto border border-slate-200 rounded-none bg-white">
+    <div className="overflow-auto border border-slate-200 rounded-panel bg-white">
       <table className="min-w-full text-sm">{children}</table>
     </div>
   );
@@ -157,7 +157,7 @@ export function CostingTable({ children }: { children: React.ReactNode }) {
 export function CostingTh({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
     <th
-      className={`px-3 py-2.5 text-left text-[12px] font-semibold text-slate-600 bg-[#F8FAFC] border-b border-slate-200 ${className}`}
+      className={`px-3 py-2.5 text-left text-[12px] font-semibold text-slate-600 bg-brand-surface border-b border-slate-200 ${className}`}
     >
       {children}
     </th>
@@ -183,10 +183,10 @@ export function CostingSidePanel({
 }) {
   if (!open) return null;
   return (
-    <aside className="w-full lg:w-[340px] shrink-0 bg-white border border-slate-200 rounded-none shadow-sm flex flex-col max-h-[calc(100vh-8rem)]">
+    <aside className="w-full lg:w-[340px] shrink-0 bg-white border border-slate-200 rounded-panel shadow-sm flex flex-col max-h-[calc(100vh-8rem)]">
       <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
         <h2 className="text-sm font-bold text-slate-900">{title}</h2>
-        <button type="button" onClick={onClose} className="p-1 rounded-none hover:bg-slate-100" aria-label="Close">
+        <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-slate-100" aria-label="Close">
           <X className="h-4 w-4" />
         </button>
       </div>
@@ -216,7 +216,7 @@ export function CostingDrawer({
       <div className="relative w-full max-w-md bg-white h-full flex flex-col">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <h2 className="font-bold text-slate-900">{title}</h2>
-          <button type="button" onClick={onClose} className="p-1 rounded-none hover:bg-slate-100">
+          <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-slate-100">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -251,30 +251,30 @@ export function CostingField({
 }
 
 export function CostingInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`w-full border border-slate-200 rounded-none px-3 py-2 text-sm ${props.className || ''}`} />;
+  return <input {...props} className={`w-full border border-slate-200 rounded-field px-3 py-2 text-sm ${props.className || ''}`} />;
 }
 
 export function CostingSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={`w-full border border-slate-200 rounded-none px-3 py-2 text-sm bg-white ${props.className || ''}`} />;
+  return <select {...props} className={`w-full border border-slate-200 rounded-field px-3 py-2 text-sm bg-white ${props.className || ''}`} />;
 }
 
 export function pricingCategoryHint(category: string) {
   if (category === 'MARKET_METAL_COPPER') {
     return (
-      <p className="text-xs text-orange-700 bg-orange-50 border border-orange-100 rounded-none px-3 py-2">
+      <p className="text-xs text-orange-700 bg-orange-50 border border-orange-100 rounded-panel px-3 py-2">
         ✓ Inquiry Header Copper Price — this material uses the copper price entered on the inquiry header.
       </p>
     );
   }
   if (category === 'MARKET_METAL_ALUMINIUM') {
     return (
-      <p className="text-xs text-sky-700 bg-sky-50 border border-sky-100 rounded-none px-3 py-2">
+      <p className="text-xs text-sky-700 bg-sky-50 border border-sky-100 rounded-panel px-3 py-2">
         ✓ Inquiry Header Aluminium Price — this material uses the aluminium price entered on the inquiry header.
       </p>
     );
   }
   return (
-    <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-none px-3 py-2">
+    <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-panel px-3 py-2">
       ✓ Raw Material Master Price — approved price from Raw Material Price master.
     </p>
   );
@@ -315,7 +315,7 @@ export function CostingPagination({
           type="button"
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
-          className="h-8 w-8 inline-flex items-center justify-center rounded-none border border-slate-200 bg-white disabled:opacity-40"
+          className="h-8 w-8 inline-flex items-center justify-center rounded-btn border border-slate-200 bg-white disabled:opacity-40"
           aria-label="Previous page"
         >
           <ChevronLeft className="h-4 w-4" />
@@ -337,7 +337,7 @@ export function CostingPagination({
                 key={n}
                 type="button"
                 onClick={() => onPage(n)}
-                className={`h-8 min-w-8 px-2 rounded-none text-xs font-semibold ${
+                className={`h-8 min-w-8 px-2 rounded-btn text-xs font-semibold ${
                   n === page ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700'
                 }`}
               >
@@ -349,7 +349,7 @@ export function CostingPagination({
           type="button"
           disabled={page >= pageCount}
           onClick={() => onPage(page + 1)}
-          className="h-8 w-8 inline-flex items-center justify-center rounded-none border border-slate-200 bg-white disabled:opacity-40"
+          className="h-8 w-8 inline-flex items-center justify-center rounded-btn border border-slate-200 bg-white disabled:opacity-40"
           aria-label="Next page"
         >
           <ChevronRight className="h-4 w-4" />
@@ -361,7 +361,7 @@ export function CostingPagination({
 
 export function CostingEmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="py-12 text-center border border-dashed border-slate-200 rounded-none bg-white">
+    <div className="py-12 text-center border border-dashed border-slate-200 rounded-panel bg-white">
       <p className="text-sm font-semibold text-slate-700">{title}</p>
       {hint && <p className="text-xs text-slate-500 mt-1">{hint}</p>}
     </div>
@@ -370,12 +370,12 @@ export function CostingEmptyState({ title, hint }: { title: string; hint?: strin
 
 export function CostingTableSkeleton({ rows = 5, cols = 6 }: { rows?: number; cols?: number }) {
   return (
-    <div className="border border-slate-200 rounded-none bg-white overflow-hidden animate-pulse">
+    <div className="border border-slate-200 rounded-panel bg-white overflow-hidden animate-pulse">
       <div className="h-10 bg-slate-100 border-b border-slate-200" />
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="flex gap-3 px-3 py-3 border-b border-slate-100">
           {Array.from({ length: cols }).map((__, j) => (
-            <div key={j} className="h-3 bg-slate-100 rounded-none flex-1" />
+            <div key={j} className="h-3 bg-slate-100 rounded-field flex-1" />
           ))}
         </div>
       ))}
@@ -393,7 +393,7 @@ export function CostingRowMenu({
     <div className="relative inline-block">
       <button
         type="button"
-        className="px-1.5 py-0.5 text-slate-500 hover:text-slate-800 rounded-none hover:bg-slate-100"
+        className="px-1.5 py-0.5 text-slate-500 hover:text-slate-800 rounded-btn hover:bg-slate-100"
         onClick={() => setOpen((v) => !v)}
         aria-label="Actions"
       >
@@ -402,7 +402,7 @@ export function CostingRowMenu({
       {open && (
         <>
           <button type="button" className="fixed inset-0 z-10" onClick={() => setOpen(false)} aria-label="Close menu" />
-          <div className="absolute right-0 z-20 mt-1 w-40 bg-white border border-slate-200 rounded-none shadow-lg py-1 text-xs">
+          <div className="absolute right-0 z-20 mt-1 w-40 bg-white border border-slate-200 rounded-panel shadow-lg py-1 text-xs">
             {items.map((item) => (
               <button
                 key={item.label}
@@ -428,7 +428,7 @@ export function CostingRowMenu({
 export function CostingOptionBBanner({ className = '' }: { className?: string }) {
   return (
     <div
-      className={`flex items-start gap-2.5 rounded-none border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 ${className}`}
+      className={`flex items-start gap-2.5 rounded-panel border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 ${className}`}
     >
       <span className="font-bold shrink-0">Option B</span>
       <p>
@@ -463,11 +463,11 @@ export function CostingKpiCard({
   };
   const t = tones[tone];
   return (
-    <div className="bg-white border border-slate-200 rounded-none shadow-sm p-4 flex flex-col min-h-[120px]">
+    <div className="bg-white border border-slate-200 rounded-panel shadow-sm p-4 flex flex-col min-h-[120px]">
       <div className="flex items-start justify-between gap-2">
         <p className="text-[12px] font-semibold text-slate-500 leading-tight">{label}</p>
         {Icon && (
-          <span className={`h-8 w-8 rounded-none inline-flex items-center justify-center shrink-0 ${t.icon}`}>
+          <span className={`h-8 w-8 rounded-chip inline-flex items-center justify-center shrink-0 ${t.icon}`}>
             <Icon className="h-4 w-4" />
           </span>
         )}
@@ -499,7 +499,7 @@ export function CostingInfoPanel({
     warning: 'border-amber-100 bg-amber-50/50',
   };
   return (
-    <div className={`rounded-none border p-4 ${tones[tone]}`}>
+    <div className={`rounded-panel border p-4 ${tones[tone]}`}>
       <div className="flex items-center gap-2 mb-2">
         {icon}
         <h4 className="text-sm font-bold text-slate-800">{title}</h4>

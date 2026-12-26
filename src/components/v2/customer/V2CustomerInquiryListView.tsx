@@ -198,7 +198,7 @@ export function V2CustomerInquiryListView(props: {
                   <Td>
                     <Link
                       to={v2CustomerInquiryDetailPath(row.id)}
-                      className="font-mono font-semibold text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 rounded-none"
+                      className="font-mono font-semibold text-brand-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 rounded-btn"
                     >
                       {row.inquiryNumber}
                     </Link>

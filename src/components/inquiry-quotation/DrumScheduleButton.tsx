@@ -39,7 +39,7 @@ export const DrumScheduleButton: React.FC<{ inquiryId: string; fileStem?: string
       <button type="button" className={className || actionButtonClass(kind)} disabled={busy} onClick={() => void download()} data-action="drum-schedule-pdf">
         <Download className="h-4 w-4" aria-hidden /> {busy ? 'Preparing…' : 'Download Drum Schedule (PDF)'}
       </button>
-      {error && <span role="alert" className="mt-1 text-[11px] text-[#9e2e19]">{error}</span>}
+      {error && <span role="alert" className="mt-1 text-[11px] text-accent-700">{error}</span>}
     </span>
   );
 };

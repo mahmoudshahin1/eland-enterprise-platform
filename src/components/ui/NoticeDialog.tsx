@@ -41,7 +41,7 @@ export interface NoticeDialogProps {
 
 const TONE_STYLE: Record<NoticeTone, { icon: React.ElementType; ring: string; iconBg: string; bar: string; label: string }> = {
   success: { icon: CheckCircle2, ring: 'border-t-emerald-500', iconBg: 'bg-emerald-50 text-emerald-600', bar: 'bg-emerald-500', label: 'Done' },
-  info: { icon: Info, ring: 'border-t-[#0050a2]', iconBg: 'bg-[#eef4fa] text-[#0050a2]', bar: 'bg-[#0050a2]', label: 'For your information' },
+  info: { icon: Info, ring: 'border-t-brand-500', iconBg: 'bg-brand-50 text-brand-500', bar: 'bg-brand-500', label: 'For your information' },
   warning: { icon: AlertTriangle, ring: 'border-t-amber-500', iconBg: 'bg-amber-50 text-amber-600', bar: 'bg-amber-500', label: 'Please check' },
   error: { icon: XCircle, ring: 'border-t-red-600', iconBg: 'bg-red-50 text-red-600', bar: 'bg-red-600', label: 'Something went wrong' },
 };
@@ -114,7 +114,7 @@ export const NoticeDialog: React.FC<NoticeDialogProps> = ({
             <Icon className="h-5 w-5" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{style.label}</p>
+            <p className="text-[11px] font-bold text-slate-500">{style.label}</p>
             <h2 className="text-[15px] font-bold text-slate-900 font-display leading-snug">{title}</h2>
             {message ? (
               <div role="status" className="mt-1.5 text-[13px] leading-relaxed text-slate-700">
@@ -132,13 +132,13 @@ export const NoticeDialog: React.FC<NoticeDialogProps> = ({
                 <label
                   key={c.id}
                   className={`flex cursor-pointer gap-2.5 border px-3 py-2.5 transition-colors ${
-                    active ? 'border-[#0050a2] bg-[#eef4fa]' : 'border-slate-200 hover:border-[#99b9da]'
+                    active ? 'border-brand-500 bg-brand-50' : 'border-slate-200 hover:border-line-strong'
                   }`}
                 >
                   <input
                     type="radio"
                     name={`${testId}-choice`}
-                    className="mt-0.5 accent-[#0050a2]"
+                    className="mt-0.5 accent-brand-500"
                     checked={active}
                     onChange={() => onChoiceChange?.(c.id)}
                     data-testid={`${testId}-choice-${c.id}`}
@@ -156,7 +156,7 @@ export const NoticeDialog: React.FC<NoticeDialogProps> = ({
           {buttons.map((b, i) => {
             const cls =
               b.variant === 'primary'
-                ? 'bg-[#0050a2] hover:bg-[#003f80] text-white'
+                ? 'bg-brand-500 hover:bg-brand-700 text-white'
                 : b.variant === 'danger'
                   ? 'bg-red-600 hover:bg-red-700 text-white'
                   : 'border border-slate-300 bg-white hover:bg-slate-100 text-slate-800';

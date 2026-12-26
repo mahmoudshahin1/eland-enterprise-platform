@@ -19,7 +19,7 @@ export const SalesRowActions: React.FC<Props> = ({ request, salesUsers, busy, on
       {actions.canAssign && (
         <select
           aria-label={`Assign ${request.inquiryNumber} to`}
-          className="h-9 rounded-none border border-slate-300 bg-white px-2 text-[11px]"
+          className="h-9 rounded-field border border-slate-300 bg-white px-2 text-[11px]"
           value=""
           disabled={busy}
           onChange={(e) => e.target.value && onAssign(e.target.value)}

@@ -233,7 +233,7 @@ export function BuildViaParametersPage() {
         }
       />
       {error ? (
-        <div role="alert" className="border border-[#f05335] bg-[#fcddd7] px-3 py-2 text-[14px]">
+        <div role="alert" className="border border-accent-500 bg-accent-50 px-3 py-2 text-[14px]">
           {error}
         </div>
       ) : null}
@@ -241,21 +241,21 @@ export function BuildViaParametersPage() {
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-4">
           <section className="eq-card" aria-label="Cable parameters">
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ccdcec] px-4 py-3">
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
               <h2 className="eq-h2">Cable parameters</h2>
-              <span className="text-[12px] text-[#3373b5]" data-testid="parameters-set-count">
+              <span className="text-[12px] text-muted" data-testid="parameters-set-count">
                 {setCount} of {TOTAL_FIELDS} set · lists show only values that still match
                 {state.evaluation?.catalogTotal != null ? ` · ${state.evaluation.catalogTotal} released cables` : ''}
               </span>
             </header>
             {state.cleared.length > 0 && (
-              <p className="border-b border-[#ccdcec] bg-[#fff7e6] px-4 py-2 text-[13px] text-[#8a5a00]" data-testid="cleared-notice">
+              <p className="border-b border-line bg-warning-50 px-4 py-2 text-[13px] text-warning-700" data-testid="cleared-notice">
                 Cleared because it no longer fits your other choices: <b>{state.cleared.map(configuratorFieldLabel).join(', ')}</b>.
               </p>
             )}
             {/* Each parameter group is its own light bordered block with a little space between,
                 so one group is clearly separated from the next. */}
-            <div className="flex flex-col gap-2.5 bg-[#f5f8fc] p-3" data-testid="parameter-sections">
+            <div className="flex flex-col gap-2.5 bg-brand-surface p-3" data-testid="parameter-sections">
             {CONFIGURATOR_SECTIONS.map((section, i) => {
               const done = section.fields.filter((k) => Boolean(sel[k])).length;
               const status = state.sections.find((x) => x.section === section.id);
@@ -265,8 +265,8 @@ export function BuildViaParametersPage() {
                 <div
                   key={section.id}
                   data-testid={`parameter-section-${section.id}`}
-                  className={`rounded-none border bg-white transition-colors ${
-                    showSectionError ? 'border-[#f6b6a8]' : open ? 'border-[#99b9da]' : 'border-[#ccdcec]'
+                  className={`rounded-field border bg-white transition-colors ${
+                    showSectionError ? 'border-accent-200' : open ? 'border-line-strong' : 'border-line'
                   }`}
                   style={{ borderLeft: `3px solid ${showSectionError ? '#f05335' : open ? '#0050a2' : '#ccdcec'}` }}
                 >
@@ -274,14 +274,14 @@ export function BuildViaParametersPage() {
                     type="button"
                     aria-expanded={open}
                     onClick={() => toggleSection(section.id)}
-                    className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-[#eef4fa] ${
-                      open ? 'border-b border-[#e5eef7] bg-[#fafcfe]' : ''
+                    className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left hover:bg-brand-50 ${
+                      open ? 'border-b border-line bg-brand-surface' : ''
                     }`}
                   >
-                    <span className="text-[14px] font-semibold text-[#003d7c]">
+                    <span className="text-[14px] font-semibold text-brand-700">
                       {i + 1}. {section.title.replace(/^\d+\.\s*/, '')}
                     </span>
-                    <span className="flex items-center gap-2 text-[12px] text-[#3373b5]">
+                    <span className="flex items-center gap-2 text-[12px] text-muted">
                       {status?.complete ? (
                         <span className="eq-chip" style={{ background: '#e6f4ea', color: '#0f5a24' }} data-testid={`section-status-${section.id}`}>
                           ✓ Complete
@@ -291,7 +291,7 @@ export function BuildViaParametersPage() {
                           ! Needs attention
                         </span>
                       ) : null}
-                      <span className={done === section.fields.length ? 'font-semibold text-[#0050a2]' : ''}>
+                      <span className={done === section.fields.length ? 'font-semibold text-brand-500' : ''}>
                         {done} / {section.fields.length}
                       </span>
                       <span aria-hidden>{open ? '−' : '+'}</span>
@@ -303,7 +303,7 @@ export function BuildViaParametersPage() {
                         <ParamSelect key={key} fieldKey={key} state={state} counts={facets[key]} />
                       ))}
                       {section.id === 'ci' && (sel.coreColors?.length || 0) > 0 && (
-                        <div className="col-span-full grid grid-cols-2 gap-2 border-t border-[#ccdcec] pt-2 sm:grid-cols-4 lg:grid-cols-8">
+                        <div className="col-span-full grid grid-cols-2 gap-2 border-t border-line pt-2 sm:grid-cols-4 lg:grid-cols-8">
                           {(sel.coreColors || []).map((c, idx) => (
                             <label key={idx} className="eq-label">
                               Core {idx + 1} colour *
@@ -344,7 +344,7 @@ export function BuildViaParametersPage() {
 
         <aside className="eq-card flex flex-col gap-4 p-4 xl:sticky xl:top-[84px]" aria-label="My selection" data-testid="my-selection">
           <h2 className="eq-h2">My selection</h2>
-          <div className="border border-[#ccdcec] bg-[#0b1220]" data-testid="build-3d-preview">
+          <div className="border border-line bg-brand-900" data-testid="build-3d-preview">
             <CableModel3D selections={sel} height={190} compact />
           </div>
           <label className="eq-label">
@@ -364,18 +364,18 @@ export function BuildViaParametersPage() {
           </label>
 
           <div>
-            <h3 className="mb-1 text-[13px] font-semibold text-[#003d7c]">1 · Released cables ({released.length}) → added to the inquiry now</h3>
+            <h3 className="mb-1 text-[13px] font-semibold text-brand-700">1 · Released cables ({released.length}) → added to the inquiry now</h3>
             {released.length === 0 ? (
               <p className="eq-muted">Pick “Select” on a released match in the Result box.</p>
             ) : (
               <ul className="space-y-2">
                 {released.map((c) => (
-                  <li key={c.materialNumber} className="border-b border-[#ccdcec] pb-2 text-[13px]">
+                  <li key={c.materialNumber} className="border-b border-line pb-2 text-[13px]">
                     <div className="flex items-start justify-between gap-2">
                       <span>
                         <b className="tabular-nums">{c.materialNumber}</b> · {c.description}
                       </span>
-                      <button type="button" className="text-[12px] text-[#f05335] underline" onClick={() => setReleased((p) => p.filter((x) => x !== c))}>
+                      <button type="button" className="text-[12px] text-accent-700 underline" onClick={() => setReleased((p) => p.filter((x) => x !== c))}>
                         Remove
                       </button>
                     </div>
@@ -405,26 +405,26 @@ export function BuildViaParametersPage() {
                   : `Add ${released.length} to ${targetLabel || 'inquiry'}`}
             </button>
             {released.length === 0 && designs.length > 0 && (
-              <p className="mt-1.5 border-l-4 border-[#f05335] bg-[#fff4f1] px-2.5 py-1.5 text-[12px] text-[#7a2a17]" data-testid="add-why">
+              <p className="mt-1.5 border-l-4 border-accent-500 bg-accent-50 px-2.5 py-1.5 text-[12px] text-accent-700" data-testid="add-why">
                 Your cable is a <b>new design</b>, so it has no material number yet and cannot be priced directly. Send it to the Technical
                 Office below — it joins your inquiry as a line right away and is priced once released.
               </p>
             )}
           </div>
 
-          <div className="border-t border-[#ccdcec] pt-3">
-            <h3 className="mb-1 text-[13px] font-semibold text-[#003d7c]">2 · New designs ({designs.length}) → one Technical Office request</h3>
+          <div className="border-t border-line pt-3">
+            <h3 className="mb-1 text-[13px] font-semibold text-brand-700">2 · New designs ({designs.length}) → one Technical Office request</h3>
             {designs.length === 0 ? (
               <p className="eq-muted">A valid combination without a released match goes here.</p>
             ) : (
               <ul className="space-y-2">
                 {designs.map((d, i) => (
-                  <li key={d.id} className="border-b border-[#ccdcec] pb-2 text-[13px]">
+                  <li key={d.id} className="border-b border-line pb-2 text-[13px]">
                     <div className="flex items-start justify-between gap-2">
                       <span>
                         <b>L{i + 1}</b> · {d.construction}
                       </span>
-                      <button type="button" className="text-[12px] text-[#f05335] underline" onClick={() => setDesigns((p) => p.filter((x) => x !== d))}>
+                      <button type="button" className="text-[12px] text-accent-700 underline" onClick={() => setDesigns((p) => p.filter((x) => x !== d))}>
                         Remove
                       </button>
                     </div>
@@ -624,8 +624,8 @@ function ParamSelect({
           ))
         )}
       </select>
-      {error && <span className="text-[11px] text-[#b93a22]">{error}</span>}
-      {!error && state.warnings?.[fieldKey] && <span className="text-[11px] text-[#8a5a00]">{String(state.warnings[fieldKey])}</span>}
+      {error && <span className="text-[11px] text-accent-700">{error}</span>}
+      {!error && state.warnings?.[fieldKey] && <span className="text-[11px] text-warning-700">{String(state.warnings[fieldKey])}</span>}
     </label>
   );
 }
@@ -664,7 +664,7 @@ function SendToTechnicalOfficeSheet({
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="send-to-to-title">
       <section className="eq-card mt-8 w-full max-w-4xl" data-testid="send-to-technical-office">
-        <header className="flex items-start justify-between gap-3 border-b border-[#ccdcec] px-5 py-4">
+        <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div>
             <h1 id="send-to-to-title" className="eq-h1 text-[24px]">
               Send to Technical Office
@@ -673,7 +673,7 @@ function SendToTechnicalOfficeSheet({
               Send all the cables that have no released match together. Each cable becomes its own request (TCR) under your inquiry, so each one is tracked and priced on its own.
             </p>
           </div>
-          <button type="button" aria-label="Close" className="text-[22px] leading-none text-[#0050a2]" onClick={onClose} disabled={busy}>
+          <button type="button" aria-label="Close" className="text-[22px] leading-none text-brand-500" onClick={onClose} disabled={busy}>
             ×
           </button>
         </header>
@@ -682,8 +682,8 @@ function SendToTechnicalOfficeSheet({
           <div className="space-y-4 px-5 py-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <strong className="text-[14px]">Requested cables ({designs.length})</strong>
-              <span className="text-[13px] text-[#3373b5]">
-                For inquiry <strong className="text-black">{targetLabel || 'a new inquiry'}</strong>
+              <span className="text-[13px] text-muted">
+                For inquiry <strong className="text-ink">{targetLabel || 'a new inquiry'}</strong>
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -722,7 +722,7 @@ function SendToTechnicalOfficeSheet({
                         <QtyPlanText value={d} />
                       </td>
                       <td>
-                        <button type="button" className="text-[12px] text-[#f05335] underline" onClick={() => setDesigns((p) => p.filter((x) => x.id !== d.id))}>
+                        <button type="button" className="text-[12px] text-accent-700 underline" onClick={() => setDesigns((p) => p.filter((x) => x.id !== d.id))}>
                           Remove
                         </button>
                       </td>
@@ -731,7 +731,7 @@ function SendToTechnicalOfficeSheet({
                 </tbody>
               </table>
             </div>
-            <button type="button" className="text-[13px] text-[#0050a2] underline" onClick={onClose}>
+            <button type="button" className="text-[13px] text-brand-500 underline" onClick={onClose}>
               + Add another cable via parameters
             </button>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -766,7 +766,7 @@ function SendToTechnicalOfficeSheet({
               Attach specification (optional)
               <input type="file" className="eq-input" onChange={(e) => setForm({ ...form, file: e.target.files?.[0] || null })} />
             </label>
-            <p className="border-l-4 border-[#0050a2] bg-[#eef4fa] px-3 py-2 text-[13px]">
+            <p className="border-l-4 border-brand-500 bg-brand-50 px-3 py-2 text-[13px]">
               Each line becomes one request: Technical Office → Costing → Sales / Quotation → Sales order. A line is priced as soon as its cable is released, without waiting for the others.
             </p>
             <div className="flex flex-wrap justify-end gap-2">
@@ -793,7 +793,7 @@ function SendToTechnicalOfficeSheet({
           </div>
         ) : (
           <div className="space-y-3 px-5 py-6" data-testid="send-to-technical-office-done">
-            <p className="text-[18px] font-semibold text-[#0050a2]">
+            <p className="text-[18px] font-semibold text-brand-500">
               {done.sent.length} request{done.sent.length === 1 ? '' : 's'} sent under {done.inquiryNumber}
             </p>
             <p className="text-[14px]">
@@ -838,7 +838,7 @@ function LineQtyEditor({
             ['cutM', 'Cutting (m)'],
           ] as const
         ).map(([k, l]) => (
-          <label key={k} className="flex min-w-0 flex-col text-[11px] text-[#3373b5]">
+          <label key={k} className="flex min-w-0 flex-col text-[11px] text-muted">
             {l}
             <input
               style={{ minWidth: 0, width: '100%' }}
@@ -861,10 +861,10 @@ function QtyPlanText({ value }: { value: LineQty }) {
   const plan = evaluateLengthPlan(value);
   const tone =
     plan.status === 'PLANNED'
-      ? 'text-[#0f5a24]'
+      ? 'text-success-700'
       : plan.status === 'TOTAL_ONLY'
-        ? 'text-[#3373b5]'
-        : 'text-[#b93a22] font-semibold';
+        ? 'text-muted'
+        : 'text-accent-700 font-semibold';
   return (
     <p className={`mt-1 text-[11.5px] leading-snug ${tone}`} data-testid="qty-plan">
       {plan.status === 'PLANNED' ? '✓ ' : plan.status === 'TOTAL_ONLY' ? '' : '⚠ '}
@@ -934,12 +934,12 @@ function ResultPanel({
       <p className="mt-1.5 text-[14px]">{result.text}</p>
 
       {notValid && issues.length > 0 && (
-        <div className="mt-3 border border-[#f6b6a8] bg-[#fff4f1] p-3" data-testid="build-issues">
-          <p className="text-[13px] font-semibold text-[#9e2e19]">
+        <div className="mt-3 border border-accent-200 bg-accent-50 p-3" data-testid="build-issues">
+          <p className="text-[13px] font-semibold text-accent-700">
             Configuration not valid yet — {state.verdict === 'INCOMPLETE' ? 'required parameters are missing' : 'engineering rules are violated'} ({issues.length} issue
             {issues.length === 1 ? '' : 's'})
           </p>
-          <ul className="mt-1.5 grid grid-cols-1 gap-x-6 gap-y-0.5 text-[12.5px] text-[#9e2e19] lg:grid-cols-2">
+          <ul className="mt-1.5 grid grid-cols-1 gap-x-6 gap-y-0.5 text-[12.5px] text-accent-700 lg:grid-cols-2">
             {issues.slice(0, 14).map(([key, message]) => (
               <li key={key}>
                 <button type="button" className="text-left hover:underline" onClick={() => focusField(key)}>
@@ -953,7 +953,7 @@ function ResultPanel({
       )}
 
       {state.evaluateError && !notValid && (
-        <p className="mt-2 text-[13px] text-[#b93a22]">Catalog check failed: {state.evaluateError}</p>
+        <p className="mt-2 text-[13px] text-accent-700">Catalog check failed: {state.evaluateError}</p>
       )}
 
       {matches.length > 0 && (
@@ -996,13 +996,13 @@ function ResultPanel({
       )}
 
       {(result.status === 'NEW' || result.status === 'EXISTING') && (
-        <div className="mt-3 space-y-3 border-t border-[#ccdcec] pt-3">
+        <div className="mt-3 space-y-3 border-t border-line pt-3">
           <div>
-            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-[#3373b5]">Generated engineering construction</p>
-            <p className="border border-[#ccdcec] bg-[#f5f8fc] p-2.5 font-mono text-[13px]">{state.construction || '—'}</p>
+            <p className="mb-1 text-[11px] font-semibold text-muted">Generated engineering construction</p>
+            <p className="border border-line bg-brand-surface p-2.5 font-mono text-[13px]">{state.construction || '—'}</p>
           </div>
           {warnings.length > 0 && (
-            <ul className="border-l-4 border-amber-400 bg-amber-50 px-3 py-2 text-[12.5px] text-[#7a4b00]" data-testid="build-warnings">
+            <ul className="border-l-4 border-amber-400 bg-amber-50 px-3 py-2 text-[12.5px] text-warning-700" data-testid="build-warnings">
               {warnings.map(([k, w]) => (
                 <li key={k}>
                   <b>{configuratorFieldLabel(k)}:</b> {String(w)}
@@ -1017,14 +1017,14 @@ function ResultPanel({
               ['Screen & armour', `${sel.screenType || 'None'} / ${sel.armour || 'None'}`],
               ['Sheath & CPR', `${sel.sheathing || '—'}${sel.sheathingColor ? ` (${sel.sheathingColor})` : ''} · ${sel.cprClass || 'N/A'}`],
             ].map(([label, value]) => (
-              <div key={label} className="border border-[#ccdcec] bg-[#f5f8fc] p-2.5">
-                <dt className="text-[11px] text-[#3373b5]">{label}</dt>
-                <dd className="font-semibold text-black">{value || '—'}</dd>
+              <div key={label} className="border border-line bg-brand-surface p-2.5">
+                <dt className="text-[11px] text-muted">{label}</dt>
+                <dd className="font-semibold text-ink">{value || '—'}</dd>
               </div>
             ))}
           </dl>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {result.status === 'EXISTING' && <span className="text-[12px] text-[#3373b5]">None of the released cables is what you need?</span>}
+            {result.status === 'EXISTING' && <span className="text-[12px] text-muted">None of the released cables is what you need?</span>}
             <button
               type="button"
               className={result.status === 'NEW' ? 'eq-btn3' : 'eq-btn2'}

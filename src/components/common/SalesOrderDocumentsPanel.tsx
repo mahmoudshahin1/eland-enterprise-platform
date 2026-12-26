@@ -69,7 +69,7 @@ export const SalesOrderDocumentsPanel: React.FC<{
   };
 
   return (
-    <section data-testid="sales-order-documents-panel" className="rounded-none border border-slate-200 bg-white shadow-sm">
+    <section data-testid="sales-order-documents-panel" className="rounded-panel border border-slate-200 bg-white shadow-sm">
       {orders.map((order) => {
         const approved = Boolean(order.documentApprovedAt);
         return (
@@ -91,7 +91,7 @@ export const SalesOrderDocumentsPanel: React.FC<{
               data-testid="sales-order-document-download"
               onClick={() => void download(order)}
               disabled={busy !== null}
-              className="inline-flex items-center gap-1.5 rounded-none border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-btn border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
             >
               {busy === order.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
               Download Sales Order (PDF)

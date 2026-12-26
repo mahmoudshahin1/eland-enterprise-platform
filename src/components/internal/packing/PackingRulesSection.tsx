@@ -60,9 +60,9 @@ export const PackingRulesSection: React.FC<{
   };
 
   return (
-    <section className="space-y-2 border border-[#ccdcec] bg-white p-3" data-testid="packing-rules" aria-label="Packing rules">
+    <section className="space-y-2 border border-line bg-white p-3" data-testid="packing-rules" aria-label="Packing rules">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-bold text-[#0050a2]">Packing rules ({master.rules.filter(isOpen).length} open)</h3>
+        <h3 className="text-[13px] font-bold text-brand-500">Packing rules ({master.rules.filter(isOpen).length} open)</h3>
         <div className="flex flex-wrap items-center gap-3">
           <input className={`${inputClass} w-44`} aria-label="Filter the packing rules" placeholder="Filter by size or code" value={filter} onChange={(e) => setFilter(e.target.value)} />
           <label className="flex items-center gap-1 text-[12px]"><input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Show closed rules</label>
@@ -101,7 +101,7 @@ export const PackingRulesSection: React.FC<{
         </table>
       </div>
       {form && canEdit && (
-        <div className="grid grid-cols-1 gap-2 border-t border-[#e2ebf5] pt-2 md:grid-cols-3" data-testid="packing-rule-form">
+        <div className="grid grid-cols-1 gap-2 border-t border-line pt-2 md:grid-cols-3" data-testid="packing-rule-form">
           <Field label="Packing type">
             <select className={inputClass} aria-label="Packing type" value={form.f.packingKind} onChange={(e) => set('packingKind')(e.target.value)}>
               <option value="COIL">Coil or spool</option>

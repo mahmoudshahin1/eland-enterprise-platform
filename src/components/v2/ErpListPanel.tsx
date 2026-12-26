@@ -62,7 +62,7 @@ export function ErpListPanel<T>({
     <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-[#002f60]">{title}</h2>
+          <h2 className="text-lg font-semibold text-ink">{title}</h2>
           {subtitle && <p className="text-sm text-slate-600 mt-0.5">{subtitle}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -93,7 +93,7 @@ export function ErpListPanel<T>({
       </div>
       <div className="border border-slate-200 overflow-auto">
         <table className="min-w-full text-sm">
-          <thead className="bg-[#F7F8FA] text-left text-xs uppercase tracking-wide text-slate-500">
+          <thead className="bg-brand-surface text-left text-xs text-slate-500">
             <tr>
               {columns.map((c) => (
                 <th key={c.id} className={`px-3 py-2 font-semibold ${c.className || ''}`}>

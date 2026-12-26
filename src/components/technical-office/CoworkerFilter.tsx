@@ -11,7 +11,7 @@ export const CoworkerFilter: React.FC<{
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-9 rounded-none border border-slate-300 bg-white px-2 text-xs"
+      className="h-9 rounded-field border border-slate-300 bg-white px-2 text-xs"
       aria-label="Co-worker"
     >
       <option value="">All team members</option>

@@ -110,7 +110,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
     return { files, unchecked: b.canDecide && r.status === 'PENDING_APPROVAL' && !read };
   };
   return (
-    <section className="border border-[#ccdcec] bg-white p-3 space-y-2" data-testid="cable-import-batch" data-batch={b.id} data-status={b.status}>
+    <section className="border border-line bg-white p-3 space-y-2" data-testid="cable-import-batch" data-batch={b.id} data-status={b.status}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <span className="font-semibold">{b.fileName}</span>
@@ -118,11 +118,11 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
             uploaded by {b.uploadedByYou ? 'you' : b.uploadedByName ?? 'a Technical Office user'} · {cairoDateTime(b.createdAt)}
           </span>
         </div>
-        <span className="border border-[#ccdcec] px-2 py-0.5 text-[12px] font-semibold" data-testid="cable-import-status">{STATUS_LABEL[b.status] ?? b.status}</span>
+        <span className="border border-line px-2 py-0.5 text-[12px] font-semibold" data-testid="cable-import-status">{STATUS_LABEL[b.status] ?? b.status}</span>
       </div>
       {b.quotation && (
         <p className="text-[12px] text-slate-600" data-testid="cable-import-quotation">
-          Uploaded on quotation <a className="font-semibold text-[#0050a2] underline" href={quotationFlowLinks.technicalOffice(b.quotation.inquiryId)}>{b.quotation.inquiryNumber}</a> of {b.quotation.customerName}. The quotation goes on meanwhile.
+          Uploaded on quotation <a className="font-semibold text-brand-500 underline" href={quotationFlowLinks.technicalOffice(b.quotation.inquiryId)}>{b.quotation.inquiryNumber}</a> of {b.quotation.customerName}. The quotation goes on meanwhile.
         </p>
       )}
       {hasDrums && <p className="text-[12px] text-slate-600" data-testid="cable-import-counts">In this file: {importCounts(b.rows.length, drums.length, lists.length)}</p>}
@@ -133,13 +133,13 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
         </p>
       )}
       {b.readNotes?.length ? (
-        <ul className="m-0 list-disc pl-5 text-[12px] font-semibold text-[#003d7c]" data-testid="cable-import-read-notes">
+        <ul className="m-0 list-disc pl-5 text-[12px] font-semibold text-brand-700" data-testid="cable-import-read-notes">
           {b.readNotes.map((n) => <li key={n}>{n}</li>)}
         </ul>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         {b.rows.length > 0 && (
-          <button type="button" className="text-[12px] text-[#0050a2] hover:underline" data-testid="cable-import-show-all" onClick={togglePage}>
+          <button type="button" className="text-[12px] text-brand-500 hover:underline" data-testid="cable-import-show-all" onClick={togglePage}>
             {allPageOpen ? 'Hide all' : 'Show all'}
           </button>
         )}
@@ -162,7 +162,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
       {b.rows.length > 0 && <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[12px]">
           <thead>
-            <tr className="bg-[#eef4fa] text-left uppercase tracking-wide text-[#003d7c]">
+            <tr className="bg-brand-50 text-left text-brand-700">
               {b.canDecide && <th className="p-2">Pick</th>}
               <th className="p-2">Row</th>
               <th className="p-2">Material no.</th>
@@ -175,7 +175,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
           <tbody>
             {pageRows.map((r) => (
               <React.Fragment key={r.id}>
-              <tr className="border-t border-[#ccdcec] align-top" data-testid="cable-import-row" data-material={r.materialNumber}>
+              <tr className="border-t border-line align-top" data-testid="cable-import-row" data-material={r.materialNumber}>
                 {b.canDecide && (
                   <td className="p-2">
                     {r.status === 'PENDING_APPROVAL' && <input type="checkbox" aria-label={`Pick ${r.materialNumber}`} checked={picked.has(r.id)} onChange={() => toggle(r.id)} />}
@@ -187,7 +187,7 @@ export const CableImportBatch: React.FC<Props> = ({ token, b, busy, queueLoad, t
                   {r.designation}
                   {r.bomLines ? <div className="text-slate-500">{r.bomLines} BOM line{r.bomLines === 1 ? '' : 's'}</div> : null}
                   <CableImportRowTds batchId={b.id} {...tdsOf(r)} otherCables={b.canChangeTds ? pendingRows.filter((x) => x.id !== r.id) : []} canChange={Boolean(b.canChangeTds)} busy={busy} actions={tdsActions} />
-                  <button type="button" className="mt-1 block text-[#0050a2] hover:underline" data-testid="cable-import-show" aria-expanded={open.has(r.id)} onClick={() => toggleOpen(r.id)}>
+                  <button type="button" className="mt-1 block text-brand-500 hover:underline" data-testid="cable-import-show" aria-expanded={open.has(r.id)} onClick={() => toggleOpen(r.id)}>
                     {open.has(r.id) ? 'Hide fields and BOM' : 'Show all fields and BOM'}
                   </button>
                 </td>

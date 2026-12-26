@@ -102,15 +102,15 @@ export function CrmFinanceView() {
 
   return (
     <div className="space-y-3">
-      <div className="border-l-4 border-[#f05335] bg-white p-3 text-sm">
+      <div className="border-l-4 border-accent-500 bg-white p-3 text-sm">
         <strong>Until D365 F&O is connected</strong>, Finance keeps credit limits and receivables here, by Excel upload or the form. Sales sees the credit status on each opportunity. Each save is a dated snapshot; nothing is overwritten. When D365 is connected it will write the same figures automatically.
       </div>
-      <div className="flex flex-wrap items-end gap-2 border border-[#ccdcec] bg-white p-3">
+      <div className="flex flex-wrap items-end gap-2 border border-line bg-white p-3">
         <label className={`${lbl} flex-1 min-w-[220px]`}>Search customers<input className={field} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or code" /></label>
         {canEnter ? (
           <>
             <Btn kind="secondary" onClick={template}>Download Excel template</Btn>
-            <label className="cursor-pointer border border-[#0050a2] bg-white px-3 py-2 text-sm font-semibold text-[#0050a2]">
+            <label className="cursor-pointer border border-brand-500 bg-white px-3 py-2 text-sm font-semibold text-brand-500">
               Upload Excel
               <input type="file" accept=".xlsx,.xls,.csv" className="sr-only" onChange={(e) => void pick(e.target.files?.[0])} />
             </label>
@@ -119,7 +119,7 @@ export function CrmFinanceView() {
         ) : null}
       </div>
       <ErrorLine error={error} />
-      {msg ? <p className="border border-[#ccdcec] bg-[#eef4fa] p-2 text-sm">{msg}</p> : null}
+      {msg ? <p className="border border-line bg-brand-50 p-2 text-sm">{msg}</p> : null}
 
       {canEnter && file && check ? (
         <Card title={`Check · ${file.name}`} accent={check.invalid ? '#f05335' : '#0050a2'}>

@@ -27,7 +27,7 @@ export function DrumDimensionTable({ drum }: { drum: DrumDimensionValues }) {
     <div
       role="group"
       aria-label="Drum dimensions in millimetres"
-      className="grid w-full grid-cols-4 gap-px overflow-hidden rounded-none border border-slate-200 bg-slate-200"
+      className="grid w-full grid-cols-4 gap-px overflow-hidden rounded-panel border border-slate-200 bg-slate-200"
     >
       {COLUMNS.map((column) => (
         <div key={column.key} className="min-w-0 bg-slate-50 px-2 py-1.5">

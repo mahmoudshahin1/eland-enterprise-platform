@@ -19,10 +19,10 @@ const POSITIONS: Array<{ value: OrgPositionDto; label: string }> = [
   { value: 'ENGINEER', label: 'Engineer' },
 ];
 
-const control = 'h-9 rounded-none border border-slate-300 bg-white px-2 text-xs';
-const button = 'h-9 rounded-none border px-3 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50';
+const control = 'h-9 rounded-field border border-slate-300 bg-white px-2 text-xs';
+const button = 'h-9 rounded-panel border px-3 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50';
 const primary = `${button} border-brand-600 bg-brand-600 text-white hover:bg-brand-700`;
-const iconButton = 'inline-flex h-8 w-8 items-center justify-center rounded-none border border-slate-300 bg-white text-slate-600 hover:bg-red-50 hover:text-red-700';
+const iconButton = 'inline-flex h-8 w-8 items-center justify-center rounded-field border border-slate-300 bg-white text-slate-600 hover:bg-red-50 hover:text-red-700';
 
 const TeamCard: React.FC<{
   team: OrgTeamView;
@@ -37,13 +37,13 @@ const TeamCard: React.FC<{
   const linkedIds = new Set(team.customers.map((c) => c.customerId));
 
   return (
-    <div className="space-y-3 rounded-none border border-slate-200 bg-white p-3">
+    <div className="space-y-3 rounded-panel border border-slate-200 bg-white p-3">
       <h4 className="text-xs font-bold text-slate-900">
         {team.name} <span className="font-mono text-[10px] font-normal text-slate-500">{team.code}</span>
       </h4>
 
       <div className="space-y-1.5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Members</p>
+        <p className="text-[11px] font-bold text-slate-500">Members</p>
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b border-slate-200 text-left text-[11px] text-slate-500">
@@ -121,7 +121,7 @@ const TeamCard: React.FC<{
       </div>
 
       <div className="space-y-1.5">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Customers</p>
+        <p className="text-[11px] font-bold text-slate-500">Customers</p>
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b border-slate-200 text-left text-[11px] text-slate-500">
@@ -210,13 +210,13 @@ export const OrganizationAdmin: React.FC<{ token: string | null }> = ({ token })
   return (
     <section aria-label="Organization" className="space-y-4">
       {error && (
-        <p role="alert" className="flex items-start gap-1.5 rounded-none border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+        <p role="alert" className="flex items-start gap-1.5 rounded-panel border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           {error}
         </p>
       )}
 
-      <div className="flex flex-wrap items-end gap-2 rounded-none border border-slate-200 bg-white p-3">
+      <div className="flex flex-wrap items-end gap-2 rounded-panel border border-slate-200 bg-white p-3">
         <label className="text-[11px] font-semibold text-slate-700">
           Department
           <select

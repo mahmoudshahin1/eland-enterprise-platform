@@ -35,10 +35,10 @@ export const Section: React.FC<{ title: string; hint?: React.ReactNode; actions?
   children,
 }) => (
   <section className="eq-card p-0" aria-label={title}>
-    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ccdcec] px-4 py-3">
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
       <div>
         <h2 className="eq-h2">{title}</h2>
-        {hint ? <p className="text-[13px] text-[#3373b5]">{hint}</p> : null}
+        {hint ? <p className="text-[13px] text-muted">{hint}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
@@ -47,8 +47,8 @@ export const Section: React.FC<{ title: string; hint?: React.ReactNode; actions?
 );
 
 export const Stat: React.FC<{ label: string; value: React.ReactNode; tone?: 'neutral' | 'error' | 'warning' | 'success' }> = ({ label, value, tone = 'neutral' }) => (
-  <div className="border border-[#ccdcec] bg-white px-3 py-2">
-    <div className="text-[12px] text-[#3373b5]">{label}</div>
+  <div className="border border-line bg-white px-3 py-2">
+    <div className="text-[12px] text-muted">{label}</div>
     <div
       className={`text-[22px] font-bold ${tone === 'error' ? 'text-error-600' : tone === 'warning' ? 'text-warning-700' : tone === 'success' ? 'text-success-500' : 'text-slate-900'}`}
     >

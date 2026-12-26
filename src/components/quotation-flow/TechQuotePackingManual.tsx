@@ -71,15 +71,15 @@ export const TechQuotePackingManual: React.FC<{
   };
 
   return (
-    <div className="mt-2 space-y-2 border border-[#ccdcec] bg-white p-2" data-testid="techquote-packing-manual">
+    <div className="mt-2 space-y-2 border border-line bg-white p-2" data-testid="techquote-packing-manual">
       <p className="text-[11px] font-semibold text-slate-600">Choose the packing by hand. A cable can use drums and packings together.</p>
-      {loadError && <p className="text-[11px] text-[#f05335]">{loadError}</p>}
+      {loadError && <p className="text-[11px] text-accent-700">{loadError}</p>}
       {rows.map((r, i) => (
         <div key={r.key} className="flex flex-wrap items-end gap-2" data-testid="techquote-packing-manual-row">
           <label className="text-[11px] font-semibold text-slate-600">
             Packing {i + 1}
             <select
-              className="mt-1 block min-w-[14rem] border border-[#ccdcec] bg-white px-2 py-1 text-[12px] font-normal"
+              className="mt-1 block min-w-[14rem] border border-line bg-white px-2 py-1 text-[12px] font-normal"
               aria-label={`Packing ${i + 1} of line ${line.lineNumber}`}
               value={choiceValue(r)}
               disabled={busy || !choices}
@@ -110,7 +110,7 @@ export const TechQuotePackingManual: React.FC<{
           <label className="text-[11px] font-semibold text-slate-600">
             Piece length (m)
             <input
-              className="mt-1 block w-24 border border-[#ccdcec] px-2 py-1 text-[12px] font-normal"
+              className="mt-1 block w-24 border border-line px-2 py-1 text-[12px] font-normal"
               inputMode="decimal"
               aria-label={`Piece length of packing ${i + 1} of line ${line.lineNumber}`}
               value={r.pieceLengthM}
@@ -121,7 +121,7 @@ export const TechQuotePackingManual: React.FC<{
           <label className="text-[11px] font-semibold text-slate-600">
             Pieces
             <input
-              className="mt-1 block w-20 border border-[#ccdcec] px-2 py-1 text-[12px] font-normal"
+              className="mt-1 block w-20 border border-line px-2 py-1 text-[12px] font-normal"
               inputMode="numeric"
               aria-label={`Pieces of packing ${i + 1} of line ${line.lineNumber}`}
               value={r.pieces}

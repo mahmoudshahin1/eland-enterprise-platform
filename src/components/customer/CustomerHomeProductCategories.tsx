@@ -10,13 +10,13 @@ export function CustomerHomeProductCategories() {
   };
 
   return (
-    <section className="bg-white border border-[#ccdcec] p-4 flex flex-col gap-2.5 h-full min-w-0">
+    <section className="bg-white border border-line p-4 flex flex-col gap-2.5 h-full min-w-0">
       <div className="flex items-center justify-between gap-3">
         <h2 className="eq-h2">Product Categories</h2>
         <button
           type="button"
           onClick={() => openCatalog()}
-          className="text-[13px] text-[#0050a2] hover:text-[#3373b5]"
+          className="text-[13px] text-brand-500 hover:text-muted"
         >
           View all
         </button>
@@ -28,7 +28,7 @@ export function CustomerHomeProductCategories() {
             key={category.id}
             type="button"
             onClick={() => openCatalog(category.catalogCategory || category.id)}
-            className="flex flex-col items-center gap-2 border border-[#ccdcec] bg-white p-2 text-center text-[13px] text-black transition-colors hover:bg-[#eef4fa] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0050a2]"
+            className="flex flex-col items-center gap-2 border border-line bg-white p-2 text-center text-[13px] text-ink transition-colors hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
           >
             {category.imageSrc && (
               <img src={category.imageSrc} alt="" className="aspect-[4/3] w-full object-cover" />

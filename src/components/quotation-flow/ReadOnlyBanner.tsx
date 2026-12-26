@@ -7,7 +7,7 @@ import React from 'react';
 export const ReadOnlyBanner: React.FC<{ text?: string | null }> = ({ text }) => {
   if (!text) return null;
   return (
-    <div className="border border-[#ccdcec] bg-[#f3f7fb] px-3 py-2 text-[13px] font-semibold text-[#002f60]" role="status" data-testid="flow-readonly-banner">
+    <div className="border border-line bg-brand-surface px-3 py-2 text-[13px] font-semibold text-ink" role="status" data-testid="flow-readonly-banner">
       {text}
     </div>
   );

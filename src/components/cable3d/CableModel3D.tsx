@@ -115,7 +115,7 @@ export function CableModel3D({ selections, model: given, height = 320, compact =
             <ol className="border border-white/15 bg-black/55 px-2.5 py-1.5 text-[11px] leading-snug text-slate-100" data-testid="cable-3d-legend">
               {model.legend.map((l, i) => (
                 <li key={l.key}>
-                  <span className="mr-1 inline-block w-4 text-right font-bold text-[#7fb2e5]">{i + 1}</span>
+                  <span className="mr-1 inline-block w-4 text-right font-bold text-brand-200">{i + 1}</span>
                   {l.label}
                 </li>
               ))}

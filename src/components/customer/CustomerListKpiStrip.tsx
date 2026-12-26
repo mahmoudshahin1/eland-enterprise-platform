@@ -46,11 +46,11 @@ export const CustomerListKpiStrip: React.FC<CustomerListKpiStripProps> = ({
           onClick={() => onSelect(isTotal ? '' : card.bucket)}
           style={{ borderTopColor: TONE_ACCENT[card.tone] }}
           className={`min-w-0 flex flex-col items-start gap-1 text-start border-t-4 px-4 py-3 transition-colors ${
-            active ? 'border-x-2 border-b-2 border-x-[#0050a2] border-b-[#0050a2] bg-[#eef4fa]' : 'border-x border-b border-x-[#ccdcec] border-b-[#ccdcec] bg-white hover:bg-[#eef4fa]'
+            active ? 'border-x-2 border-b-2 border-x-brand-500 border-b-brand-500 bg-brand-50' : 'border-x border-b border-x-line border-b-line bg-white hover:bg-brand-50'
           }`}
         >
-          <span className="block max-w-full truncate whitespace-nowrap text-[12px] text-[#3373b5]">{card.label}</span>
-          <span className="block text-[28px] leading-tight tabular-nums text-black">{value}</span>
+          <span className="block max-w-full truncate whitespace-nowrap text-[12px] text-muted">{card.label}</span>
+          <span className="block text-[28px] leading-tight tabular-nums text-ink">{value}</span>
         </button>
       );
     })}

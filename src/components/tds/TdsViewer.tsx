@@ -38,7 +38,7 @@ export function useTdsSheet(materialNumber: string | null | undefined): { sheet:
 
 /** A4 sheet scaled to fit its container (preview only; printing always uses the full-size document). */
 export const TdsSheetPreview: React.FC<{ sheet: TdsSheet; scale?: number }> = ({ sheet, scale = 0.62 }) => (
-  <div className="overflow-auto rounded-none border border-slate-200 bg-slate-100 p-3">
+  <div className="overflow-auto rounded-panel border border-slate-200 bg-slate-100 p-3">
     <style>{TDS_CSS.replace('@page { size: A4 portrait; margin: 0; }', '')}</style>
     <div style={{ width: `${210 * scale}mm`, height: `${296.5 * scale}mm`, margin: '0 auto' }}>
       <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: '210mm' }}>
@@ -59,7 +59,7 @@ export const TdsViewerModal: React.FC<{ isOpen: boolean; materialNumber: string 
   if (!isOpen) return null;
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-brand-900/70 p-3" role="dialog" aria-modal="true" aria-label="Technical Data Sheet">
-      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-none bg-white">
+      <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-panel bg-white">
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div className="min-w-0">
             <h2 className="truncate font-display text-sm font-bold text-slate-900">{title}</h2>
@@ -70,7 +70,7 @@ export const TdsViewerModal: React.FC<{ isOpen: boolean; materialNumber: string 
               type="button"
               disabled={!sheet || pdf.busy}
               onClick={() => void pdf.download()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-none bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-btn bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-50"
             >
               {pdf.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />}
               Download PDF
@@ -79,12 +79,12 @@ export const TdsViewerModal: React.FC<{ isOpen: boolean; materialNumber: string 
               type="button"
               disabled={!sheet}
               onClick={() => sheet && printTds(sheet)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-none border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-btn border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
             >
               <Printer className="h-3.5 w-3.5" />
               Print
             </button>
-            <button type="button" onClick={onClose} aria-label="Close" className="rounded-none p-1.5 text-slate-500 hover:bg-slate-100">
+            <button type="button" onClick={onClose} aria-label="Close" className="rounded-btn p-1.5 text-slate-500 hover:bg-slate-100">
               <X className="h-4 w-4" />
             </button>
           </div>

@@ -44,14 +44,14 @@ export function CrmModule({ onOpenInquiry }: { onOpenInquiry?: (inquiryId: strin
   return (
     <div className="space-y-4">
       <PageHeader title="CRM" description="Leads, opportunities, accounts, activities, projects and campaigns, connected to inquiries, quotations and orders." />
-      <nav aria-label="CRM sections" className="flex overflow-x-auto border border-[#ccdcec] bg-white">
+      <nav aria-label="CRM sections" className="flex overflow-x-auto border border-line bg-white">
         {CRM_VIEWS.map(([id, label]) => (
           <button
             key={id}
             type="button"
             onClick={() => go(id)}
             aria-current={active === id ? 'page' : undefined}
-            className={`whitespace-nowrap border-b-[3px] px-4 py-3 text-sm ${active === id ? 'border-[#f05335] font-bold text-[#0050a2]' : 'border-transparent text-black hover:bg-[#eef4fa]'}`}
+            className={`whitespace-nowrap border-b-[3px] px-4 py-3 text-sm ${active === id ? 'border-accent-500 font-bold text-brand-500' : 'border-transparent text-ink hover:bg-brand-50'}`}
           >
             {label}
           </button>

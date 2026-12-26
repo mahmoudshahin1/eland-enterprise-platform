@@ -22,7 +22,7 @@ const CloseButton: React.FC<{ onClose: () => void }> = ({ onClose }) => (
     type="button"
     onClick={onClose}
     aria-label="Close"
-    className="p-1 rounded-none hover:bg-slate-100 text-slate-500 hover:text-slate-800"
+    className="grid h-9 w-9 shrink-0 place-items-center rounded-btn text-muted hover:bg-tint hover:text-brand-500"
   >
     <X className="h-5 w-5" />
   </button>
@@ -32,8 +32,8 @@ export const ModalHeader: React.FC<{ title?: React.ReactNode; onClose: () => voi
   title,
   onClose,
 }) => (
-  <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-    <h2 className="font-bold text-slate-900 font-display">{title}</h2>
+  <div className="px-[22px] pt-[18px] pb-3.5 border-b border-line flex items-start justify-between gap-3">
+    <h2 className="text-[19px] font-semibold leading-snug text-ink">{title}</h2>
     <CloseButton onClose={onClose} />
   </div>
 );
@@ -49,16 +49,16 @@ export const Modal: React.FC<OverlayProps> = ({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button type="button" className="absolute inset-0 bg-brand-900/40" onClick={onClose} aria-label="Close" />
+      <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={onClose} aria-label="Close" />
       <div
         role="dialog"
         aria-modal="true"
-        className={`relative w-full ${widthClassName} bg-white rounded-none flex flex-col max-h-[calc(100vh-2rem)]`}
+        className={`relative w-full ${widthClassName} bg-white rounded-dialog shadow-overlay flex flex-col max-h-[calc(100vh-2rem)]`}
       >
         <ModalHeader title={title} onClose={onClose} />
-        <div className="flex-1 overflow-auto p-5 space-y-3">{children}</div>
+        <div className="flex-1 overflow-auto px-[22px] py-5 space-y-3">{children}</div>
         {footer && (
-          <div className="px-5 py-4 border-t border-slate-200 flex justify-end gap-2">{footer}</div>
+          <div className="px-[22px] py-3.5 border-t border-line flex flex-wrap justify-end gap-2">{footer}</div>
         )}
       </div>
     </div>
@@ -69,12 +69,12 @@ export const Drawer: React.FC<OverlayProps> = ({ open, onClose, title, footer, c
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" className="absolute inset-0 bg-brand-900/30" onClick={onClose} aria-label="Close" />
-      <div className="relative w-full max-w-md bg-white h-full flex flex-col">
+      <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={onClose} aria-label="Close" />
+      <div className="relative w-full max-w-md bg-white h-full rounded-s-dialog shadow-overlay flex flex-col">
         <ModalHeader title={title} onClose={onClose} />
-        <div className="flex-1 overflow-auto p-5 space-y-3">{children}</div>
+        <div className="flex-1 overflow-auto px-[22px] py-5 space-y-3">{children}</div>
         {footer && (
-          <div className="px-5 py-4 border-t border-slate-200 flex justify-end gap-2">{footer}</div>
+          <div className="px-[22px] py-3.5 border-t border-line flex flex-wrap justify-end gap-2">{footer}</div>
         )}
       </div>
     </div>

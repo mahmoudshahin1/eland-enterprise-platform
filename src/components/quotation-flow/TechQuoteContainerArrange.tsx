@@ -45,15 +45,15 @@ export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps>
   const floor = view.containerFloors[arrangement.containers[control.activeContainer]?.typeCode];
 
   return (
-    <section className="space-y-3 border-2 border-[#0050a2] bg-white p-4" data-testid="techquote-arrange">
+    <section className="space-y-3 border-2 border-brand-500 bg-white p-4" data-testid="techquote-arrange">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="inline-flex items-center gap-1 text-[13px] font-bold uppercase text-[#002f60]">
+          <h3 className="inline-flex items-center gap-1 text-[13px] font-bold text-ink">
             <Move3d className="h-4 w-4" /> Arrange by hand
           </h3>
           {state && (
             <span
-              className={`border px-2 py-0.5 text-[12px] font-semibold ${state === 'INVALID' ? 'border-[#f05335] bg-orange-50 text-[#f05335]' : state === 'FINAL' ? 'border-green-700 bg-green-50 text-green-800' : 'border-amber-600 bg-amber-50 text-amber-800'}`}
+              className={`border px-2 py-0.5 text-[12px] font-semibold ${state === 'INVALID' ? 'border-accent-500 bg-orange-50 text-accent-700' : state === 'FINAL' ? 'border-green-700 bg-green-50 text-green-800' : 'border-amber-600 bg-amber-50 text-amber-800'}`}
               data-testid="techquote-arrange-state"
             >
               {state === 'INVALID' ? 'A rule is broken' : state === 'FINAL' ? 'Final: verified' : 'Preliminary: not verified'}
@@ -61,7 +61,7 @@ export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps>
           )}
           {control.busy && <span className="text-[12px] text-slate-500">Checking…</span>}
         </div>
-        <button type="button" className="inline-flex items-center gap-1 text-[12px] text-[#0050a2] underline" onClick={onClose} data-testid="techquote-arrange-close">
+        <button type="button" className="inline-flex items-center gap-1 text-[12px] text-brand-500 underline" onClick={onClose} data-testid="techquote-arrange-close">
           <X className="h-3.5 w-3.5" /> Close
         </button>
       </div>
@@ -80,7 +80,7 @@ export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps>
           <span className="ml-2 inline-flex items-center gap-1">
             <label className="text-[12px] text-slate-700">
               <span className="sr-only">Type of the new container</span>
-              <select className="border border-[#ccdcec] p-1 text-[12px]" value={newType} onChange={(e) => setNewType(e.target.value as ContainerTypeCode)} aria-label="Type of the new container" data-testid="techquote-arrange-new-type">
+              <select className="border border-line p-1 text-[12px]" value={newType} onChange={(e) => setNewType(e.target.value as ContainerTypeCode)} aria-label="Type of the new container" data-testid="techquote-arrange-new-type">
                 {usableTypes.map((t) => (
                   <option key={t} value={t}>
                     {t}
@@ -104,7 +104,7 @@ export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps>
               type="button"
               role="tab"
               aria-selected={control.activeContainer === i}
-              className={`border px-2 py-1 text-[12px] ${control.activeContainer === i ? 'border-[#0050a2] bg-[#0050a2] font-semibold text-white' : 'border-[#ccdcec] bg-white text-slate-700'}`}
+              className={`border px-2 py-1 text-[12px] ${control.activeContainer === i ? 'border-brand-500 bg-brand-500 font-semibold text-white' : 'border-line bg-white text-slate-700'}`}
               onClick={() => control.setActiveContainer(i)}
               data-testid={`techquote-arrange-container-${i + 1}`}
             >
@@ -122,7 +122,7 @@ export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps>
       )}
 
       {control.refusal && (
-        <div className="border border-[#f05335] bg-orange-50 p-2 text-[12px] text-[#f05335]" role="alert" data-testid="techquote-arrange-refusal">
+        <div className="border border-accent-500 bg-orange-50 p-2 text-[12px] text-accent-700" role="alert" data-testid="techquote-arrange-refusal">
           <p className="font-semibold">That move was refused. It is back where it was.</p>
           <p>{control.refusal.message}</p>
           <button type="button" className="mt-1 underline" onClick={control.clearRefusal} data-testid="techquote-arrange-refusal-dismiss">
@@ -148,7 +148,7 @@ export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps>
       {check && (check.violations.length > 0 || check.missingData.length > 0) && (
         <div className="space-y-1 text-[12px]" data-testid="techquote-arrange-findings">
           {check.violations.length > 0 && (
-            <ul className="list-disc pl-5 text-[#f05335]" data-testid="techquote-arrange-violations">
+            <ul className="list-disc pl-5 text-accent-700" data-testid="techquote-arrange-violations">
               {check.violations.map((v) => (
                 <li key={v}>{v}</li>
               ))}
@@ -171,7 +171,7 @@ export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps>
           {check.pairs.map((p) => (
             <li key={`${p.lowerId}-${p.upperId}`}>
               {p.result === 'CAN_STACK' ? 'Can stack' : p.result === 'CANNOT_STACK' ? 'Cannot stack' : 'Not checked'} · {p.upperLabel} on {p.lowerLabel}
-              {p.reasons.length > 0 && <span className="text-[#f05335]"> — {p.reasons.join(' ')}</span>}
+              {p.reasons.length > 0 && <span className="text-accent-700"> — {p.reasons.join(' ')}</span>}
               {p.missing.length > 0 && <span className="text-amber-700"> — {p.missing.join('; ')}</span>}
             </li>
           ))}

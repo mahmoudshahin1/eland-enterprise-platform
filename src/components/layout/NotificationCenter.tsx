@@ -12,11 +12,11 @@ import {
 } from '../../domain/notificationCenter';
 
 const BADGE_TONE: Record<NotificationBadge['tone'], string> = {
-  blue: 'bg-[#eef4fa] text-[#0050a2] border-[#99b9da]',
-  navy: 'bg-[#002f60] text-white border-[#002f60]',
-  orange: 'bg-[#fef1ee] text-[#c93a20] border-[#f69380]',
-  green: 'bg-[#e6f4ea] text-[#0f5a24] border-[#c6e6c6]',
-  grey: 'bg-white text-[#3373b5] border-[#ccdcec]',
+  blue: 'bg-brand-50 text-brand-500 border-line-strong',
+  navy: 'bg-brand-900 text-white border-brand-900',
+  orange: 'bg-accent-50 text-accent-700 border-accent-200',
+  green: 'bg-success-50 text-success-700 border-success-100',
+  grey: 'bg-white text-muted border-line',
 };
 
 const FILTERS: Array<{ id: NotificationFilter; label: string }> = [
@@ -72,7 +72,7 @@ export const NotificationCenter: React.FC<Props> = ({ notifications, audience, o
           // Open on the most useful list: pending work first.
           if (!open) setFilter(counts.action > 0 ? 'action' : 'all');
         }}
-        className="relative h-11 w-11 inline-flex items-center justify-center border border-[#ccdcec] bg-white text-[#0050a2] hover:bg-[#eef4fa]"
+        className="relative grid h-11 w-11 place-items-center rounded-btn text-muted hover:bg-tint hover:text-brand-500"
         title="Notifications"
         aria-label={`Notifications${counts.unread ? ` (${counts.unread} unread)` : ''}`}
         aria-expanded={open}
@@ -80,7 +80,7 @@ export const NotificationCenter: React.FC<Props> = ({ notifications, audience, o
       >
         <Bell className="h-[18px] w-[18px]" />
         {counts.unread > 0 && (
-          <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 bg-[#f05335] text-black text-[11px] font-bold leading-[18px] text-center tabular-nums">
+          <span className="absolute end-0.5 top-0.5 h-[18px] min-w-[18px] rounded-chip bg-accent-700 px-1 text-[11px] font-semibold leading-[18px] text-white text-center tabular-nums">
             {counts.unread > 99 ? '99+' : counts.unread}
           </span>
         )}
@@ -91,14 +91,14 @@ export const NotificationCenter: React.FC<Props> = ({ notifications, audience, o
           role="dialog"
           aria-label="Notification center"
           data-testid="notification-center"
-          className="absolute end-0 mt-2 w-[min(92vw,440px)] bg-white border border-[#99b9da] shadow-[0_12px_32px_rgba(0,47,96,0.18)] z-50"
+          className="absolute end-0 z-50 mt-2 w-[min(92vw,440px)] overflow-hidden rounded-panel border border-line bg-white shadow-overlay"
         >
-          <div className="flex items-center justify-between gap-2 bg-[#0050a2] px-4 py-3 text-white">
+          <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-3.5 text-ink">
             <div className="flex items-center gap-2 min-w-0">
               <Bell className="h-4 w-4 shrink-0" />
               <span className="text-[14px] font-bold truncate">Notification center</span>
               {counts.action > 0 && (
-                <span className="bg-[#f05335] px-1.5 text-[11px] font-bold text-black tabular-nums">{counts.action} to act</span>
+                <span className="eq-chip !bg-accent-50 !text-accent-700 tabular-nums">{counts.action} to act</span>
               )}
             </div>
             <div className="flex items-center gap-1">
@@ -106,18 +106,18 @@ export const NotificationCenter: React.FC<Props> = ({ notifications, audience, o
                 <button
                   type="button"
                   onClick={onMarkAllRead}
-                  className="inline-flex items-center gap-1 border border-white/40 px-2 py-1 text-[12px] font-semibold hover:bg-white/10"
+                  className="inline-flex items-center gap-1 rounded-btn px-2.5 py-1 text-[13px] font-semibold text-brand-500 hover:bg-tint"
                 >
                   <CheckCheck className="h-3.5 w-3.5" /> Mark all read
                 </button>
               )}
-              <button type="button" aria-label="Close notifications" onClick={() => setOpen(false)} className="p-1 hover:bg-white/10">
+              <button type="button" aria-label="Close notifications" onClick={() => setOpen(false)} className="grid h-8 w-8 place-items-center rounded-btn text-muted hover:bg-tint">
                 <X className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          <div role="tablist" aria-label="Notification filter" className="flex border-b border-[#ccdcec]">
+          <div role="tablist" aria-label="Notification filter" className="flex border-b border-line">
             {FILTERS.map((f) => (
               <button
                 key={f.id}
@@ -125,8 +125,8 @@ export const NotificationCenter: React.FC<Props> = ({ notifications, audience, o
                 role="tab"
                 aria-selected={filter === f.id}
                 onClick={() => setFilter(f.id)}
-                className={`flex-1 border-b-[3px] px-2 py-2.5 text-[13px] ${
-                  filter === f.id ? 'border-[#f05335] font-bold text-[#0050a2]' : 'border-transparent text-black hover:text-[#0050a2]'
+                className={`flex-1 rounded-btn border-b-[3px] px-2 py-2.5 text-[13px] font-semibold ${
+                  filter === f.id ? 'border-accent-500 font-bold text-brand-500' : 'border-transparent text-ink hover:text-brand-500'
                 }`}
               >
                 {f.label} <span className="tabular-nums">({counts[f.id]})</span>
@@ -134,9 +134,9 @@ export const NotificationCenter: React.FC<Props> = ({ notifications, audience, o
             ))}
           </div>
 
-          <ul className="max-h-[60vh] overflow-y-auto divide-y divide-[#ccdcec]">
+          <ul className="max-h-[60vh] overflow-y-auto divide-y divide-line">
             {visible.length === 0 ? (
-              <li className="px-4 py-6 text-center text-[13px] text-[#3373b5]">
+              <li className="px-4 py-6 text-center text-[13px] text-muted">
                 {filter === 'action' ? 'Nothing waits for you right now.' : filter === 'unread' ? 'You are all caught up.' : 'No notifications yet.'}
               </li>
             ) : (
@@ -144,29 +144,29 @@ export const NotificationCenter: React.FC<Props> = ({ notifications, audience, o
                 const badge = notificationBadge(n, audience);
                 const action = isActionRequired(n);
                 return (
-                  <li key={n.id} className={`px-4 py-3 ${n.read ? 'bg-white' : 'bg-[#f4f7fb]'}`} data-testid="notification-row">
+                  <li key={n.id} className={`px-4 py-3 ${n.read ? 'bg-white' : 'bg-brand-surface'}`} data-testid="notification-row">
                     <div className="flex items-start gap-2.5">
                       <span
                         aria-hidden
-                        className={`mt-1.5 h-2 w-2 shrink-0 ${n.read ? 'bg-transparent' : 'bg-[#f05335]'}`}
+                        className={`mt-1.5 h-2 w-2 shrink-0 ${n.read ? 'bg-transparent' : 'bg-accent-500'}`}
                         title={n.read ? 'Read' : 'Unread'}
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`border px-1.5 py-px text-[10px] font-bold uppercase tracking-wide ${BADGE_TONE[badge.tone]}`}>{badge.label}</span>
-                          {action && <span className="border border-[#f05335] px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-[#c93a20]">Action required</span>}
-                          <time dateTime={n.timestamp} className="ms-auto text-[11px] text-[#3373b5] tabular-nums whitespace-nowrap">
+                          <span className={`rounded-chip px-2 py-px text-[11px] font-semibold ${BADGE_TONE[badge.tone]}`}>{badge.label}</span>
+                          {action && <span className="rounded-chip bg-accent-50 px-2 py-px text-[11px] font-semibold text-accent-700">Action required</span>}
+                          <time dateTime={n.timestamp} className="ms-auto text-[11px] text-muted tabular-nums whitespace-nowrap">
                             {formatNotificationTime(n.timestamp) || n.timestamp}
                           </time>
                         </div>
-                        <p className={`mt-1 text-[13px] leading-snug text-black ${n.read ? '' : 'font-semibold'}`}>{n.title}</p>
-                        {n.message && <p className="mt-0.5 text-[12px] leading-snug text-[#2b5a8a]">{n.message}</p>}
+                        <p className={`mt-1 text-[13px] leading-snug text-ink ${n.read ? '' : 'font-semibold'}`}>{n.title}</p>
+                        {n.message && <p className="mt-0.5 text-[12px] leading-snug text-muted">{n.message}</p>}
                         <div className="mt-2 flex justify-end">
                           <button
                             type="button"
                             onClick={() => act(n)}
-                            className={`inline-flex items-center gap-1 border px-3 py-1.5 text-[12px] font-bold ${
-                              action ? 'border-[#0050a2] bg-[#0050a2] text-white hover:bg-[#003d7c]' : 'border-[#0050a2] bg-white text-[#0050a2] hover:bg-[#eef4fa]'
+                            className={`inline-flex items-center gap-1 rounded-btn border px-3 py-1.5 text-[13px] font-semibold ${
+                              action ? 'border-brand-500 bg-brand-500 text-white hover:bg-brand-700' : 'border-brand-500 bg-white text-brand-500 hover:bg-brand-50'
                             }`}
                             data-testid="notification-open"
                           >

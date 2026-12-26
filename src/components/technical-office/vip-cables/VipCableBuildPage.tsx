@@ -54,7 +54,7 @@ export const VipCableBuildPage: React.FC<VipCableBuildPageProps> = ({ token, gro
       />
       {b.error && <ErrorState title="The build step did not complete" message={b.error} next="Check the cable and try again." />}
       {b.notice && (
-        <div className="border border-[#ccdcec] bg-[#f4f8fc] px-4 py-2.5 text-[13px] text-[#0050a2]" role="status">
+        <div className="border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-brand-500" role="status">
           {b.notice}
         </div>
       )}

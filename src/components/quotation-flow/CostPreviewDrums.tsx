@@ -34,8 +34,8 @@ const DrumRow: React.FC<{ row: CostPreviewDrumRow; index: number; saving: boolea
     onSave(checked.input);
   };
   return (
-    <tr className="border-t border-[#e2e8f0]" data-testid={`cost-preview-drum-row-${index}`}>
-      <td className="px-2 py-1 font-semibold text-[#002f60]">{row.drumCode}</td>
+    <tr className="border-t border-line" data-testid={`cost-preview-drum-row-${index}`}>
+      <td className="px-2 py-1 font-semibold text-ink">{row.drumCode}</td>
       <td className="px-2 py-1 text-right tabular-nums">{row.numberOfDrums}</td>
       <td className="px-2 py-1 text-right tabular-nums">{metres(row.cuttingLengthM)}</td>
       <td className="px-2 py-1">
@@ -77,7 +77,7 @@ export const CostPreviewDrums: React.FC<CostPreviewDrumsProps> = ({ lineNumber, 
     </p>
     <table className="w-full text-[12px]">
       <thead>
-        <tr className="text-left text-[11px] uppercase text-slate-500">
+        <tr className="text-left text-[11px] text-slate-500">
           <th className="px-2 py-1">Drum</th>
           <th className="px-2 py-1 text-right">Drums</th>
           <th className="px-2 py-1 text-right">Drum length</th>

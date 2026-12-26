@@ -88,7 +88,7 @@ export function V2CustomerInquiryDetailView(props: {
       <div>
         <Link
           to={V2_CUSTOMER_INQUIRIES_PATH}
-          className="text-sm font-semibold text-brand-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 rounded-none"
+          className="text-sm font-semibold text-brand-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 rounded-btn"
         >
           Back to My Inquiries
         </Link>

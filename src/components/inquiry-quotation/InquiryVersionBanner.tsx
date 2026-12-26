@@ -25,9 +25,9 @@ export const InquiryVersionBanner: React.FC<{
       <div
         role="status"
         data-testid="inquiry-version-banner"
-        className="flex flex-wrap items-center gap-2 rounded-none border border-accent-500 bg-orange-50 px-4 py-2.5 text-xs text-brand-900"
+        className="flex flex-wrap items-center gap-2 rounded-panel border border-accent-500 bg-orange-50 px-4 py-2.5 text-xs text-brand-900"
       >
-        <Lock className="h-3.5 w-3.5 text-accent-500" aria-hidden="true" />
+        <Lock className="h-3.5 w-3.5 text-accent-700" aria-hidden="true" />
         <span className="font-bold">
           You're viewing V{view.versionNo}; V{newest.versionNo} is the newest.
         </span>
@@ -60,7 +60,7 @@ export const InquiryVersionBanner: React.FC<{
     <div
       role="status"
       data-testid="inquiry-version-banner"
-      className="flex flex-wrap items-center gap-2 rounded-none border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700"
+      className="flex flex-wrap items-center gap-2 rounded-panel border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-700"
     >
       {view.isSuperseded ? <History className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" /> : <Lock className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />}
       <VersionLabel version={inquiry} />

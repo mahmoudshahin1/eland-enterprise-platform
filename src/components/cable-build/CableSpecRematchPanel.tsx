@@ -60,7 +60,7 @@ export const CableSpecRematchPanel: React.FC<CableSpecRematchPanelProps> = ({ to
         <div className="space-y-3">
           <RematchResults candidates={result.candidates} busy={busy} onUse={(c) => onUse(c, params)} />
           <div>
-            <h4 className="mb-1 text-[12px] font-semibold uppercase text-slate-500">Cable history</h4>
+            <h4 className="mb-1 text-[12px] font-semibold text-slate-500">Cable history</h4>
             <CableHistoryPanel history={result.history} />
           </div>
         </div>

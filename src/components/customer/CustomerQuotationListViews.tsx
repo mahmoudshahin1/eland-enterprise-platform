@@ -22,7 +22,7 @@ export function CustomerQuotationCards({ list }: { list: CustomerInquiryListStat
                   type="checkbox"
                   checked={selectedIds.has(row.id)}
                   onChange={() => toggleSelected(row.id)}
-                  className="rounded-none border-slate-300 text-brand-600 focus:ring-brand-500"
+                  className="rounded-field border-slate-300 text-brand-600 focus:ring-brand-500"
                 />
                 <button
                   type="button"
@@ -60,7 +60,7 @@ export function CustomerQuotationCards({ list }: { list: CustomerInquiryListStat
             <button
               type="button"
               onClick={() => openInquiry(row.inquiryId, 'quotation')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-none text-xs font-semibold bg-brand-500 text-white hover:bg-brand-600 transition-colors shadow-2xs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-btn text-xs font-semibold bg-brand-500 text-white hover:bg-brand-600 transition-colors shadow-2xs"
             >
               <Eye className="h-3.5 w-3.5" />
               <span>View Quotation</span>
@@ -78,7 +78,7 @@ export function CustomerQuotationTable({ list }: { list: CustomerInquiryListStat
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-xs min-w-[760px]">
-        <thead className="bg-slate-50 text-slate-500 font-bold uppercase tracking-wide text-[11px]">
+        <thead className="bg-slate-50 text-slate-500 font-bold text-[11px]">
           <tr>
             <th className="px-3 py-3 w-10">
               <input

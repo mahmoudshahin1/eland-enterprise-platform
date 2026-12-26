@@ -4,6 +4,6 @@ import React from 'react';
 export const SalesOrderRevisionMarks: React.FC<{ salesOrderNumber: string; revisionNo?: number; amendmentPending?: boolean }> = ({ salesOrderNumber, revisionNo, amendmentPending }) => (
   <>
     <span className="ms-1 font-normal eq-muted" data-testid={`order-revision-${salesOrderNumber}`}>Rev.{revisionNo ?? 0}</span>
-    {amendmentPending ? <span className="ms-1 border border-[#f05335] px-1 text-[11px] font-semibold text-[#f05335]" data-testid={`order-amendment-waiting-${salesOrderNumber}`}>Amendment waiting</span> : null}
+    {amendmentPending ? <span className="ms-1 border border-accent-500 px-1 text-[11px] font-semibold text-accent-700" data-testid={`order-amendment-waiting-${salesOrderNumber}`}>Amendment waiting</span> : null}
   </>
 );

@@ -65,7 +65,7 @@ const PriceCells: React.FC<{ b: CostPreviewBomLine; pricing?: CostPreviewPricing
       <td className="px-2 py-1 text-slate-600">{b.price?.source ?? '—'}</td>
       <td className="whitespace-nowrap px-2 py-1 text-slate-600">{bomPriceDate(b.price)}</td>
       <td className="px-2 py-1" data-testid={`cost-preview-price-state-${b.materialCode}`}>
-        <span className={alert || b.price?.state === 'NOT_APPROVED' ? 'font-semibold text-[#9a3412]' : 'text-slate-700'}>{b.price ? BOM_PRICE_STATE_LABEL[b.price.state] : '—'}</span>
+        <span className={alert || b.price?.state === 'NOT_APPROVED' ? 'font-semibold text-accent-700' : 'text-slate-700'}>{b.price ? BOM_PRICE_STATE_LABEL[b.price.state] : '—'}</span>
         {b.price?.waiting?.typedBy && <div className="text-[11px] text-slate-600">Typed by {b.price.waiting.typedBy}.</div>}
         {b.price?.note && <div className="text-[11px] text-slate-600">{b.price.note}</div>}
         {pricing && <BomPriceActions b={b} pricing={pricing} onOpen={onOpen} />}
@@ -118,7 +118,7 @@ const ScrapCells: React.FC<{ line: CostPreviewLine; b: CostPreviewBomLine; rules
 export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, saving, onChange, onDrumLength, pricing }) => {
   const [open, setOpen] = useState<{ code: string; form: BomPriceForm } | null>(null);
   return (
-  <div className="space-y-1 bg-[#f8fafc] px-3 py-2" data-testid={`cost-preview-bom-${line.lineNumber}`}>
+  <div className="space-y-1 bg-brand-surface px-3 py-2" data-testid={`cost-preview-bom-${line.lineNumber}`}>
     <p className="text-[12px] text-slate-600">
       {onChange
         ? "Scrap per BOM line: your choice is kept for this cable line, also when its BOM is loaded again. Scrap from drums replaces the scrap rule with each drum's standard production length minus its length (drums below)."
@@ -126,7 +126,7 @@ export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, sav
     </p>
     <table className="w-full text-[12px]">
       <thead>
-        <tr className="text-left text-[11px] uppercase text-slate-500">
+        <tr className="text-left text-[11px] text-slate-500">
           <th className="px-2 py-1">Material</th>
           <th className="px-2 py-1 text-right">kg per km</th>
           <th className="px-2 py-1 text-right">Price</th>
@@ -142,21 +142,21 @@ export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, sav
       <tbody>
         {(line.bom ?? []).map((b) => (
           <React.Fragment key={b.materialCode}>
-          <tr className="border-t border-[#e2e8f0] align-top" data-testid={`cost-preview-bom-row-${b.materialCode}`}>
+          <tr className="border-t border-line align-top" data-testid={`cost-preview-bom-row-${b.materialCode}`}>
             <td className="px-2 py-1">
-              <span className="font-semibold text-[#002f60]">{b.materialCode}</span>
+              <span className="font-semibold text-ink">{b.materialCode}</span>
               {b.description && <span className="ml-1 text-slate-500">{b.description}</span>}
-              {b.chosen && <span className="ml-1 text-[11px] font-semibold text-[#0050a2]">(set by Costing)</span>}
+              {b.chosen && <span className="ml-1 text-[11px] font-semibold text-brand-500">(set by Costing)</span>}
             </td>
             <td className="px-2 py-1 text-right tabular-nums">{b.kgPerKm.toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
             <PriceCells b={b} pricing={pricing} onOpen={(form) => setOpen({ code: b.materialCode, form })} />
             <ScrapCells line={line} b={b} rules={rules} saving={saving} onChange={onChange} />
             <td className="px-2 py-1 text-right tabular-nums">{scrapPercentText(b.scrapPercent)}</td>
-            <td className="px-2 py-1 text-right tabular-nums">{b.costPerKg == null ? '—' : b.costPerKg === 0 && priceIsMissing(b.price) ? <span className="text-[#9a3412]">Counted as 0</span> : rateNumber(b.costPerKg)}</td>
+            <td className="px-2 py-1 text-right tabular-nums">{b.costPerKg == null ? '—' : b.costPerKg === 0 && priceIsMissing(b.price) ? <span className="text-accent-700">Counted as 0</span> : rateNumber(b.costPerKg)}</td>
           </tr>
           {pricing && open?.code === b.materialCode && (
             <tr>
-              <td colSpan={10} className="bg-[#eef5fb] px-2 py-2">
+              <td colSpan={10} className="bg-brand-50 px-2 py-2">
                 <BomPriceFormRow b={b} form={open.form} pricing={pricing} onClose={() => setOpen(null)} />
               </td>
             </tr>

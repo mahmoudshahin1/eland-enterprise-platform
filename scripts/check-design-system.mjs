@@ -3,7 +3,8 @@
  * Energya SaaS redesign guard (rc6): fails when legacy styling comes back into the React UI.
  *   node scripts/check-design-system.mjs
  * Forbidden in src/**\/*.tsx (string literals and JSX alike): rounded-2xl/3xl/xl/lg/md tokens, dark: variants,
- * bg-slate-900/950/800 surfaces, purple/violet/fuchsia/pink/indigo palettes, bg-gradient-* fills.
+ * bg-slate-900/950/800 surfaces, purple/violet/fuchsia/pink/indigo palettes, bg-gradient-* fills, hex colours in
+ * class names, uppercase and wide letter spacing. `node scripts/design/applyShapeA.mjs` rewrites the last three.
  *
  * R13-2 (D9): two more checks, scoped to the UI_PILOT_R13 pilot component library
  * (src/components/ui/pilot/**): no hard-coded hex color (pilot code reads its own CSS tokens, never an ad hoc
@@ -21,6 +22,10 @@ const RULES = [
   { id: 'dark-surface', re: /(?<![\w-])bg-(?:slate|gray|zinc|neutral)-(?:800|900|950)(?![\w-])/ },
   { id: 'legacy-palette', re: /(?<![\w-])(?:[a-z]+-)(?:purple|violet|fuchsia|pink|indigo)-\d{2,3}/ },
   { id: 'gradient', re: /(?<![\w-])bg-gradient-to-[a-z]+/ },
+  // The approved look (docs/design/SHAPE_A.md): colours by name, sentence case, no wide spacing.
+  { id: 'hex-colour', re: /(?<![\w-])(?:bg|text|border|ring|divide|outline|fill|stroke|accent|from|to|via|border-[lrtbse])-\[#[0-9a-fA-F]{3,8}\]/ },
+  { id: 'uppercase', re: /(?<=["'`\s])uppercase(?=["'`\s])(?!\s+[a-z]+\s+[a-z]+\s+[a-z]+\.)/ },
+  { id: 'letter-spacing', re: /(?<![\w-])tracking-(?:wide|wider|widest|\[)/ },
 ];
 
 const PILOT_DIR = join(root, 'src', 'components', 'ui', 'pilot') + sep;
@@ -55,7 +60,8 @@ function walk(dir, exts, out = []) {
 
 const hits = [];
 
-for (const file of walk(join(root, 'src'), ['.tsx'])) {
+for (const file of walk(join(root, 'src'), ['.ts', '.tsx'])) {
+  if (file.startsWith(join(root, 'src', 'server') + sep)) continue; // class names live in the screens
   const lines = readFileSync(file, 'utf8').split('\n');
   const inPilotDir = file.startsWith(PILOT_DIR);
   lines.forEach((line, i) => {

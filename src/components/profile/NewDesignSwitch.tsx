@@ -33,10 +33,10 @@ export const NewDesignSwitch: React.FC = () => {
     ['off', 'Off'],
   ];
   return (
-    <div className="bg-white rounded-none border border-slate-200 shadow-sm p-6 sm:p-8" data-testid="new-design-switch">
+    <div className="bg-white rounded-panel border border-slate-200 shadow-sm p-6 sm:p-8" data-testid="new-design-switch">
       <div className="flex items-center gap-2 mb-2">
-        <Palette className="h-4 w-4 text-accent-600" />
-        <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-500">New design</h2>
+        <Palette className="h-4 w-4 text-accent-700" />
+        <h2 className="text-sm font-extrabold text-slate-500">New design</h2>
       </div>
       <p className="mb-3 text-xs text-slate-600">Choose whether the dashboards use the new look. It changes how the pages look, never what you can do.</p>
       {loading && <p className="text-xs text-slate-500">Loading…</p>}
@@ -51,7 +51,7 @@ export const NewDesignSwitch: React.FC = () => {
               aria-checked={current === value}
               disabled={busy}
               onClick={() => void pick(value)}
-              className={`px-3 py-1.5 text-xs font-bold border ${current === value ? 'bg-[#0050a2] text-white border-[#0050a2]' : 'bg-white text-[#0050a2] border-slate-300'}`}
+              className={`px-3 py-1.5 text-xs font-bold border ${current === value ? 'bg-brand-500 text-white border-brand-500' : 'bg-white text-brand-500 border-slate-300'}`}
               data-testid={`new-design-${value}`}
             >
               {label}

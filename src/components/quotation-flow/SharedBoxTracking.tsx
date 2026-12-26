@@ -116,19 +116,19 @@ export const SharedBoxTracking: React.FC = () => {
         ))}
       </div>
       {counted && (
-        <p className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-[#f4f8fc] px-3 py-2 text-[13px] text-[#002f60]" data-testid="tracking-state-filter">
+        <p className="flex flex-wrap items-center gap-2 border border-line bg-brand-surface px-3 py-2 text-[13px] text-ink" data-testid="tracking-state-filter">
           <span>
             Showing: {OFFICE_LIST_LABEL[counted]}
             {finishedList ? ` ${STATE_PERIOD_WORDS[period]}` : ''}
             {list.data ? ` (${list.data.total})` : ''}
           </span>
-          <button type="button" className="text-[#0050a2] hover:underline" onClick={clearCounted}>Clear</button>
+          <button type="button" className="text-brand-500 hover:underline" onClick={clearCounted}>Clear</button>
         </p>
       )}
       <div className="flex flex-wrap items-end gap-3 text-[13px]">
         <label>
           <span className="mb-1 block font-semibold">Classification</span>
-          <select className="border border-[#ccdcec] px-2 py-1" value={filters.classification} onChange={(e) => set('classification', e.target.value as SharedBoxFilters['classification'])}>
+          <select className="border border-line px-2 py-1" value={filters.classification} onChange={(e) => set('classification', e.target.value as SharedBoxFilters['classification'])}>
             <option value="">All</option>
             <option value="LOCAL">Local</option>
             <option value="EXPORT">Export</option>
@@ -139,7 +139,7 @@ export const SharedBoxTracking: React.FC = () => {
         </label>
         <label>
           <span className="mb-1 block font-semibold">Status</span>
-          <select className="border border-[#ccdcec] px-2 py-1" value={filters.status} onChange={(e) => set('status', e.target.value)}>
+          <select className="border border-line px-2 py-1" value={filters.status} onChange={(e) => set('status', e.target.value)}>
             <option value="">All</option>
             <option value="IN_BOX">In the box</option>
             <option value="IN_PROGRESS">In progress</option>
@@ -152,7 +152,7 @@ export const SharedBoxTracking: React.FC = () => {
         {view === 'tracking' && (
           <label>
             <span className="mb-1 block font-semibold">Owning department</span>
-            <select className="border border-[#ccdcec] px-2 py-1" value={filters.owningDepartment} onChange={(e) => set('owningDepartment', e.target.value as SharedBoxFilters['owningDepartment'])}>
+            <select className="border border-line px-2 py-1" value={filters.owningDepartment} onChange={(e) => set('owningDepartment', e.target.value as SharedBoxFilters['owningDepartment'])}>
               <option value="">All</option>
               <option value="SALES">Sales</option>
               <option value="TECHNICAL_OFFICE">Technical Office</option>
@@ -163,7 +163,7 @@ export const SharedBoxTracking: React.FC = () => {
         )}
         <label>
           <span className="mb-1 block font-semibold">Engineer</span>
-          <select className="border border-[#ccdcec] px-2 py-1 disabled:opacity-60" value={filters.engineerId} disabled={finishedList} title={finishedList ? 'Finished work has no engineer holding it' : undefined} onChange={(e) => set('engineerId', e.target.value)}>
+          <select className="border border-line px-2 py-1 disabled:opacity-60" value={filters.engineerId} disabled={finishedList} title={finishedList ? 'Finished work has no engineer holding it' : undefined} onChange={(e) => set('engineerId', e.target.value)}>
             <option value="">All</option>
             <option value="none">Unassigned</option>
             {(options?.engineers ?? []).map((e) => (
@@ -183,7 +183,7 @@ export const SharedBoxTracking: React.FC = () => {
         <table className="w-full text-left text-[13px]" data-testid="shared-box-table">
           <caption className="sr-only">{view === 'shared' ? 'Shared Box' : 'Tracking'}</caption>
           <thead>
-            <tr className="border-b border-[#ccdcec] text-[12px] uppercase text-slate-600">
+            <tr className="border-b border-line text-[12px] text-slate-600">
               <th className="py-1.5 pr-3">Quotation</th>
               <th className="pr-3">Classification</th>
               <th className="pr-3">Status</th>
@@ -197,8 +197,8 @@ export const SharedBoxTracking: React.FC = () => {
               <tr><td colSpan={6} className="py-4 text-center text-slate-500">{list.loading ? 'Loading…' : 'Nothing matches.'}</td></tr>
             )}
             {rows.map((row) => (
-              <tr key={row.inquiryId} className={`cursor-pointer border-b border-[#e6eef7] hover:bg-[#f3f7fb] ${lateRowClass(row)}`} data-late={row.late ? 'true' : undefined} onClick={() => navigate(quotationFlowLinks.technicalOffice(row.inquiryId))} data-testid="shared-box-row">
-                <td className="py-1.5 pr-3 font-semibold text-[#002f60]">{row.inquiryNumber} V{row.versionNo}</td>
+              <tr key={row.inquiryId} className={`cursor-pointer border-b border-line hover:bg-brand-surface ${lateRowClass(row)}`} data-late={row.late ? 'true' : undefined} onClick={() => navigate(quotationFlowLinks.technicalOffice(row.inquiryId))} data-testid="shared-box-row">
+                <td className="py-1.5 pr-3 font-semibold text-ink">{row.inquiryNumber} V{row.versionNo}</td>
                 <td className="pr-3">{classificationText(row)}</td>
                 <td className="pr-3 whitespace-nowrap">{row.toStatusLabel}<LateBadge late={row.late} lateDepartment={row.lateDepartment} /></td>
                 <td className="pr-3">{row.owner?.label ?? row.stageLabel}</td>

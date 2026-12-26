@@ -127,7 +127,7 @@ export function DrumCuttingScheduleTable({
           onClick={onAddRow}
           disabled={addRowDisabled || disabled}
           title={addRowDisabled ? 'Complete a valid Drum Plan before adding another line.' : undefined}
-          className="px-4 py-2 rounded-none bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow flex items-center gap-1.5 self-start disabled:opacity-40 disabled:pointer-events-none transition-colors"
+          className="px-4 py-2 rounded-btn bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow flex items-center gap-1.5 self-start disabled:opacity-40 disabled:pointer-events-none transition-colors"
         >
           <Plus className="h-4 w-4" />
           Add Drum Line
@@ -136,7 +136,7 @@ export function DrumCuttingScheduleTable({
       )}
 
       {maxFeasibleAcrossAllDrums && (
-        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-none border border-blue-200 bg-blue-50/70 text-xs text-blue-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-field border border-blue-200 bg-blue-50/70 text-xs text-blue-900">
           <div className="flex items-center gap-2">
             <Info className="h-4 w-4 text-blue-600 shrink-0" />
             <span>
@@ -153,9 +153,9 @@ export function DrumCuttingScheduleTable({
         </div>
       )}
 
-      {showCableTolerance && <div className="flex flex-wrap items-end gap-3 rounded-none border border-slate-200 bg-slate-50 p-3">
+      {showCableTolerance && <div className="flex flex-wrap items-end gap-3 rounded-panel border border-slate-200 bg-slate-50 p-3">
         <label className="block space-y-1">
-          <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+          <span className="text-[10px] font-bold text-slate-500">
             Cable Tolerance <span className="text-red-500">*</span>
           </span>
           <div className="relative w-36">
@@ -168,7 +168,7 @@ export function DrumCuttingScheduleTable({
               value={cableTolerancePercent}
               disabled={disabled}
               onChange={(e) => onCableToleranceChange(e.target.value)}
-              className="w-full bg-white border border-slate-300 rounded-none pl-3 pr-7 py-2 font-mono font-bold text-sm text-brand-600 shadow-xs focus:ring-2 focus:ring-brand-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              className="w-full bg-white border border-slate-300 rounded-field pl-3 pr-7 py-2 font-mono font-bold text-sm text-brand-600 shadow-xs focus:ring-2 focus:ring-brand-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
             />
             <span className="absolute right-2.5 top-2.5 text-xs font-bold text-brand-500 pointer-events-none">%</span>
           </div>
@@ -185,7 +185,7 @@ export function DrumCuttingScheduleTable({
         )}
       </div>}
 
-      <div className="overflow-x-auto border border-slate-200 rounded-none shadow-sm">
+      <div className="overflow-x-auto border border-slate-200 rounded-panel shadow-sm">
         <table className={`${compact ? 'min-w-0 [&_th]:px-2! [&_th]:py-1.5! [&_td]:px-2! [&_td]:py-1.5! tabular-nums' : asymmetricDrumTolerance ? 'min-w-[1370px]' : 'min-w-[1134px]'} w-full text-left text-xs border-collapse`}>
           <thead>
             <tr className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
@@ -346,7 +346,7 @@ export function DrumCuttingScheduleTable({
                         disabled={disabled}
                         onChange={(e) => onUpdateRow(row.id, { noOfDrums: e.target.value })}
                         aria-label={`Number of drums for row ${index + 1}`}
-                        className={`w-full bg-white border-slate-400 text-center font-mono font-bold text-slate-900 focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-none px-2 text-[13px]' : 'border-2 rounded-none px-3 py-2.5 text-base shadow-xs'}`}
+                        className={`w-full bg-white border-slate-400 text-center font-mono font-bold text-slate-900 focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-field px-2 text-[13px]' : 'border-2 rounded-panel px-3 py-2.5 text-base shadow-xs'}`}
                         placeholder="1"
                       />
                     </div>
@@ -359,7 +359,7 @@ export function DrumCuttingScheduleTable({
                         value={row.cuttingLengthM}
                         disabled={disabled}
                         onChange={(e) => onUpdateRow(row.id, { cuttingLengthM: e.target.value })}
-                        className={`w-full bg-white font-mono font-black transition-all focus:outline-none focus:ring-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-none pl-2 pr-7 text-[13px]' : 'border-2 rounded-none pl-3 pr-8 py-2.5 text-base shadow-xs'} ${
+                        className={`w-full bg-white font-mono font-black transition-all focus:outline-none focus:ring-2 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${compact ? 'h-9 border rounded-field pl-2 pr-7 text-[13px]' : 'border-2 rounded-panel pl-3 pr-8 py-2.5 text-base shadow-xs'} ${
                           isCriticalOverload
                             ? 'border-red-500 text-red-600 bg-red-50/40 focus:ring-red-400'
                             : isMildOverload
@@ -371,7 +371,7 @@ export function DrumCuttingScheduleTable({
                       <span className="absolute right-3 top-2.5 text-xs font-bold text-slate-400 pointer-events-none">m</span>
                     </div>
                     {isCriticalOverload && rowMaxM && (
-                      <div className="mt-2 p-2.5 rounded-none bg-red-50 border border-red-200 text-[11px] text-red-700 space-y-1.5 animate-fade-in">
+                      <div className="mt-2 p-2.5 rounded-field bg-red-50 border border-red-200 text-[11px] text-red-700 space-y-1.5 animate-fade-in">
                         <div className="flex items-start gap-1.5 font-bold leading-tight">
                           <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-600 mt-0.5" />
                           <span>Exceeds max drum capacity ({rowMaxM.toLocaleString()} m).</span>
@@ -390,7 +390,7 @@ export function DrumCuttingScheduleTable({
                                 cuttingLengthM: targetCuttingM,
                               });
                             }}
-                            className="w-full mt-1 px-2.5 py-1.5 rounded-none bg-red-600 hover:bg-red-700 text-white font-bold text-[10px] flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                            className="w-full mt-1 px-2.5 py-1.5 rounded-btn bg-red-600 hover:bg-red-700 text-white font-bold text-[10px] flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
                           >
                             <Calculator className="h-3 w-3" />
                             Auto-split into {targetDrums} drums ({targetCuttingM.toLocaleString()} m each)
@@ -399,7 +399,7 @@ export function DrumCuttingScheduleTable({
                       </div>
                     )}
                     {isMildOverload && rowMaxM && (
-                      <div className="mt-2 p-2 rounded-none bg-amber-50 border border-amber-200 text-[11px] text-amber-800 animate-fade-in">
+                      <div className="mt-2 p-2 rounded-field bg-amber-50 border border-amber-200 text-[11px] text-amber-800 animate-fade-in">
                         <div className="flex items-start gap-1.5 font-semibold leading-tight">
                           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 mt-0.5" />
                           <span>
@@ -424,7 +424,7 @@ export function DrumCuttingScheduleTable({
                           readOnly={drumToleranceLocked}
                           title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                           onChange={(e) => onUpdateRow(row.id, { drumTolerancePercent: e.target.value })}
-                          className="w-full bg-white border border-slate-300 rounded-none pl-3 pr-7 py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                          className="w-full bg-white border border-slate-300 rounded-field pl-3 pr-7 py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                           placeholder="0"
                         />
                         {!compact && (
@@ -457,7 +457,7 @@ export function DrumCuttingScheduleTable({
                                 drumTolerancePercent: e.target.value,
                               })
                             }
-                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-field ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-amber-600 shadow-xs focus:ring-2 focus:ring-amber-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                             placeholder="0"
                           />
                           {!compact && (
@@ -482,7 +482,7 @@ export function DrumCuttingScheduleTable({
                             readOnly={drumToleranceLocked}
                             title={drumToleranceLocked ? LOCKED_DRUM_TOLERANCE_TITLE : undefined}
                             onChange={(e) => onUpdateRow(row.id, { drumToleranceNegativePercent: e.target.value })}
-                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-none ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-orange-600 shadow-xs focus:ring-2 focus:ring-orange-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
+                            className={`w-full ${drumToleranceLocked ? 'cursor-not-allowed bg-slate-50' : 'bg-white'} border border-slate-300 rounded-field ${compact ? 'px-2' : 'pl-6 pr-7'} py-2 text-sm font-mono font-bold text-orange-600 shadow-xs focus:ring-2 focus:ring-orange-400 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                             placeholder="0"
                           />
                           {!compact && (

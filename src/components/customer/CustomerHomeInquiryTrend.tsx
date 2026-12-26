@@ -54,7 +54,7 @@ export function CustomerHomeInquiryTrend({ inquiries, loading }: CustomerHomeInq
   }, [data]);
 
   return (
-    <section className="bg-white rounded-none border border-slate-200/80 p-4 flex flex-col justify-between h-full min-w-0">
+    <section className="bg-white rounded-panel border border-slate-200/80 p-4 flex flex-col justify-between h-full min-w-0">
       <div className="flex items-center justify-between gap-3 mb-3">
         <h2 className="eq-h2">Inquiry Trend</h2>
         <span className="inline-flex items-center bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">

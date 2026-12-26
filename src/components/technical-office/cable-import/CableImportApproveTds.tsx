@@ -10,7 +10,7 @@ export const CableImportApproveTds: React.FC<{ rows: CableImportRowView[]; revie
         <span className="text-slate-600">No TDS file will be approved.</span>
       ) : (
         <>
-          <p className="font-semibold text-[#002f60]">TDS files that will be approved: {files.length}</p>
+          <p className="font-semibold text-ink">TDS files that will be approved: {files.length}</p>
           <ul className="m-0 max-h-32 list-none overflow-y-auto p-0">
             {files.map((f) => <li key={f.id}>{f.material}: {f.fileName}</li>)}
           </ul>

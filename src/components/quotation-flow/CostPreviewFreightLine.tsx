@@ -31,14 +31,14 @@ export const CostPreviewFreightLine: React.FC<{ preview: CostPreview; freight: C
   const total = freight.canEnter ? (preview.total === null || freight.total === null ? null : preview.total + freight.total) : preview.total;
 
   return (
-    <div className="space-y-2 border border-[#ccdcec] bg-white px-3 py-2 text-[13px]" data-testid="cost-preview-freight">
+    <div className="space-y-2 border border-line bg-white px-3 py-2 text-[13px]" data-testid="cost-preview-freight">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h4 className="font-semibold text-[#002f60]">Freight{byContainer ? `: ${containers.map((c) => `${c.count} × ${c.type}`).join(' + ')}` : ''}</h4>
-        <span className="font-semibold tabular-nums text-[#002f60]" data-testid="freight-total">
+        <h4 className="font-semibold text-ink">Freight{byContainer ? `: ${containers.map((c) => `${c.count} × ${c.type}`).join(' + ')}` : ''}</h4>
+        <span className="font-semibold tabular-nums text-ink" data-testid="freight-total">
           {!freight.canEnter ? 'In the cables' : freight.total === null ? 'Not known' : entered?.mode === 'NONE' ? 'No freight' : `${money(freight.total)} ${currency}`}
         </span>
       </div>
-      {freight.note && <p className="text-[12px] font-semibold text-[#9a3412]" data-testid="freight-note">{freight.note}</p>}
+      {freight.note && <p className="text-[12px] font-semibold text-accent-700" data-testid="freight-note">{freight.note}</p>}
       {editable && (
         <div className="flex flex-wrap items-center gap-2 text-[12px]">
           {asAmount ? (
@@ -58,7 +58,7 @@ export const CostPreviewFreightLine: React.FC<{ preview: CostPreview; freight: C
           <button type="button" className="eq-btn2 h-7 px-2 py-0 text-[12px]" disabled={saving} onClick={save} data-testid="freight-save">Save freight</button>
           <button type="button" className="eq-btn2 h-7 px-2 py-0 text-[12px]" disabled={saving || entered?.mode === 'NONE'} onClick={() => void onSave!({ mode: 'NONE' })} data-testid="freight-none">No freight</button>
           {byContainer && (
-            <button type="button" className="text-[#0050a2] underline" disabled={saving} onClick={() => { setAsAmount(!asAmount); setProblem(null); }} data-testid="freight-way">
+            <button type="button" className="text-brand-500 underline" disabled={saving} onClick={() => { setAsAmount(!asAmount); setProblem(null); }} data-testid="freight-way">
               {asAmount ? 'Enter by container' : 'Enter one amount'}
             </button>
           )}
@@ -66,7 +66,7 @@ export const CostPreviewFreightLine: React.FC<{ preview: CostPreview; freight: C
         </div>
       )}
       {entered && <p className="text-[12px] text-slate-500">Entered by {entered.enteredBy}, {dayText(entered.enteredAt)}.</p>}
-      <div className="flex flex-wrap items-baseline justify-end gap-3 border-t border-[#0050a2] pt-2 font-semibold text-[#002f60]" data-testid="quotation-total">
+      <div className="flex flex-wrap items-baseline justify-end gap-3 border-t border-brand-500 pt-2 font-semibold text-ink" data-testid="quotation-total">
         <span>{preview.complete ? 'Total for the quotation' : 'Total of what can be costed'}, with freight</span>
         <span className="text-[15px] font-bold tabular-nums">{total === null ? '—' : `${money(total)} ${currency}`}</span>
       </div>

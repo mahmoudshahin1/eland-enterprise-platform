@@ -11,9 +11,9 @@ export const TechQuoteContainerSave: React.FC<{ view: ContainerStudyView; contro
   const needsReason = control.rationaleNeeded && control.rationale.trim().length < 10;
   const disabled = control.saving || needsConfirm || needsReason;
   return (
-    <section className="space-y-2 border border-[#ccdcec] bg-white p-3" data-testid="techquote-container-save">
+    <section className="space-y-2 border border-line bg-white p-3" data-testid="techquote-container-save">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-[12px] font-bold uppercase text-[#002f60]">This plan</h3>
+        <h3 className="text-[12px] font-bold text-ink">This plan</h3>
         <StateBadge state={plan.state} />
         <span className="text-[12px] text-slate-600">
           {plan.mix}
@@ -43,7 +43,7 @@ export const TechQuoteContainerSave: React.FC<{ view: ContainerStudyView; contro
         <label className="block text-[12px] font-semibold text-slate-700">
           Why this plan, and not the recommended one (at least 10 characters)
           <textarea
-            className="mt-1 w-full border border-[#ccdcec] p-2 text-[12px] font-normal"
+            className="mt-1 w-full border border-line p-2 text-[12px] font-normal"
             rows={2}
             value={control.rationale}
             onChange={(e) => control.setRationale(e.target.value)}
@@ -64,7 +64,7 @@ export const TechQuoteContainerSave: React.FC<{ view: ContainerStudyView; contro
       )}
       {control.saveNotice && <p className="text-[12px] font-semibold text-green-800" role="status" data-testid="techquote-container-saved">{control.saveNotice}</p>}
       {control.saveError && (
-        <div className="text-[12px] text-[#f05335]" role="alert" data-testid="techquote-container-save-error">
+        <div className="text-[12px] text-accent-700" role="alert" data-testid="techquote-container-save-error">
           <p>{control.saveError}</p>
           {control.saveMissing.length > 0 && (
             <ul className="mt-1 list-disc pl-5">

@@ -93,7 +93,7 @@ export const MetalClassificationPanel: React.FC<CostingPanelProps> = ({ token, d
         title="Metal Classification"
         breadcrumb="Costing > Metal Classification"
       />
-      <div className="mb-4 rounded-none border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+      <div className="mb-4 rounded-panel border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
         Classification is defined on the <strong>Raw Material Master</strong> (pricing category + metal type) — not inferred
         from BOM descriptions at costing time.
       </div>

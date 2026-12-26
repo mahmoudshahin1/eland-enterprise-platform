@@ -59,7 +59,7 @@ export const RequestCommentsPanel: React.FC<{ requestId: string; token: string |
 
   return (
     <div className="space-y-2 eq-panel eq-panel-pad" aria-label="Internal comments">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Internal comments</p>
+      <p className="text-[11px] font-bold text-slate-500">Internal comments</p>
       {error && (
         <p role="alert" className="flex items-start gap-1.5 text-[11px] text-red-700">
           <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
@@ -69,7 +69,7 @@ export const RequestCommentsPanel: React.FC<{ requestId: string; token: string |
       {comments.length === 0 && !error && <p className="text-[11px] text-slate-500">No comments yet.</p>}
       <ul className="space-y-1.5">
         {comments.map((c) => (
-          <li key={c.id} className="rounded-none bg-slate-50 px-2 py-1.5 text-xs">
+          <li key={c.id} className="rounded-field bg-slate-50 px-2 py-1.5 text-xs">
             <div className="flex items-start justify-between gap-2 text-[10px] text-slate-500">
               <UserIdentityText
                 fullName={c.authorName}
@@ -77,7 +77,7 @@ export const RequestCommentsPanel: React.FC<{ requestId: string; token: string |
                 nameClassName="text-xs font-semibold text-slate-800"
                 titleClassName="text-[10px] font-medium text-slate-500"
                 suffix={
-                  <span className="rounded-none border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">
+                  <span className="rounded-chip border border-slate-200 bg-white px-1 text-[10px] font-semibold text-slate-600">
                     {staffRoleLabel(c.authorRole)}
                   </span>
                 }
@@ -95,13 +95,13 @@ export const RequestCommentsPanel: React.FC<{ requestId: string; token: string |
         maxLength={2000}
         placeholder="Write an internal comment…"
         aria-label="New internal comment"
-        className="w-full rounded-none border border-slate-300 p-1.5 text-xs"
+        className="w-full rounded-field border border-slate-300 p-1.5 text-xs"
       />
       <button
         type="button"
         disabled={busy || !text.trim()}
         onClick={() => void add()}
-        className="h-9 rounded-none border border-brand-600 bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+        className="h-9 rounded-btn border border-brand-600 bg-brand-600 px-3 text-xs font-bold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
       >
         Add comment
       </button>

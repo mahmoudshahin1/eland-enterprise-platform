@@ -410,7 +410,7 @@ export function CustomerMasterAdminPanel({
         value={form[key]}
         readOnly={readOnly}
         onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
-        className="mt-1 w-full px-3 py-2 text-xs rounded-none border border-slate-200"
+        className="mt-1 w-full px-3 py-2 text-xs rounded-field border border-slate-200"
       />
     </label>
   );
@@ -421,7 +421,7 @@ export function CustomerMasterAdminPanel({
       <select
         value={form[key]}
         onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))}
-        className="mt-1 w-full px-3 py-2 text-xs rounded-none border border-slate-200 bg-white"
+        className="mt-1 w-full px-3 py-2 text-xs rounded-field border border-slate-200 bg-white"
       >
         <option value="">Not set</option>
         {options.map((opt) => (
@@ -435,7 +435,7 @@ export function CustomerMasterAdminPanel({
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-none border border-slate-200 p-4 space-y-3">
+      <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h3 className="text-sm font-bold">Customers ({total})</h3>
           <div className="flex items-center gap-2 flex-wrap">
@@ -443,12 +443,12 @@ export function CustomerMasterAdminPanel({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search code or name"
-              className="px-3 py-2 text-xs rounded-none border border-slate-200 min-w-[200px]"
+              className="px-3 py-2 text-xs rounded-field border border-slate-200 min-w-[200px]"
             />
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              className="px-3 py-2 text-xs rounded-none border border-slate-200"
+              className="px-3 py-2 text-xs rounded-field border border-slate-200"
             >
               <option value="all">All statuses</option>
               <option value="ACTIVE">ACTIVE</option>
@@ -458,7 +458,7 @@ export function CustomerMasterAdminPanel({
               aria-label="Filter by region"
               value={region}
               onChange={(e) => setRegion(e.target.value)}
-              className="px-3 py-2 text-xs rounded-none border border-slate-200"
+              className="px-3 py-2 text-xs rounded-field border border-slate-200"
             >
               <option value="all">All regions</option>
               {MARKET_REGIONS.map((r) => (
@@ -469,7 +469,7 @@ export function CustomerMasterAdminPanel({
             <button
               type="button"
               onClick={() => void exportExcel()}
-              className="px-3 py-2 text-xs font-bold rounded-none border border-slate-200 flex items-center gap-1"
+              className="px-3 py-2 text-xs font-bold rounded-btn border border-slate-200 flex items-center gap-1"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" />
               Export Excel
@@ -477,7 +477,7 @@ export function CustomerMasterAdminPanel({
             <button
               type="button"
               onClick={openAdd}
-              className="px-3 py-2 text-xs font-bold rounded-none bg-brand-600 text-white flex items-center gap-1"
+              className="px-3 py-2 text-xs font-bold rounded-btn bg-brand-600 text-white flex items-center gap-1"
             >
               <Plus className="h-3.5 w-3.5" />
               Add Customer
@@ -532,7 +532,7 @@ export function CustomerMasterAdminPanel({
       </div>
 
       {mode !== 'idle' && (
-        <div className="bg-white rounded-none border border-slate-200 p-4 space-y-5">
+        <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-5">
           <div className="flex items-center justify-between">
             <h4 className="text-sm font-bold">{mode === 'add' ? 'Add Customer' : `Edit ${form.code}`}</h4>
             <button type="button" onClick={resetForm} className="text-slate-500">
@@ -541,7 +541,7 @@ export function CustomerMasterAdminPanel({
           </div>
 
           <section className="space-y-2">
-            <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">1. Basic Information</h5>
+            <h5 className="text-xs font-bold text-brand-800">1. Basic Information</h5>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {field('code', 'Customer Code *', mode === 'edit')}
               {field('name', 'Customer Name *')}
@@ -555,7 +555,7 @@ export function CustomerMasterAdminPanel({
                 <select
                   value={form.type}
                   onChange={(e) => setForm((prev) => ({ ...prev, type: e.target.value }))}
-                  className="mt-1 w-full px-3 py-2 text-xs rounded-none border border-slate-200 bg-white"
+                  className="mt-1 w-full px-3 py-2 text-xs rounded-field border border-slate-200 bg-white"
                 >
                   <option value="EPC_CUSTOMER">EPC_CUSTOMER</option>
                   <option value="DISTRIBUTOR">DISTRIBUTOR</option>
@@ -569,7 +569,7 @@ export function CustomerMasterAdminPanel({
                   aria-label="Default region"
                   value={form.defaultMarketRegion}
                   onChange={(e) => setForm((prev) => ({ ...prev, defaultMarketRegion: e.target.value }))}
-                  className="mt-1 w-full px-3 py-2 text-xs rounded-none border border-slate-200 bg-white"
+                  className="mt-1 w-full px-3 py-2 text-xs rounded-field border border-slate-200 bg-white"
                 >
                   <option value="">Not set</option>
                   {MARKET_REGIONS.map((r) => (
@@ -582,9 +582,9 @@ export function CustomerMasterAdminPanel({
           </section>
 
           <section className="space-y-2">
-            <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">2. Address</h5>
+            <h5 className="text-xs font-bold text-brand-800">2. Address</h5>
             {addresses.map((addr, idx) => (
-              <div key={addr.id || idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 border border-slate-100 rounded-none p-3">
+              <div key={addr.id || idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 border border-slate-100 rounded-panel p-3">
                 {['code', 'name', 'addressType', 'line1', 'line2', 'city', 'stateRegion', 'countryCode', 'postalCode'].map((key) => (
                   <input
                     key={key}
@@ -593,7 +593,7 @@ export function CustomerMasterAdminPanel({
                     onChange={(e) =>
                       setAddresses((prev) => prev.map((row, i) => (i === idx ? { ...row, [key]: e.target.value } : row)))
                     }
-                    className="px-3 py-2 text-xs rounded-none border border-slate-200"
+                    className="px-3 py-2 text-xs rounded-field border border-slate-200"
                   />
                 ))}
                 <label className="text-[11px] font-bold flex items-center gap-2">
@@ -614,9 +614,9 @@ export function CustomerMasterAdminPanel({
           </section>
 
           <section className="space-y-2">
-            <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">3. Contacts</h5>
+            <h5 className="text-xs font-bold text-brand-800">3. Contacts</h5>
             {contacts.map((c, idx) => (
-              <div key={c.id || idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 border border-slate-100 rounded-none p-3">
+              <div key={c.id || idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 border border-slate-100 rounded-panel p-3">
                 {['name', 'jobTitle', 'email', 'phone', 'mobile', 'department'].map((key) => (
                   <input
                     key={key}
@@ -625,7 +625,7 @@ export function CustomerMasterAdminPanel({
                     onChange={(e) =>
                       setContacts((prev) => prev.map((row, i) => (i === idx ? { ...row, [key]: e.target.value } : row)))
                     }
-                    className="px-3 py-2 text-xs rounded-none border border-slate-200"
+                    className="px-3 py-2 text-xs rounded-field border border-slate-200"
                   />
                 ))}
                 <label className="text-[11px] font-bold flex items-center gap-2">
@@ -646,7 +646,7 @@ export function CustomerMasterAdminPanel({
           </section>
 
           <section className="space-y-2">
-            <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">4. Commercial Profile</h5>
+            <h5 className="text-xs font-bold text-brand-800">4. Commercial Profile</h5>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {selectField('defaultCurrency', 'Currency', (masters.currencies || []).map((c: any) => ({ code: c.code, name: c.name })))}
               {selectField('paymentTermId', 'Payment Terms', masters.paymentTerms || [])}
@@ -662,25 +662,25 @@ export function CustomerMasterAdminPanel({
           </section>
 
           <section className="space-y-2">
-            <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">5. Delivery Preferences</h5>
+            <h5 className="text-xs font-bold text-brand-800">5. Delivery Preferences</h5>
             {deliveries.map((d, idx) => (
-              <div key={d.id || idx} className="grid grid-cols-1 md:grid-cols-5 gap-2 border border-slate-100 rounded-none p-3">
+              <div key={d.id || idx} className="grid grid-cols-1 md:grid-cols-5 gap-2 border border-slate-100 rounded-panel p-3">
                 <input
                   placeholder="Country code"
                   value={d.countryCode}
                   onChange={(e) => setDeliveries((prev) => prev.map((row, i) => (i === idx ? { ...row, countryCode: e.target.value } : row)))}
-                  className="px-3 py-2 text-xs rounded-none border border-slate-200"
+                  className="px-3 py-2 text-xs rounded-field border border-slate-200"
                 />
                 <input
                   placeholder="Country label"
                   value={d.countryLabel}
                   onChange={(e) => setDeliveries((prev) => prev.map((row, i) => (i === idx ? { ...row, countryLabel: e.target.value } : row)))}
-                  className="px-3 py-2 text-xs rounded-none border border-slate-200"
+                  className="px-3 py-2 text-xs rounded-field border border-slate-200"
                 />
                 <select
                   value={d.incotermCode}
                   onChange={(e) => setDeliveries((prev) => prev.map((row, i) => (i === idx ? { ...row, incotermCode: e.target.value } : row)))}
-                  className="px-3 py-2 text-xs rounded-none border border-slate-200 bg-white"
+                  className="px-3 py-2 text-xs rounded-field border border-slate-200 bg-white"
                 >
                   <option value="">Incoterm</option>
                   {(masters.incoterms || []).map((opt: any) => (
@@ -694,7 +694,7 @@ export function CustomerMasterAdminPanel({
                   onChange={(e) =>
                     setDeliveries((prev) => prev.map((row, i) => (i === idx ? { ...row, destinationPortCode: e.target.value } : row)))
                   }
-                  className="px-3 py-2 text-xs rounded-none border border-slate-200 bg-white"
+                  className="px-3 py-2 text-xs rounded-field border border-slate-200 bg-white"
                 >
                   <option value="">Destination port</option>
                   {(masters.destinationPorts || []).map((opt: any) => (
@@ -721,9 +721,9 @@ export function CustomerMasterAdminPanel({
           </section>
 
           <section className="space-y-2">
-            <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">6. External Mapping</h5>
+            <h5 className="text-xs font-bold text-brand-800">6. External Mapping</h5>
             {mappings.map((m, idx) => (
-              <div key={m.id || idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 border border-slate-100 rounded-none p-3">
+              <div key={m.id || idx} className="grid grid-cols-1 md:grid-cols-4 gap-2 border border-slate-100 rounded-panel p-3">
                 {['system', 'externalCustomerCode', 'externalName', 'mappingStatus'].map((key) => (
                   <input
                     key={key}
@@ -732,7 +732,7 @@ export function CustomerMasterAdminPanel({
                     onChange={(e) =>
                       setMappings((prev) => prev.map((row, i) => (i === idx ? { ...row, [key]: e.target.value } : row)))
                     }
-                    className="px-3 py-2 text-xs rounded-none border border-slate-200"
+                    className="px-3 py-2 text-xs rounded-field border border-slate-200"
                   />
                 ))}
               </div>
@@ -744,7 +744,7 @@ export function CustomerMasterAdminPanel({
 
           {mode === 'edit' && (
             <section className="space-y-2">
-              <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">7. Customer Users</h5>
+              <h5 className="text-xs font-bold text-brand-800">7. Customer Users</h5>
               <ul className="text-xs space-y-1">
                 {users.map((u) => (
                   <li key={u.id}>
@@ -758,9 +758,9 @@ export function CustomerMasterAdminPanel({
                   value={assignUserId}
                   onChange={(e) => setAssignUserId(e.target.value)}
                   placeholder="Existing user account id"
-                  className="px-3 py-2 text-xs rounded-none border border-slate-200 flex-1"
+                  className="px-3 py-2 text-xs rounded-field border border-slate-200 flex-1"
                 />
-                <button type="button" className="px-3 py-2 text-xs font-bold rounded-none border" onClick={() => void assignUser()}>
+                <button type="button" className="px-3 py-2 text-xs font-bold rounded-btn border" onClick={() => void assignUser()}>
                   Assign existing user
                 </button>
               </div>
@@ -768,7 +768,7 @@ export function CustomerMasterAdminPanel({
           )}
 
           <section className="space-y-2">
-            <h5 className="text-xs font-bold uppercase tracking-wider text-brand-800">8. Audit / Status</h5>
+            <h5 className="text-xs font-bold text-brand-800">8. Audit / Status</h5>
             <p className="text-xs text-slate-600">Status is changed with Activate or Deactivate. Deactivate keeps the customer, its users and its history; its users lose portal access until it is activated again. Nothing is deleted.</p>
             <ul className="text-[11px] text-slate-500 max-h-32 overflow-auto">
               {audit.slice(0, 12).map((event) => (
@@ -784,7 +784,7 @@ export function CustomerMasterAdminPanel({
               type="button"
               disabled={busy}
               onClick={() => void save()}
-              className="px-3 py-2 text-xs font-bold rounded-none bg-brand-600 text-white"
+              className="px-3 py-2 text-xs font-bold rounded-btn bg-brand-600 text-white"
             >
               {mode === 'add' ? 'Create customer' : 'Save changes'}
             </button>
@@ -793,7 +793,7 @@ export function CustomerMasterAdminPanel({
                 type="button"
                 disabled={busy}
                 onClick={() => void deactivate(editingId)}
-                className="px-3 py-2 text-xs font-bold rounded-none border border-red-200 text-red-700"
+                className="px-3 py-2 text-xs font-bold rounded-btn border border-red-200 text-red-700"
               >
                 Deactivate
               </button>
@@ -802,7 +802,7 @@ export function CustomerMasterAdminPanel({
         </div>
       )}
 
-      <div className="bg-white rounded-none border border-slate-200 p-4 space-y-2">
+      <div className="bg-white rounded-panel border border-slate-200 p-4 space-y-2">
         <h4 className="text-sm font-bold">Related masters — Export Excel</h4>
         <div className="flex flex-wrap gap-2">
           {[
@@ -817,7 +817,7 @@ export function CustomerMasterAdminPanel({
             <button
               key={entity}
               type="button"
-              className="px-3 py-2 text-xs font-bold rounded-none border border-slate-200"
+              className="px-3 py-2 text-xs font-bold rounded-btn border border-slate-200"
               onClick={() => void downloadMasterExcel(entity, jwtToken || '').then((r) => r.ok === false && report(r.error))}
             >
               {label}

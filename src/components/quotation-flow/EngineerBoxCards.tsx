@@ -45,14 +45,14 @@ export const EngineerAtAGlance: React.FC<{
   onOpenVip: () => void;
   onOpenFollowUp?: () => void;
 }> = ({ stats: s, oldestAge, onOpenOldest, onOpenVip, onOpenFollowUp }) => (
-  <p className="flex flex-wrap items-center gap-x-5 gap-y-1 border border-[#ccdcec] bg-[#f8fafd] px-4 py-2 text-[13px] text-slate-800" data-testid="to-at-a-glance">
+  <p className="flex flex-wrap items-center gap-x-5 gap-y-1 border border-line bg-brand-surface px-4 py-2 text-[13px] text-slate-800" data-testid="to-at-a-glance">
     <span>
       Done this week: <strong className="tabular-nums">{s.doneThisWeek}</strong>
     </span>
     <span>
       My oldest:{' '}
       {s.myOldest ? (
-        <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => onOpenOldest(s.myOldest!.inquiryId)}>
+        <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => onOpenOldest(s.myOldest!.inquiryId)}>
           {s.myOldest.number} · {oldestAge ? `${oldestAge} · ` : ''}{workingDays(s.myOldest.days)}
         </button>
       ) : (
@@ -61,12 +61,12 @@ export const EngineerAtAGlance: React.FC<{
     </span>
     <span>
       VIP cable requests with me:{' '}
-      <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={onOpenVip}>
+      <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={onOpenVip}>
         {s.myVipRequests}
       </button>
     </span>
     {onOpenFollowUp && (
-      <button type="button" className="ml-auto text-[#0050a2] hover:underline" onClick={onOpenFollowUp}>
+      <button type="button" className="ml-auto text-brand-500 hover:underline" onClick={onOpenFollowUp}>
         My follow-up
       </button>
     )}

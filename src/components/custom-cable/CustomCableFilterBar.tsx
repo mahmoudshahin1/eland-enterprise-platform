@@ -25,7 +25,7 @@ export const CustomCableFilterBar: React.FC<Props> = ({ counts, pill, onPill, se
         onChange={(e) => onSearch(e.target.value)}
         placeholder="Search by TCR #, INQ #, customer, material number or description..."
         aria-label="Search custom cable requests"
-        className="h-9 w-full rounded-none border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
+        className="h-9 w-full rounded-field border border-slate-200 bg-slate-50 px-3 text-xs text-slate-900 outline-none focus:ring-2 focus:ring-blue-500"
       />
     </div>
     <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by status">
@@ -35,7 +35,7 @@ export const CustomCableFilterBar: React.FC<Props> = ({ counts, pill, onPill, se
           type="button"
           onClick={() => onPill(id)}
           aria-pressed={pill === id}
-          className={`h-9 rounded-none border px-3 text-xs font-bold tabular-nums transition-colors ${
+          className={`h-9 rounded-btn border px-3 text-xs font-bold tabular-nums transition-colors ${
             pill === id
               ? 'border-blue-600 bg-blue-600 text-white shadow-sm'
               : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'

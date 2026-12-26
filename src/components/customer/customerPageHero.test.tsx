@@ -23,7 +23,7 @@ describe('CustomerPageHero', () => {
     assert.match(html, /Inquiry \/ Quotation/);
     assert.match(html, /Create new inquiries, track your quotations and request updates/);
     assert.match(html, /New inquiry/);
-    assert.match(html, /uppercase/);
+    assert.doesNotMatch(html, /uppercase/);
     assert.equal(html.includes(CUSTOMER_PAGE_HERO_IMAGE), false);
     assert.equal(html.includes('eland'), false);
     assert.equal(html.includes('companyLogo'), false);

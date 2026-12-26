@@ -26,16 +26,16 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
-  primary: 'bg-brand-500 hover:bg-brand-400 active:bg-brand-700 text-white border-transparent',
-  secondary: 'bg-white hover:bg-brand-50 text-brand-500 border-brand-500',
-  tertiary: 'bg-transparent hover:bg-brand-50 text-brand-600 border-transparent',
+  primary: 'bg-brand-500 hover:bg-brand-700 text-white border-transparent',
+  secondary: 'bg-white hover:bg-tint text-brand-500 border-line-strong',
+  tertiary: 'bg-transparent hover:bg-tint text-brand-500 border-transparent',
   accent: 'bg-accent-500 hover:bg-accent-400 active:bg-accent-600 text-black font-bold border-transparent',
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  sm: 'px-2.5 py-1.5 text-xs gap-1.5',
-  md: 'px-3.5 py-2 text-sm gap-2',
-  lg: 'px-5 py-2.5 text-sm gap-2',
+  sm: 'min-h-[34px] px-3 py-1 text-[13px] gap-1.5',
+  md: 'min-h-[40px] px-4 py-1.5 text-sm gap-2',
+  lg: 'min-h-[46px] px-5 py-2 text-[15px] gap-2',
 };
 
 const iconSize: Record<ButtonSize, string> = {
@@ -63,7 +63,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(function 
       ref={ref}
       type={type}
       className={[
-        'inline-flex items-center justify-center rounded-none border font-semibold',
+        'inline-flex items-center justify-center rounded-btn border font-semibold',
         'font-display transition-colors disabled:opacity-50 disabled:pointer-events-none',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300 focus-visible:ring-offset-1',
         variantClasses[variant],

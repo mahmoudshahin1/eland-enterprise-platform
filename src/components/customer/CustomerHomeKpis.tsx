@@ -41,11 +41,11 @@ export function CustomerHomeKpis({ values, loading, onNavigateTab }: CustomerHom
           type="button"
           onClick={tile.open}
           style={{ borderTopColor: tile.accent }}
-          className="flex flex-col gap-1 border border-[#ccdcec] border-t-4 bg-white p-4 text-start transition-colors hover:bg-[#eef4fa] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0050a2]"
+          className="flex flex-col gap-1 border border-line border-t-4 bg-white p-4 text-start transition-colors hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
         >
-          <span className="text-[12px] text-[#3373b5] truncate">{tile.label}</span>
-          <span className="text-[30px] leading-tight text-black tabular-nums">{loading ? '—' : tile.value}</span>
-          <span className="text-[12px] text-black truncate">{tile.hint}</span>
+          <span className="text-[12px] text-muted truncate">{tile.label}</span>
+          <span className="text-[30px] leading-tight text-ink tabular-nums">{loading ? '—' : tile.value}</span>
+          <span className="text-[12px] text-ink truncate">{tile.hint}</span>
         </button>
       ))}
     </section>

@@ -11,7 +11,7 @@ export const ConfiguratorStepStrip: React.FC<{ sections: SectionStatus[]; verdic
 }) => {
   const valid = !pending && (verdict === 'EXISTING_MATCH' || verdict === 'VALID_NEW_DESIGN');
   return (
-    <nav aria-label="Configurator steps" className="px-3 py-2 rounded-none border border-slate-200/80 bg-white overflow-x-auto">
+    <nav aria-label="Configurator steps" className="px-3 py-2 rounded-panel border border-slate-200/80 bg-white overflow-x-auto">
       <ol className="flex items-center gap-1.5 min-w-max text-[12px]">
         {CONFIGURATOR_SECTIONS.map((section, index) => {
           const done = sections.find((s) => s.section === section.id)?.complete ?? false;
@@ -19,7 +19,7 @@ export const ConfiguratorStepStrip: React.FC<{ sections: SectionStatus[]; verdic
             <li key={section.id} className="flex items-center gap-1.5">
               <a href={`#cfg-section-${section.id}`} className="flex items-center gap-1.5 hover:text-brand-700">
                 <span
-                  className={`w-5 h-5 rounded-none flex items-center justify-center text-[10px] font-bold tabular-nums ${
+                  className={`w-5 h-5 rounded-chip flex items-center justify-center text-[10px] font-bold tabular-nums ${
                     done ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 border border-slate-200'
                   }`}
                 >
@@ -33,7 +33,7 @@ export const ConfiguratorStepStrip: React.FC<{ sections: SectionStatus[]; verdic
         })}
         <li className="flex items-center gap-1.5">
           <span
-            className={`w-5 h-5 rounded-none flex items-center justify-center text-[10px] font-bold ${
+            className={`w-5 h-5 rounded-chip flex items-center justify-center text-[10px] font-bold ${
               valid ? 'bg-success-600 text-white' : 'bg-slate-100 text-slate-500 border border-slate-200'
             }`}
           >

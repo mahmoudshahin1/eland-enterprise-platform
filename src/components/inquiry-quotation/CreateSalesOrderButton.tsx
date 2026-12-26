@@ -19,7 +19,7 @@ export const CreateSalesOrderButton: React.FC<CreateSalesOrderButtonProps> = ({ 
       disabled={busy || Boolean(disabledReason)}
       title={disabledReason ?? undefined}
       onClick={onClick}
-      className={`inline-flex items-center gap-1.5 rounded-none bg-brand-600 font-bold text-white hover:bg-brand-700 disabled:opacity-60 ${
+      className={`inline-flex items-center gap-1.5 rounded-btn bg-brand-600 font-bold text-white hover:bg-brand-700 disabled:opacity-60 ${
         variant === 'header' ? 'h-9 px-4 text-xs' : 'h-10 px-5 text-sm'
       }`}
     >

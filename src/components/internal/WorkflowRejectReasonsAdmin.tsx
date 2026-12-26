@@ -61,7 +61,7 @@ export const WorkflowRejectReasonsAdmin: React.FC<{ token: string | null }> = ({
       {notice && <div role="status" className="border border-green-200 bg-green-50 text-green-800 px-3 py-2 text-xs font-semibold">{notice}</div>}
       <table className="w-full text-left text-[13px]">
         <thead>
-          <tr className="text-[11px] uppercase text-slate-500">
+          <tr className="text-[11px] text-slate-500">
             <th className="py-1">Reason</th>
             <th>Needs a comment</th>
             <th>Offered</th>

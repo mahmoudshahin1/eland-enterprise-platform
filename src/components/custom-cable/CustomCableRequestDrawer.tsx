@@ -186,7 +186,7 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
               <select
                 key="assign"
                 aria-label="Assign to engineer"
-                className="min-h-[36px] border border-[#0050a2] bg-white px-2 text-[13px] font-semibold text-[#0050a2]"
+                className="min-h-[36px] border border-brand-500 bg-white px-2 text-[13px] font-semibold text-brand-500"
                 value=""
                 disabled={busy}
                 onChange={(e) => {
@@ -250,12 +250,12 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
   const loadingOrError = (
     <>
       {error && !detail && (
-        <p role="alert" className="flex items-start gap-1.5 border border-[#f05335] bg-[#fef1ee] px-3 py-2 text-xs text-[#9e2e19]">
+        <p role="alert" className="flex items-start gap-1.5 border border-accent-500 bg-accent-50 px-3 py-2 text-xs text-accent-700">
           <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           {error}
         </p>
       )}
-      {!detail && !error && <p className="text-xs text-[#3373b5]">Loading request details...</p>}
+      {!detail && !error && <p className="text-xs text-muted">Loading request details...</p>}
     </>
   );
 
@@ -287,7 +287,7 @@ export const CustomCableRequestDrawer: React.FC<Props> = ({
             <>
               <TaskSection title="Request">
                 <RequestFacts detail={detail} statusLabel={statusLabel(detail.request.state)} />
-                {detail.request.lastReason && <p className="text-[12px] text-[#b93a22]">Note: {detail.request.lastReason}</p>}
+                {detail.request.lastReason && <p className="text-[12px] text-accent-700">Note: {detail.request.lastReason}</p>}
               </TaskSection>
               <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
                 <TaskSection title="Customer cable configuration">

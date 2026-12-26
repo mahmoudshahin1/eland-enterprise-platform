@@ -17,11 +17,11 @@ const FormField: React.FC<{
   <label className={`eq-label ${className}`}>
     <span className="font-semibold">
       {label}
-      {required && <span className="text-[#f05335]" aria-hidden> *</span>}
+      {required && <span className="text-accent-700" aria-hidden> *</span>}
     </span>
     {children}
     {warning ? (
-      <span className="text-[12px] text-[#b3361f]">{warning}</span>
+      <span className="text-[12px] text-accent-700">{warning}</span>
     ) : hint ? (
       <span className="text-[12px] text-slate-500">{hint}</span>
     ) : null}
@@ -68,11 +68,11 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
 
   return (
     <section className="eq-card p-4 space-y-4" aria-labelledby="intake-details-title" data-testid="intake-details">
-      <h2 id="intake-details-title" className="eq-h2 text-[#0050a2]">1 · Customer and request</h2>
+      <h2 id="intake-details-title" className="eq-h2 text-brand-500">1 · Customer and request</h2>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <div className="eq-label sm:col-span-2 xl:col-span-1">
           <span className="font-semibold">
-            Customer<span className="text-[#f05335]" aria-hidden> *</span>
+            Customer<span className="text-accent-700" aria-hidden> *</span>
           </span>
           <CustomerPicker
             customer={customer}
@@ -113,7 +113,7 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
         <FormField label="Priority">
           <select
             aria-label="Priority"
-            className={`eq-input${details.priority === 'URGENT' ? ' border-[#f05335] font-semibold text-[#f05335]' : ''}`}
+            className={`eq-input${details.priority === 'URGENT' ? ' border-accent-500 font-semibold text-accent-700' : ''}`}
             value={details.priority}
             onChange={(e) => dispatch({ type: 'setPriority', priority: e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL' })}
           >

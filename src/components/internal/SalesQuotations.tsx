@@ -19,7 +19,7 @@ const SALES_PATH = internalPathForTab('sales_quotations');
 
 const tabClass = (active: boolean) =>
   `border-b-[3px] px-[14px] py-3 text-[14px] tabular-nums ${
-    active ? 'border-accent-500 text-brand-500 font-bold' : 'border-transparent text-black hover:text-brand-500'
+    active ? 'border-accent-500 text-brand-500 font-bold' : 'border-transparent text-ink hover:text-brand-500'
   }`;
 
 /**
@@ -122,7 +122,7 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
           </button>
         }
       />
-      <div role="tablist" aria-label="Sales workspace" className="flex border border-[#ccdcec] bg-white">
+      <div role="tablist" aria-label="Sales workspace" className="flex border border-line bg-white">
         <button type="button" role="tab" aria-selected={false} className={tabClass(false)} onClick={() => navigate(internalPathForTab('overview'))}>
           Home
         </button>
@@ -138,11 +138,11 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
         <div
           role={intakeNotice.tone === 'warn' ? 'alert' : 'status'}
           className={`flex items-start gap-3 border px-3 py-2 text-[13px] ${
-            intakeNotice.tone === 'warn' ? 'border-[#f05335] bg-[#fdf0ed]' : 'border-[#0050a2] bg-[#f4f8fc] text-[#002f60]'
+            intakeNotice.tone === 'warn' ? 'border-accent-500 bg-accent-50' : 'border-brand-500 bg-brand-surface text-ink'
           }`}
         >
           <span className="flex-1">{intakeNotice.text}</span>
-          <button type="button" className="text-[#0050a2] hover:underline" onClick={() => setIntakeNotice(null)}>Dismiss</button>
+          <button type="button" className="text-brand-500 hover:underline" onClick={() => setIntakeNotice(null)}>Dismiss</button>
         </div>
       )}
       {/* Customer requests stays mounted, so its counts show on the tab from the start. */}

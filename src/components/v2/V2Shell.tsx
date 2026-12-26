@@ -35,7 +35,7 @@ function statusBadge(status: string) {
   };
   return (
     <span
-      className={`text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-none ${colors[status] || 'bg-slate-100 text-slate-700'}`}
+      className={`text-[10px] font-semibold px-2 py-0.5 rounded-chip ${colors[status] || 'bg-slate-100 text-slate-700'}`}
     >
       {status}
     </span>
@@ -52,7 +52,7 @@ function V2TopBar({
   const [q, setQ] = useState('');
   return (
     <header
-      className="flex items-center gap-4 px-4 py-3 border-b border-[#132A4F]"
+      className="flex items-center gap-4 px-4 py-3 border-b border-brand-900"
       style={{ backgroundColor: NAVY }}
     >
       <BrandLogo className="h-9" onDark />
@@ -65,12 +65,12 @@ function V2TopBar({
             onSearch(e.target.value);
           }}
           placeholder="Search modules…"
-          className="w-full rounded-none border border-white/15 bg-white/10 text-white placeholder:text-slate-400 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#E10600]/40"
+          className="w-full rounded-field border border-white/15 bg-white/10 text-white placeholder:text-slate-400 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent-700/40"
         />
       </div>
       <button
         type="button"
-        className="relative p-2 rounded-none text-slate-200 hover:bg-white/10"
+        className="relative p-2 rounded-btn text-slate-200 hover:bg-white/10"
         aria-label="Notifications"
         title="Notifications"
       >
@@ -79,7 +79,7 @@ function V2TopBar({
       <div className="text-sm text-slate-100 whitespace-nowrap">{userLabel}</div>
       <Link
         to={INTERNAL_HOME_PATH}
-        className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-none bg-white text-[#002f60] hover:bg-slate-100"
+        className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-btn bg-white text-ink hover:bg-slate-100"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         V1 Internal
@@ -96,11 +96,11 @@ function V2Breadcrumbs({ pathname }: { pathname: string }) {
         <React.Fragment key={`${c.label}-${i}`}>
           {i > 0 && <ChevronRight className="h-3 w-3 text-slate-300" />}
           {c.path && i < crumbs.length - 1 ? (
-            <Link to={c.path} className="hover:text-[#002f60]">
+            <Link to={c.path} className="hover:text-ink">
               {c.label}
             </Link>
           ) : (
-            <span className={i === crumbs.length - 1 ? 'text-[#002f60] font-medium' : ''}>{c.label}</span>
+            <span className={i === crumbs.length - 1 ? 'text-ink font-medium' : ''}>{c.label}</span>
           )}
         </React.Fragment>
       ))}
@@ -131,10 +131,10 @@ function V2Home({ modules, filter }: { modules: PlatformModuleDefinition[]; filt
   return (
     <div className="space-y-8">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em]" style={{ color: VERMILION }}>
+        <p className="text-xs font-semibold" style={{ color: VERMILION }}>
           Energya Quotation V2
         </p>
-        <h1 className="mt-1 text-2xl font-semibold text-[#002f60]">Module navigator</h1>
+        <h1 className="mt-1 text-2xl font-semibold text-ink">Module navigator</h1>
         <p className="mt-1 text-sm text-slate-600 max-w-2xl">
           Operational modules only (LIVE / PARTIAL / FROZEN). Each module follows Workspace | Master
           Data | Transactions | Setup | Workflows | Reports | Dashboards. Planned, stub, and
@@ -144,7 +144,7 @@ function V2Home({ modules, filter }: { modules: PlatformModuleDefinition[]; filt
 
       {filteredGroups.map((group) => (
         <section key={group.category}>
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          <h2 className="text-xs font-semibold text-slate-500 mb-2">
             {group.label}
           </h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -152,14 +152,14 @@ function V2Home({ modules, filter }: { modules: PlatformModuleDefinition[]; filt
               <Link
                 key={m.moduleId}
                 to={m.workspaceEntry || '/v2'}
-                className="block border border-slate-200 bg-white p-4 hover:border-[#002f60]/40 transition-colors"
+                className="block border border-slate-200 bg-white p-4 hover:border-brand-900/40 transition-colors"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="text-[11px] text-slate-500">
                       {String(m.catalogNumber).padStart(2, '0')} · {m.category}
                     </div>
-                    <div className="mt-1 font-medium text-[#002f60]">{m.displayName}</div>
+                    <div className="mt-1 font-medium text-ink">{m.displayName}</div>
                   </div>
                   {statusBadge(m.status)}
                 </div>
@@ -181,7 +181,7 @@ function V2Home({ modules, filter }: { modules: PlatformModuleDefinition[]; filt
 
       {!q && (
         <section className="border-t border-slate-200 pt-6">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">
+          <h2 className="text-xs font-semibold text-slate-500 mb-2">
             Catalog only (not navigable)
           </h2>
           <p className="text-xs text-slate-500 mb-3">
@@ -252,10 +252,10 @@ function EffectiveAccessExplainPanel() {
   return (
     <div className="space-y-4 max-w-3xl">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em]" style={{ color: VERMILION }}>
+        <p className="text-xs font-semibold" style={{ color: VERMILION }}>
           Security
         </p>
-        <h1 className="mt-1 text-2xl font-semibold text-[#002f60]">Why does this user have access?</h1>
+        <h1 className="mt-1 text-2xl font-semibold text-ink">Why does this user have access?</h1>
         <p className="mt-1 text-sm text-slate-600">
           Explains EFFECTIVE ACCESS = auth ∩ roles ∩ scope ∩ ownership ∩ workflow ∩ field. Deny by
           default.
@@ -322,7 +322,7 @@ function ModuleSecondaryNav({ moduleId, pathname }: { moduleId: string; pathname
   const items = buildModuleSurfaceNav(mod);
   return (
     <div className="mb-4 border-b border-slate-200 pb-2">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+      <div className="text-[10px] font-semibold text-slate-500 mb-1">
         {mod.displayName} surfaces
       </div>
       <div className="flex flex-wrap gap-1">
@@ -335,8 +335,8 @@ function ModuleSecondaryNav({ moduleId, pathname }: { moduleId: string; pathname
             <div key={item.surface} className="flex flex-col">
               <Link
                 to={item.path}
-                className={`px-2.5 py-1 text-xs rounded-none ${
-                  active ? 'bg-[#002f60] text-white' : 'text-slate-600 hover:bg-slate-100'
+                className={`px-2.5 py-1 text-xs rounded-btn ${
+                  active ? 'bg-brand-900 text-white' : 'text-slate-600 hover:bg-slate-100'
                 }`}
               >
                 {item.label}
@@ -347,9 +347,9 @@ function ModuleSecondaryNav({ moduleId, pathname }: { moduleId: string; pathname
                     <Link
                       key={c.id}
                       to={c.path}
-                      className={`px-2 py-0.5 text-[10px] rounded-none ${
+                      className={`px-2 py-0.5 text-[10px] rounded-btn ${
                         pathname === c.path
-                          ? 'bg-[#E10600]/10 text-[#E10600] font-medium'
+                          ? 'bg-accent-700/10 text-accent-700 font-medium'
                           : 'text-slate-500 hover:bg-slate-50'
                       }`}
                     >
@@ -371,16 +371,16 @@ function V2SideNav({ pathname }: { pathname: string }) {
   const parsed = parseV2ModulePath(pathname);
 
   return (
-    <aside className="w-64 shrink-0 border-r border-slate-200 bg-[#F7F8FA] p-3 overflow-y-auto">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 px-2 mb-2">
+    <aside className="w-64 shrink-0 border-r border-slate-200 bg-brand-surface p-3 overflow-y-auto">
+      <div className="text-[10px] font-semibold text-slate-500 px-2 mb-2">
         Navigator
       </div>
       <nav className="space-y-3">
         <div className="space-y-1">
           <Link
             to="/v2"
-            className={`flex items-center gap-2 px-3 py-2 text-sm rounded-none ${
-              pathname === '/v2' ? 'bg-white text-[#002f60] font-medium shadow-sm' : 'text-slate-600 hover:bg-white/70'
+            className={`flex items-center gap-2 px-3 py-2 text-sm rounded-btn ${
+              pathname === '/v2' ? 'bg-white text-ink font-medium shadow-sm' : 'text-slate-600 hover:bg-white/70'
             }`}
           >
             <LayoutGrid className="h-4 w-4" style={{ color: pathname === '/v2' ? VERMILION : undefined }} />
@@ -388,9 +388,9 @@ function V2SideNav({ pathname }: { pathname: string }) {
           </Link>
           <Link
             to="/v2/master-data"
-            className={`flex items-center gap-2 px-3 py-2 text-sm rounded-none ${
+            className={`flex items-center gap-2 px-3 py-2 text-sm rounded-btn ${
               pathname.startsWith('/v2/master-data')
-                ? 'bg-white text-[#002f60] font-medium shadow-sm'
+                ? 'bg-white text-ink font-medium shadow-sm'
                 : 'text-slate-600 hover:bg-white/70'
             }`}
           >
@@ -399,9 +399,9 @@ function V2SideNav({ pathname }: { pathname: string }) {
           </Link>
           <Link
             to="/v2/security"
-            className={`flex items-center gap-2 px-3 py-2 text-sm rounded-none ${
+            className={`flex items-center gap-2 px-3 py-2 text-sm rounded-btn ${
               pathname.startsWith('/v2/security')
-                ? 'bg-white text-[#002f60] font-medium shadow-sm'
+                ? 'bg-white text-ink font-medium shadow-sm'
                 : 'text-slate-600 hover:bg-white/70'
             }`}
           >
@@ -412,7 +412,7 @@ function V2SideNav({ pathname }: { pathname: string }) {
 
         {groups.map((group) => (
           <div key={group.category}>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 px-2 mb-1">
+            <div className="text-[10px] font-semibold text-slate-400 px-2 mb-1">
               {group.label}
             </div>
             <div className="space-y-0.5">
@@ -425,13 +425,13 @@ function V2SideNav({ pathname }: { pathname: string }) {
                   <Link
                     key={m.moduleId}
                     to={entry}
-                    className={`flex items-center justify-between gap-1 px-3 py-1.5 text-xs rounded-none ${
-                      active ? 'bg-white text-[#002f60] font-medium shadow-sm' : 'text-slate-600 hover:bg-white/70'
+                    className={`flex items-center justify-between gap-1 px-3 py-1.5 text-xs rounded-btn ${
+                      active ? 'bg-white text-ink font-medium shadow-sm' : 'text-slate-600 hover:bg-white/70'
                     }`}
                   >
                     <span className="truncate">{m.displayName}</span>
                     <span
-                      className={`shrink-0 text-[9px] font-semibold uppercase ${
+                      className={`shrink-0 text-[9px] font-semibold ${
                         m.status === 'LIVE'
                           ? 'text-emerald-700'
                           : m.status === 'FROZEN'

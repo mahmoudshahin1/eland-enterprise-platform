@@ -160,18 +160,18 @@ export const CustomerCableRequestsPage: React.FC = () => {
               type="button"
               aria-pressed={on}
               onClick={() => setStatus(k.bucket === 'TOTAL' ? '' : (k.bucket as CableRequestStatusFilter))}
-              className={`eq-card flex items-center justify-between px-3 py-3 text-left ${on ? 'bg-[#eef4fa]' : ''}`}
+              className={`eq-card flex items-center justify-between px-3 py-3 text-left ${on ? 'bg-brand-50' : ''}`}
               style={{ borderLeft: `4px solid ${KPI_COLORS[k.bucket] || '#0050a2'}` }}
             >
-              <span className="text-[13px] text-[#003d7c]">{k.label}</span>
-              <span className="text-[24px] font-semibold text-[#0050a2]">{n}</span>
+              <span className="text-[13px] text-brand-700">{k.label}</span>
+              <span className="text-[24px] font-semibold text-brand-500">{n}</span>
             </button>
           );
         })}
       </section>
 
       {(actionError || (error && !loading)) && (
-        <p className="border border-[#f05335] bg-[#fcddd7] px-3 py-2 text-[13px]">{actionError || error}</p>
+        <p className="border border-accent-500 bg-accent-50 px-3 py-2 text-[13px]">{actionError || error}</p>
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -180,7 +180,7 @@ export const CustomerCableRequestsPage: React.FC = () => {
           {!loading && visible.length === 0 && (
             <div className="eq-card px-4 py-10 text-center">
               <p className="text-[14px] font-semibold">{search || status ? 'No requests match your filters' : 'No custom cable requests yet'}</p>
-              <p className="mt-1 text-[13px] text-[#3373b5]">
+              <p className="mt-1 text-[13px] text-muted">
                 Build a cable via parameters; a design with no released match is sent to the Technical Office and tracked here with its TCR number.
               </p>
             </div>
@@ -189,46 +189,46 @@ export const CustomerCableRequestsPage: React.FC = () => {
           {!loading && view === 'cards' &&
             groups.map((g) => (
               <section key={g.key} className="eq-card" data-testid="cable-request-group">
-                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ccdcec] bg-[#eef4fa] px-4 py-2.5">
+                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-brand-50 px-4 py-2.5">
                   <div className="text-[13px]">
                     Inquiry{' '}
                     {g.inquiryId ? (
-                      <Link className="font-semibold text-[#0050a2] hover:underline" to={customerInquiryDetailPath(g.inquiryId)}>
+                      <Link className="font-semibold text-brand-500 hover:underline" to={customerInquiryDetailPath(g.inquiryId)}>
                         {g.inquiryNumber}
                       </Link>
                     ) : (
                       <strong>—</strong>
                     )}
-                    <span className="text-[#3373b5]">
+                    <span className="text-muted">
                       {' '}
                       · {g.items.length} cable{g.items.length > 1 ? 's' : ''} · {g.open} open · {g.items.length - g.open} closed · submitted {day(g.submittedAt)}
                     </span>
                   </div>
-                  <span className={`eq-chip ${g.open ? 'bg-[#fcddd7] text-black' : 'bg-[#ccdcec] text-black'}`}>{g.open ? 'Open' : 'Closed'}</span>
+                  <span className={`eq-chip ${g.open ? 'bg-accent-50 text-ink' : 'bg-line text-ink'}`}>{g.open ? 'Open' : 'Closed'}</span>
                 </header>
-                <div className="divide-y divide-[#ccdcec]">
+                <div className="divide-y divide-line">
                   {g.items.map((r) => {
                     const chip = statusChip(r);
                     const pos = stepIndex(r);
                     const isSel = selected?.id === r.id;
                     const priced = r.lifecycle.holderDepartment === 'SALES' || r.lifecycle.holderDepartment === 'SALES_ORDER';
                     return (
-                      <article key={r.id} className={`p-4 ${isSel ? 'outline outline-2 -outline-offset-2 outline-[#0050a2]' : ''}`}>
+                      <article key={r.id} className={`p-4 ${isSel ? 'outline outline-2 -outline-offset-2 outline-brand-500' : ''}`}>
                         <div className="flex flex-wrap items-center gap-2">
-                          <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => setSelectedId(r.id)}>
+                          <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => setSelectedId(r.id)}>
                             {r.requestNumber}
                           </button>
-                          <span className="text-[12px] text-[#3373b5]">Line {r.lineNumber ?? '—'}</span>
+                          <span className="text-[12px] text-muted">Line {r.lineNumber ?? '—'}</span>
                           <span className="eq-chip" style={{ background: chip.bg, color: chip.fg }}>
                             {r.lifecycle.customerLabel}
                           </span>
-                          {r.messageCount > 0 && <span className="text-[12px] text-[#3373b5]">{r.messageCount} messages</span>}
+                          {r.messageCount > 0 && <span className="text-[12px] text-muted">{r.messageCount} messages</span>}
                         </div>
                         <p className="mt-1 text-[14px]">{r.construction}</p>
                         <dl className="mt-1 flex flex-wrap gap-x-5 text-[12px]">
-                          <div><dt className="inline text-[#3373b5]">Material no. </dt><dd className="inline font-mono">{r.materialNumber || '—'}</dd></div>
-                          <div><dt className="inline text-[#3373b5]">Quantity </dt><dd className="inline">{r.quantity != null ? `${r.quantity.toLocaleString()} ${r.quantityUom || 'm'}` : '—'}</dd></div>
-                          <div><dt className="inline text-[#3373b5]">Submitted </dt><dd className="inline">{day(r.submittedAt)}</dd></div>
+                          <div><dt className="inline text-muted">Material no. </dt><dd className="inline font-mono">{r.materialNumber || '—'}</dd></div>
+                          <div><dt className="inline text-muted">Quantity </dt><dd className="inline">{r.quantity != null ? `${r.quantity.toLocaleString()} ${r.quantityUom || 'm'}` : '—'}</dd></div>
+                          <div><dt className="inline text-muted">Submitted </dt><dd className="inline">{day(r.submittedAt)}</dd></div>
                         </dl>
                         <ol className="mt-3 grid grid-cols-4 gap-1" aria-label="Request progress">
                           {r.lifecycle.steps.map((s, i) => (
@@ -285,9 +285,9 @@ export const CustomerCableRequestsPage: React.FC = () => {
                 </thead>
                 <tbody>
                   {visible.map((r) => (
-                    <tr key={r.id} className={selected?.id === r.id ? 'bg-[#eef4fa]' : ''}>
+                    <tr key={r.id} className={selected?.id === r.id ? 'bg-brand-50' : ''}>
                       <td>
-                        <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => setSelectedId(r.id)}>
+                        <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => setSelectedId(r.id)}>
                           {r.requestNumber}
                         </button>
                       </td>
@@ -335,7 +335,7 @@ function RequestPanel({ request, token, onSent }: { request: CustomerCableReques
 
   if (!request) {
     return (
-      <aside className="eq-card h-fit p-4 text-[13px] text-[#3373b5]" aria-label="Selected request">
+      <aside className="eq-card h-fit p-4 text-[13px] text-muted" aria-label="Selected request">
         Select a request to see its track and messages.
       </aside>
     );
@@ -361,23 +361,23 @@ function RequestPanel({ request, token, onSent }: { request: CustomerCableReques
   return (
     <aside className="eq-card h-fit space-y-3 p-4 lg:sticky lg:top-[84px]" aria-label="Selected request" data-testid="cable-request-panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong className="text-[16px] text-[#0050a2]">{request.requestNumber}</strong>
+        <strong className="text-[16px] text-brand-500">{request.requestNumber}</strong>
         <span className="eq-chip" style={{ background: chip.bg, color: chip.fg }}>{request.lifecycle.customerLabel}</span>
       </div>
       <p className="text-[13px]">{request.construction}</p>
-      <p className="text-[12px] text-[#3373b5]">
-        Inquiry {request.inquiryNumber || '—'} · line {request.lineNumber ?? '—'} · now with <strong className="text-black">{team}</strong>
+      <p className="text-[12px] text-muted">
+        Inquiry {request.inquiryNumber || '—'} · line {request.lineNumber ?? '—'} · now with <strong className="text-ink">{team}</strong>
       </p>
       <h2 className="eq-h2">Messages to {team}</h2>
       <div className="max-h-[320px] space-y-2 overflow-y-auto">
         {messages.length === 0 && (
-          <p className="text-[12px] text-[#3373b5]">No messages yet. Your message goes to the team currently handling this request.</p>
+          <p className="text-[12px] text-muted">No messages yet. Your message goes to the team currently handling this request.</p>
         )}
         {messages.map((m) => {
           const mine = m.from === 'customer';
           return (
             <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[85%] px-3 py-2 text-[13px] ${mine ? 'bg-[#0050a2] text-white' : 'bg-[#eef4fa] text-black'}`}>
+              <div className={`max-w-[85%] px-3 py-2 text-[13px] ${mine ? 'bg-brand-500 text-white' : 'bg-brand-50 text-ink'}`}>
                 <div className="text-[11px] opacity-80">
                   <strong>{m.senderLabel}</strong> · {day(m.createdAt)}
                 </div>
@@ -387,7 +387,7 @@ function RequestPanel({ request, token, onSent }: { request: CustomerCableReques
           );
         })}
       </div>
-      {error && <p className="text-[12px] text-[#f05335]">{error}</p>}
+      {error && <p className="text-[12px] text-accent-700">{error}</p>}
       <label className="eq-label">
         New message
         <textarea className="eq-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a message about this request" />
@@ -396,7 +396,7 @@ function RequestPanel({ request, token, onSent }: { request: CustomerCableReques
         <button type="button" className="eq-btn" disabled={busy || !text.trim()} onClick={() => void send()}>
           {busy ? 'Sending…' : 'Send'}
         </button>
-        <Link to="/customer/support" className="text-[13px] text-[#0050a2] underline">
+        <Link to="/customer/support" className="text-[13px] text-brand-500 underline">
           Open a support case
         </Link>
       </div>

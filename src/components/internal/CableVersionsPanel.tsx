@@ -43,13 +43,13 @@ export const CableVersionsPanel: React.FC<{ materialNumber: string; jwtToken?: s
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-brand-900/40 p-4" data-testid="cable-versions-panel">
-      <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-none border border-slate-200 bg-white p-4">
+      <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-panel border border-slate-200 bg-white p-4">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div>
             <p className="text-sm font-bold text-slate-800">Cable {materialNumber}: versions</p>
             <p className="text-xs text-slate-500 mt-0.5">A change to the design or weight of a cable opens a new version. Earlier versions are kept as they were, and a quotation keeps costing with the version it was made with.</p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 rounded-none hover:bg-slate-100" aria-label="Close versions">
+          <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-slate-100" aria-label="Close versions">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -126,7 +126,7 @@ export const CableVersionsButton: React.FC<{ materialNumber: string; jwtToken?: 
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 rounded-none px-2 py-1 text-[10px] font-bold border border-slate-300 hover:bg-slate-50"
+        className="inline-flex items-center gap-1 rounded-btn px-2 py-1 text-[10px] font-bold border border-slate-300 hover:bg-slate-50"
         title="Cable versions"
         aria-label={`Versions of ${materialNumber}`}
       >

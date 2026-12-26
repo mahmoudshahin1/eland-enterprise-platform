@@ -129,7 +129,7 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
       </div>
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert">{error}</p>}
       {warnings.map((w) => (
-        <p key={w} className="text-[#9a3412]">{w}</p>
+        <p key={w} className="text-accent-700">{w}</p>
       ))}
       {entries.length > 0 && (
         <>
@@ -156,23 +156,23 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
                       </td>
                       <td>{e.index}</td>
                       <td className="min-w-[220px]">
-                        <div className="font-semibold text-[#002f60]">{e.description}</div>
+                        <div className="font-semibold text-ink">{e.description}</div>
                         <div className="text-slate-500">{paramsSummary(e.params)} · {e.fileName}</div>
                       </td>
                       <td>
-                        <input type="number" min={1} className="w-24 border border-[#ccdcec] px-1 py-0.5 text-right" aria-label={`Length of cable ${e.index}`} value={row?.length ?? ''} onChange={(ev) => setRow(i, { length: ev.target.value })} />
+                        <input type="number" min={1} className="w-24 border border-line px-1 py-0.5 text-right" aria-label={`Length of cable ${e.index}`} value={row?.length ?? ''} onChange={(ev) => setRow(i, { length: ev.target.value })} />
                       </td>
                       <td>
                         {best ? <Badge tone={matchTone(best.matchPercent)}>{best.matchPercent}% {best.reference || best.materialNumber}</Badge> : <span className="text-slate-500">None</span>}{' '}
-                        <button type="button" className="text-[#0050a2] underline" onClick={() => setOpen(open === i ? null : i)}>
+                        <button type="button" className="text-brand-500 underline" onClick={() => setOpen(open === i ? null : i)}>
                           {open === i ? 'Hide' : 'Matches & history'}
                         </button>
                       </td>
-                      <td>{row?.choice ? <span className="text-[#002f60]">Match {row.choice.split('|')[1]}</span> : <span>New cable</span>}</td>
+                      <td>{row?.choice ? <span className="text-ink">Match {row.choice.split('|')[1]}</span> : <span>New cable</span>}</td>
                     </tr>
                     {open === i && (
                       <tr>
-                        <td colSpan={6} className="space-y-3 bg-[#f8fafc]">
+                        <td colSpan={6} className="space-y-3 bg-brand-surface">
                           <RematchResults
                             candidates={e.candidates}
                             chosenKey={row?.choice || null}
@@ -193,7 +193,7 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
               Add {chosen.length} cable{chosen.length === 1 ? '' : 's'}
             </button>
             {missingLength && <span className="text-slate-500">Enter the length of every chosen cable.</span>}
-            {tooMany && <span className="text-[#9a3412]" role="alert">{tooManyCablesMessage(chosen.length)}</span>}
+            {tooMany && <span className="text-accent-700" role="alert">{tooManyCablesMessage(chosen.length)}</span>}
           </div>
         </>
       )}

@@ -68,9 +68,9 @@ export function DrumMasterParameterGrid({ drum }: { drum: DrumMasterRecord | nul
       {fields.map((field) => (
         <div
           key={field.key}
-          className="rounded-none border border-slate-200 bg-slate-50 px-1.5 py-1"
+          className="rounded-field border border-slate-200 bg-slate-50 px-1.5 py-1"
         >
-          <div className="text-[9px] font-bold uppercase tracking-wide text-slate-500">
+          <div className="text-[9px] font-bold text-slate-500">
             {field.label}
           </div>
           <div className="font-mono text-[10px] font-extrabold text-slate-900 truncate">
@@ -143,7 +143,7 @@ export function DrumMasterSelect({
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full bg-white border border-slate-300 rounded-none p-1 text-xs font-bold text-slate-800 outline-none disabled:opacity-60 disabled:pointer-events-none"
+        className="w-full bg-white border border-slate-300 rounded-field p-1 text-xs font-bold text-slate-800 outline-none disabled:opacity-60 disabled:pointer-events-none"
       >
         <option value="">
           {useCandidateOptions || drums.length

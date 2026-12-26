@@ -45,9 +45,9 @@ export function StaffApprovePricingControl(props: {
   return (
     <div
       data-testid="approve-pricing-panel"
-      className="rounded-none border border-amber-300 bg-amber-50 p-3.5 space-y-2 shadow-sm"
+      className="rounded-panel border border-amber-300 bg-amber-50 p-3.5 space-y-2 shadow-sm"
     >
-      <p className="text-[11px] font-bold uppercase tracking-wide text-amber-900">Commercial pricing</p>
+      <p className="text-[11px] font-bold text-amber-900">Commercial pricing</p>
       <p className="text-xs text-slate-600 tabular-nums">Status: {status || '—'}</p>
       {alreadyApproved ? (
         <p className="text-xs font-semibold text-emerald-700">Pricing approved</p>
@@ -57,7 +57,7 @@ export function StaffApprovePricingControl(props: {
           data-testid="approve-pricing-button"
           disabled={busy || !jwtToken}
           onClick={() => void onClick()}
-          className="rounded-none bg-brand-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-50"
+          className="rounded-btn bg-brand-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-50"
         >
           {busy ? 'Approving…' : 'Approve Pricing'}
         </button>

@@ -12,9 +12,9 @@ export type EmptyStateProps = {
 
 export const EmptyState: React.FC<EmptyStateProps> = ({ title, hint, className = '' }) => (
   <div
-    className={`py-12 text-center border border-dashed border-slate-200 rounded-none bg-white ${className}`.trim()}
+    className={`py-12 text-center border border-dashed border-line-strong rounded-panel bg-white ${className}`.trim()}
   >
-    <p className="text-sm font-semibold text-slate-700">{title}</p>
-    {hint ? <p className="text-xs text-slate-500 mt-1">{hint}</p> : null}
+    <p className="text-[15px] font-semibold text-ink">{title}</p>
+    {hint ? <p className="eq-muted mt-1">{hint}</p> : null}
   </div>
 );

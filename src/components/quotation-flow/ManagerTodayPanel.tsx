@@ -17,7 +17,7 @@ export const ReceivedRingButton: React.FC<{ ring: ReceivedRing; onOpen: (link: s
   <button
     type="button"
     onClick={() => onOpen(ring.link)}
-    className="flex justify-center border border-transparent p-2 hover:border-[#ccdcec] hover:bg-[#f4f8fc]"
+    className="flex justify-center border border-transparent p-2 hover:border-line hover:bg-brand-surface"
     title={`Show the Sales quotations ${ring.label === 'Total' ? '' : `of ${ring.label} `}received today`}
     data-testid="to-received-ring"
   >
@@ -31,10 +31,10 @@ export const ReceivedRingButton: React.FC<{ ring: ReceivedRing; onOpen: (link: s
       center={ring.total}
       sub={
         <>
-          <span className="block font-semibold text-[#002f60]">{ring.label}</span>
+          <span className="block font-semibold text-ink">{ring.label}</span>
           {ring.newCount} new · {countLabel(ring.updates, 'update')}
           <span className="block">
-            <span className="font-semibold text-[#0050a2]">{ring.done} done</span> · {ring.notDone} not done
+            <span className="font-semibold text-brand-500">{ring.done} done</span> · {ring.notDone} not done
           </span>
         </>
       }
@@ -48,7 +48,7 @@ const Forecast: React.FC<{ forecast: TodayForecast }> = ({ forecast }) => {
   return (
     <p>
       At {f.pacePerHour} finished an hour, about <strong>{f.finished}</strong> will be finished today; of today's {f.received} received,{' '}
-      <strong className={f.leftOpen > 0 ? 'text-[#8a5a00]' : 'text-[#00805f]'}>{f.leftOpen} would still be open</strong> at the end of the day.
+      <strong className={f.leftOpen > 0 ? 'text-warning-700' : 'text-success-700'}>{f.leftOpen} would still be open</strong> at the end of the day.
     </p>
   );
 };
@@ -70,16 +70,16 @@ export const ManagerTodayPanel: React.FC<{ today: ManagerDashboard; forecast: To
         </div>
       </ChartFrame>
       <section className="eq-panel space-y-3 p-4" aria-label="Today and the forecast" data-testid="to-forecast">
-        <h3 className="text-[14px] font-semibold text-[#002f60]">Today</h3>
+        <h3 className="text-[14px] font-semibold text-ink">Today</h3>
         <DoneMeter done={today.finishedOfReceivedToday} total={today.receivedToday} label="Received today" onPickOpen={() => onOpen(TODAY_LINKS.receivedOpen)} />
         <p className="text-[12px] text-slate-700">
           Worked on today: {today.workedOnToday} ·{' '}
-          <button type="button" className="text-[#0050a2] hover:underline" onClick={() => onOpen(TODAY_LINKS.doneToday)}>
+          <button type="button" className="text-brand-500 hover:underline" onClick={() => onOpen(TODAY_LINKS.doneToday)}>
             Finished today in all: {today.finishedToday}
           </button>
         </p>
-        <div className="border-t border-[#ccdcec] pt-2 text-[13px] text-slate-800">
-          <h4 className="font-semibold text-[#002f60]">Forecast to 17:00</h4>
+        <div className="border-t border-line pt-2 text-[13px] text-slate-800">
+          <h4 className="font-semibold text-ink">Forecast to 17:00</h4>
           <Forecast forecast={forecast} />
         </div>
       </section>

@@ -246,13 +246,13 @@ export const MarketMetalPricingPanel: React.FC<CostingPanelProps> = ({
             <CostingCard>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{metalLabel(metal)}</p>
+                  <p className="text-xs font-semibold text-slate-500">{metalLabel(metal)}</p>
                   <p className="text-[11px] font-mono text-slate-400 mt-0.5">{pricingCategory(metal)}</p>
                   <p className="text-2xl font-bold text-slate-900 mt-1">
                     {active ? `${Number(active.priceRate).toLocaleString()} ${MARKET_METAL_PRICE_UOM}` : '—'}
                   </p>
                   <div className="flex items-center gap-2 mt-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-none bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                    <span className="inline-flex items-center gap-1 rounded-chip bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
                       <Lock className="h-3 w-3" /> Basis {MARKET_METAL_PRICE_UOM}
                     </span>
                     <CostingBadge tone={active ? 'success' : 'neutral'}>{active ? 'ACTIVE' : 'NONE'}</CostingBadge>
@@ -366,14 +366,14 @@ export const MarketMetalPricingPanel: React.FC<CostingPanelProps> = ({
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          className="text-slate-600 p-1 rounded-none hover:bg-slate-100"
+                          className="text-slate-600 p-1 rounded-btn hover:bg-slate-100"
                           onClick={() => fillFromRow(row, 'view')}
                         >
                           <Eye className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
-                          className="text-blue-700 p-1 rounded-none hover:bg-blue-50"
+                          className="text-blue-700 p-1 rounded-btn hover:bg-blue-50"
                           onClick={() => fillFromRow(row, 'edit')}
                         >
                           <Pencil className="h-4 w-4" />

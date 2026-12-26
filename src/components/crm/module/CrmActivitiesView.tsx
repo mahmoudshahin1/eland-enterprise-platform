@@ -42,10 +42,10 @@ export function CrmActivitiesView({ nav }: { nav: CrmNav }) {
   const now = Date.now();
 
   const item = (a: CrmActivityRow) => (
-    <div key={a.id} className={`border-l-4 p-1.5 text-xs ${a.completedAt ? 'border-[#99b9da] bg-[#f4f7fb] text-slate-500' : 'border-[#0050a2] bg-[#eef4fa]'}`}>
+    <div key={a.id} className={`border-l-4 p-1.5 text-xs ${a.completedAt ? 'border-line-strong bg-brand-surface text-slate-500' : 'border-brand-500 bg-brand-50'}`}>
       <strong>{a.type}</strong> {a.subject}
-      <span className="block">{a.dueAt ? new Date(a.dueAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''} · {a.opportunity ? <button type="button" className="text-[#0050a2] underline" onClick={() => nav.openOpportunity(a.opportunity!.id)}>{a.opportunity.number}</button> : a.customer?.name}</span>
-      {!a.completedAt ? <button type="button" className="mt-1 text-[#0050a2] underline" onClick={() => void done(a.id)}>Mark done</button> : null}
+      <span className="block">{a.dueAt ? new Date(a.dueAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : ''} · {a.opportunity ? <button type="button" className="text-brand-500 underline" onClick={() => nav.openOpportunity(a.opportunity!.id)}>{a.opportunity.number}</button> : a.customer?.name}</span>
+      {!a.completedAt ? <button type="button" className="mt-1 text-brand-500 underline" onClick={() => void done(a.id)}>Mark done</button> : null}
     </div>
   );
 
@@ -57,7 +57,7 @@ export function CrmActivitiesView({ nav }: { nav: CrmNav }) {
         <Kpi label="In this view" value={rows.length} color="#3373b5" />
         <Kpi label="Done in the last 7 days" value={counts.done7} color="#99b9da" />
       </div>
-      <div className="flex flex-wrap items-center gap-2 border border-[#ccdcec] bg-white p-3">
+      <div className="flex flex-wrap items-center gap-2 border border-line bg-white p-3">
         <div role="group" aria-label="View" className="flex">
           <Btn kind={view === 'week' ? 'primary' : 'secondary'} onClick={() => setView('week')}>Week</Btn>
           <Btn kind={view === 'list' ? 'primary' : 'secondary'} onClick={() => setView('list')}>Open list</Btn>
@@ -80,14 +80,14 @@ export function CrmActivitiesView({ nav }: { nav: CrmNav }) {
 
       {view === 'week' ? (
         <div className="overflow-x-auto">
-          <div className="grid min-w-[900px] grid-cols-7 border border-[#ccdcec] bg-white">
+          <div className="grid min-w-[900px] grid-cols-7 border border-line bg-white">
             {days.map((d) => {
               const list = rows.filter((a) => a.dueAt && new Date(a.dueAt).toDateString() === d.toDateString());
               const today = d.toDateString() === new Date().toDateString();
               const weekend = d.getDay() === 5 || d.getDay() === 6;
               return (
-                <div key={d.toISOString()} className={`min-h-[320px] border-l border-[#ccdcec] ${weekend ? 'bg-[#f8fbfe]' : ''}`}>
-                  <div className={`p-2 text-xs font-bold ${today ? 'bg-[#0050a2] text-white' : 'bg-[#eef4fa] text-[#003d7c]'}`}>{d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</div>
+                <div key={d.toISOString()} className={`min-h-[320px] border-l border-line ${weekend ? 'bg-brand-surface' : ''}`}>
+                  <div className={`p-2 text-xs font-bold ${today ? 'bg-brand-500 text-white' : 'bg-brand-50 text-brand-700'}`}>{d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })}</div>
                   <div className="space-y-1 p-1">{list.map(item)}</div>
                 </div>
               );

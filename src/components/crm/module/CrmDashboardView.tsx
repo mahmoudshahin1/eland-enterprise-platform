@@ -52,7 +52,7 @@ export function CrmDashboardView({ nav }: { nav: CrmNav }) {
         <Btn kind="secondary" className="ms-auto" onClick={() => void sync()}>Update from inquiries & quotations</Btn>
         <Btn onClick={() => nav.go('leads', { new: '1' })}>+ New lead</Btn>
       </div>
-      {syncMsg ? <p className="border border-[#ccdcec] bg-[#eef4fa] p-2 text-sm">{syncMsg}</p> : null}
+      {syncMsg ? <p className="border border-line bg-brand-50 p-2 text-sm">{syncMsg}</p> : null}
       <ErrorLine error={error} />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -67,11 +67,11 @@ export function CrmDashboardView({ nav }: { nav: CrmNav }) {
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
         <Card title="Won and weighted pipeline by month" className="xl:col-span-3">
           <div className="p-4">
-            <div className="grid h-48 grid-cols-6 items-end gap-3 border-b border-[#99b9da]" role="img" aria-label="Won and weighted pipeline per month">
+            <div className="grid h-48 grid-cols-6 items-end gap-3 border-b border-line-strong" role="img" aria-label="Won and weighted pipeline per month">
               {d.months.map((m) => (
                 <div key={m.month} className="flex h-full items-end justify-center gap-1">
-                  <span title={`Won ${moneyK(m.won)}`} className="w-6 bg-[#0050a2]" style={{ height: `${(100 * m.won) / maxMonth}%` }} />
-                  <span title={`Weighted ${moneyK(m.open)}`} className="w-6 bg-[#99b9da]" style={{ height: `${(100 * m.open) / maxMonth}%` }} />
+                  <span title={`Won ${moneyK(m.won)}`} className="w-6 bg-brand-500" style={{ height: `${(100 * m.won) / maxMonth}%` }} />
+                  <span title={`Weighted ${moneyK(m.open)}`} className="w-6 bg-line-strong" style={{ height: `${(100 * m.open) / maxMonth}%` }} />
                 </div>
               ))}
             </div>
@@ -80,7 +80,7 @@ export function CrmDashboardView({ nav }: { nav: CrmNav }) {
                 <span key={m.month}>{new Date(`${m.month}-01`).toLocaleDateString('en-GB', { month: 'short', year: '2-digit' })}</span>
               ))}
             </div>
-            <p className="mt-2 text-xs text-slate-600"><span className="inline-block h-2.5 w-2.5 bg-[#0050a2]" /> Won · <span className="inline-block h-2.5 w-2.5 bg-[#99b9da]" /> Weighted open (by expected close month). {d.currencyNote}</p>
+            <p className="mt-2 text-xs text-slate-600"><span className="inline-block h-2.5 w-2.5 bg-brand-500" /> Won · <span className="inline-block h-2.5 w-2.5 bg-line-strong" /> Weighted open (by expected close month). {d.currencyNote}</p>
           </div>
         </Card>
         <Card title="Pipeline by stage" className="xl:col-span-2">
@@ -110,7 +110,7 @@ export function CrmDashboardView({ nav }: { nav: CrmNav }) {
                     return (
                       <tr key={a.id}>
                         <td className={td}><input type="checkbox" aria-label={`Mark ${a.subject} done`} onChange={() => void complete(a.id)} /></td>
-                        <td className={td}><span className="me-1 bg-[#eef4fa] px-1.5 text-[11px] font-semibold text-[#003d7c]">{a.type}</span>{a.subject}</td>
+                        <td className={td}><span className="me-1 bg-brand-50 px-1.5 text-[11px] font-semibold text-brand-700">{a.type}</span>{a.subject}</td>
                         <td className={td}>
                           {a.opportunity ? <Btn kind="link" onClick={() => nav.openOpportunity(a.opportunity!.id)}>{a.opportunity.number} · {a.opportunity.name}</Btn> : a.customer?.name}
                         </td>
@@ -126,24 +126,24 @@ export function CrmDashboardView({ nav }: { nav: CrmNav }) {
         <Card title="Needs attention" className="xl:col-span-2">
           <div className="space-y-2 p-4 text-sm">
             {d.attention.idle.map((o) => (
-              <button key={o.id} type="button" onClick={() => nav.openOpportunity(o.id)} className="block w-full border-l-4 border-[#b93a22] bg-white px-3 py-2 text-left hover:bg-[#eef4fa]">
+              <button key={o.id} type="button" onClick={() => nav.openOpportunity(o.id)} className="block w-full border-l-4 border-accent-700 bg-white px-3 py-2 text-left hover:bg-brand-50">
                 <strong>{o.number} · {o.name}</strong>
                 <span className="block text-xs text-slate-600">No activity for {o.idleDays} days</span>
               </button>
             ))}
             {d.attention.unassignedLeads ? (
-              <button type="button" onClick={() => nav.go('leads', { owner: 'unassigned' })} className="block w-full border-l-4 border-[#3373b5] px-3 py-2 text-left hover:bg-[#eef4fa]">
+              <button type="button" onClick={() => nav.go('leads', { owner: 'unassigned' })} className="block w-full border-l-4 border-brand-400 px-3 py-2 text-left hover:bg-brand-50">
                 <strong>{d.attention.unassignedLeads} unassigned leads</strong>
               </button>
             ) : null}
             {d.attention.deadlines.map((p) => (
-              <button key={p.id} type="button" onClick={() => nav.go('projects')} className="block w-full border-l-4 border-[#f05335] px-3 py-2 text-left hover:bg-[#eef4fa]">
+              <button key={p.id} type="button" onClick={() => nav.go('projects')} className="block w-full border-l-4 border-accent-500 px-3 py-2 text-left hover:bg-brand-50">
                 <strong>{p.name}</strong>
                 <span className="block text-xs text-slate-600">{p.nextDeadlineLabel || 'Deadline'} · {day(p.nextDeadline)}</span>
               </button>
             ))}
             {!d.attention.idle.length && !d.attention.unassignedLeads && !d.attention.deadlines.length ? <p className="text-slate-600">Nothing needs attention.</p> : null}
-            <h3 className="pt-2 text-[13px] font-bold tracking-[0.1em] text-[#0050a2]">WON THIS QUARTER</h3>
+            <h3 className="pt-2 text-[13px] font-bold text-brand-500">WON THIS QUARTER</h3>
             {d.leaderboard.length === 0 ? <p className="text-slate-600">No deals won yet this quarter.</p> : null}
             {d.leaderboard.map((b) => (
               <div key={b.owner} className="grid grid-cols-[1fr_90px_90px] items-center gap-2">

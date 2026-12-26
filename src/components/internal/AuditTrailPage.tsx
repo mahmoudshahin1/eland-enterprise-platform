@@ -102,7 +102,7 @@ export default function AuditTrailPage() {
         <label className="eq-label">To<input type="date" className="eq-input" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <button type="submit" className="eq-btn inline-flex items-center gap-1.5"><Search size={14} aria-hidden /> Search</button>
       </form>
-      {error ? <div role="alert" className="border border-[#f05335] bg-[#fdeeea] px-3 py-2 text-[14px]">{error}</div> : null}
+      {error ? <div role="alert" className="border border-accent-500 bg-accent-50 px-3 py-2 text-[14px]">{error}</div> : null}
       <section className="eq-card p-0 overflow-x-auto">
         <table className="eq-table min-w-[820px]">
           <thead>

@@ -82,7 +82,7 @@ export const SalesNowCharts: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
           {d.byRegion.map((r) => (
             <div key={r.region}>
               <p className="mb-1 text-[12px] text-slate-700">
-                <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => go('OPEN', r.region)}>
+                <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => go('OPEN', r.region)}>
                   {r.label}
                 </button>{' '}
                 · {r.open} open
@@ -133,11 +133,11 @@ export const SalesOldest: React.FC<{ d: SalesDashboardData; elapsed?: boolean }>
   const navigate = useNavigate();
   return (
     <section className="eq-panel p-4" aria-label="Oldest open" data-testid="sales-oldest">
-      <h3 className="mb-2 text-[14px] font-semibold text-[#002f60]">Oldest open quotations</h3>
-      <ul className="divide-y divide-[#ccdcec] text-[13px]">
+      <h3 className="mb-2 text-[14px] font-semibold text-ink">Oldest open quotations</h3>
+      <ul className="divide-y divide-line text-[13px]">
         {d.oldest.map((o) => (
           <li key={o.inquiryId} className="flex flex-wrap items-center gap-2 py-1.5">
-            <button type="button" className="font-semibold text-[#0050a2] hover:underline" onClick={() => navigate(quotationFlowLinks.sales(o.inquiryId))}>
+            <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => navigate(quotationFlowLinks.sales(o.inquiryId))}>
               {o.number}
             </button>
             <span className="text-slate-700">{o.customerName}</span>

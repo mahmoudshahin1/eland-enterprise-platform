@@ -56,7 +56,7 @@ export function WorkflowStatusIndicator({ inquiryId, className = '', refreshToke
 
   return (
     <div
-      className={`rounded-none border border-brand-200 bg-brand-50/80 px-3 py-2 text-xs text-brand-900 ${className}`}
+      className={`rounded-panel border border-brand-200 bg-brand-50/80 px-3 py-2 text-xs text-brand-900 ${className}`}
       title="STANDARD_WORKFLOW status"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

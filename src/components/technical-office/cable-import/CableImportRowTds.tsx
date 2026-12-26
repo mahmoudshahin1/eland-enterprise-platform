@@ -4,7 +4,7 @@ import { cairoDateTime } from '../../../domain/cairoDateTime';
 import type { CableImportRowView, CableImportTdsView } from '../../../services/cableImportApiService';
 import { CableChoice } from './CableChoice';
 
-export const QUIET_BUTTON = 'text-[#0050a2] hover:underline';
+export const QUIET_BUTTON = 'text-brand-500 hover:underline';
 
 export interface TdsActions {
   open: (batchId: string, tdsId: string) => void;

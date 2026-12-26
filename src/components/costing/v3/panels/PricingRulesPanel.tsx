@@ -95,7 +95,7 @@ function PricingRulesModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <button type="button" className="absolute inset-0 bg-brand-900/40" onClick={onClose} aria-label="Close" />
-      <div className="relative w-full max-w-xl bg-white rounded-none border border-slate-200 max-h-[90vh] flex flex-col">
+      <div className="relative w-full max-w-xl bg-white rounded-panel border border-slate-200 max-h-[90vh] flex flex-col">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900">{title}</h2>
           <button type="button" onClick={onClose} className="text-xs font-semibold text-slate-500 hover:text-slate-800">
@@ -313,7 +313,7 @@ export function PricingRulesAdminView({
         <span className="sr-only">Pricing Rules toolbar</span>
       </CostingToolbar>
 
-      <div className="bg-white border border-slate-200 rounded-none p-3 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
+      <div className="bg-white border border-slate-200 rounded-panel p-3 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
         <CostingSearchInput
           value={filters.search}
           onChange={(search) => onFiltersChange({ ...filters, search })}

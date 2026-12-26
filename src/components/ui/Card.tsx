@@ -39,16 +39,16 @@ export const Card: React.FC<CardProps> = ({
   return (
     <div className={classes} data-stage={stage || undefined} {...props}>
       {(title || action) && (
-        <div className="px-4 py-3 border-b border-slate-100 flex items-start justify-between gap-3">
+        <div className="px-[18px] pt-4 flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            {title && <h3 className="text-sm font-bold text-slate-900 font-display truncate">{title}</h3>}
-            {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
+            {title && <h3 className="eq-h2">{title}</h3>}
+            {subtitle && <p className="eq-muted mt-0.5">{subtitle}</p>}
           </div>
           {action && <div className="shrink-0">{action}</div>}
         </div>
       )}
       <div className={flushBody ? '' : 'eq-panel-pad'}>{children}</div>
-      {footer && <div className="px-4 py-3 border-t border-slate-100">{footer}</div>}
+      {footer && <div className="px-[18px] py-3 border-t border-line">{footer}</div>}
     </div>
   );
 };

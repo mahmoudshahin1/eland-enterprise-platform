@@ -79,15 +79,15 @@ export const ContainerSafetyPanel: React.FC = () => {
       {!spec ? (
         <Notice>Choose a container type.</Notice>
       ) : (
-        <section className="space-y-2 border border-[#ccdcec] bg-white p-3" aria-label={`Container ${spec.typeCode}`}>
+        <section className="space-y-2 border border-line bg-white p-3" aria-label={`Container ${spec.typeCode}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-[13px] font-bold text-[#0050a2]">Container {spec.typeCode}</h3>
+            <h3 className="text-[13px] font-bold text-brand-500">Container {spec.typeCode}</h3>
             {canEdit && !form && <button type="button" className="eq-btn2" onClick={() => setForm({ versionNo: null, f: emptyForm() })} data-testid="container-safety-add">Add a version</button>}
           </div>
           {spec.versions.length === 0 && <Notice>No safety data for this container type yet.</Notice>}
           <ul className="space-y-2" data-testid="container-safety-versions">
             {spec.versions.map((v) => (
-              <li key={v.versionNo} className="border border-[#e2ebf5] p-2 text-[12px]" data-testid="container-safety-version">
+              <li key={v.versionNo} className="border border-line p-2 text-[12px]" data-testid="container-safety-version">
                 <div className="mb-1 flex flex-wrap items-center gap-2">
                   <strong>Version {v.versionNo}</strong>
                   <SafetyVersionActions label={`container ${spec.typeCode}`} versionNo={v.versionNo} status={v.status} verifiedBy={v.verifiedByName} verifiedAt={v.verifiedAt} canEdit={canEdit} busy={busy}
@@ -100,7 +100,7 @@ export const ContainerSafetyPanel: React.FC = () => {
             ))}
           </ul>
           {form && canEdit && (
-            <div className="grid grid-cols-1 gap-2 border-t border-[#e2ebf5] pt-2 md:grid-cols-3" data-testid="container-safety-form">
+            <div className="grid grid-cols-1 gap-2 border-t border-line pt-2 md:grid-cols-3" data-testid="container-safety-form">
               {NUMBER_FIELDS.map(([k, label]) => (
                 <TextInput key={k} label={label} value={form.f[k]} onChange={set(k)} inputMode="decimal" />
               ))}

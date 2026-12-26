@@ -3,7 +3,7 @@ import type { ReleaseCheck } from '../../domain/salesOrderRelease';
 import { MIN_OVERRIDE_REASON, allPassed } from '../../domain/salesOrderRelease';
 import type { PoForm, ReleaseDetail } from '../../services/orderReleaseApiService';
 
-const CHIP: Record<string, string> = { PASS: 'bg-[#0050a2] text-white', FAIL: 'bg-[#f05335] text-black', MISSING: 'bg-[#fcddd7] text-black' };
+const CHIP: Record<string, string> = { PASS: 'bg-brand-500 text-white', FAIL: 'bg-accent-500 text-black', MISSING: 'bg-accent-50 text-ink' };
 const WORD: Record<string, string> = { PASS: 'Match', FAIL: 'Mismatch', MISSING: 'Missing' };
 const money = (n: number | null | undefined, cur = '') =>
   n == null ? '—' : `${cur ? `${cur} ` : ''}${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;

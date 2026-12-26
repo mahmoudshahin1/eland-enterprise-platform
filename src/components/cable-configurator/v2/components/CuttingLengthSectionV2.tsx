@@ -62,11 +62,11 @@ export const CuttingLengthSectionV2: React.FC<CuttingLengthSectionV2Props> = ({
 
   if (!resolvedCable) {
     return (
-      <div className="p-5 rounded-none bg-slate-50 border border-slate-200 opacity-60 text-center space-y-2">
-        <div className="w-10 h-10 rounded-none bg-slate-200 text-slate-500 mx-auto flex items-center justify-center">
+      <div className="p-5 rounded-panel bg-slate-50 border border-slate-200 opacity-60 text-center space-y-2">
+        <div className="w-10 h-10 rounded-field bg-slate-200 text-slate-500 mx-auto flex items-center justify-center">
           <Ruler className="h-5 w-5" />
         </div>
-        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 font-display">
+        <h4 className="text-xs font-bold text-slate-600 font-display">
           Cutting Length & Production Drum Assignment
         </h4>
         <p className="text-xs text-slate-500 max-w-md mx-auto">
@@ -147,10 +147,10 @@ export const CuttingLengthSectionV2: React.FC<CuttingLengthSectionV2Props> = ({
   };
 
   return (
-    <div className="p-6 rounded-none bg-white border-2 border-brand-500/30 shadow-sm space-y-5 animate-fade-in">
+    <div className="p-6 rounded-panel bg-white border-2 border-brand-500/30 shadow-sm space-y-5 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
         <div className="flex items-center space-x-3">
-          <div className="p-2 rounded-none bg-brand-500 text-white shrink-0 shadow-xs">
+          <div className="p-2 rounded-panel bg-brand-500 text-white shrink-0 shadow-xs">
             <Ruler className="h-5 w-5" />
           </div>
           <div>
@@ -170,7 +170,7 @@ export const CuttingLengthSectionV2: React.FC<CuttingLengthSectionV2Props> = ({
       </div>
 
       {!canSave && (
-        <div className="rounded-none border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex items-start gap-2">
+        <div className="rounded-panel border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 flex items-start gap-2">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>
             Sign in and save a configuration snapshot on the server before persisting cutting length.
@@ -199,7 +199,7 @@ export const CuttingLengthSectionV2: React.FC<CuttingLengthSectionV2Props> = ({
                 key={len}
                 type="button"
                 onClick={() => setNominalLengthM(len)}
-                className={`px-2 py-0.5 text-[10px] font-bold rounded-none transition-colors ${
+                className={`px-2 py-0.5 text-[10px] font-bold rounded-btn transition-colors ${
                   nominalLengthM === len
                     ? 'bg-brand-500 text-white'
                     : 'bg-slate-100 text-slate-700 hover:bg-brand-50'
@@ -267,8 +267,8 @@ export const CuttingLengthSectionV2: React.FC<CuttingLengthSectionV2Props> = ({
           />
         </div>
 
-        <div className="p-3 bg-brand-50/60 rounded-none border border-brand-200 flex flex-col justify-between sm:col-span-2 lg:col-span-4">
-          <span className="text-[10px] font-bold uppercase text-brand-700 flex items-center gap-1">
+        <div className="p-3 bg-brand-50/60 rounded-panel border border-brand-200 flex flex-col justify-between sm:col-span-2 lg:col-span-4">
+          <span className="text-[10px] font-bold text-brand-700 flex items-center gap-1">
             <Scale className="h-3.5 w-3.5" />
             Estimated net cable weight (no drum tare)
           </span>
@@ -279,7 +279,7 @@ export const CuttingLengthSectionV2: React.FC<CuttingLengthSectionV2Props> = ({
       </div>
 
       {(savedPlanId || validationStatus) && (
-        <div className="rounded-none border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
+        <div className="rounded-panel border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
           <p className="font-semibold flex items-center gap-1">
             <CheckCircle2 className="h-4 w-4" />
             Plan saved: {savedPlanId} · {validationStatus}
@@ -294,7 +294,7 @@ export const CuttingLengthSectionV2: React.FC<CuttingLengthSectionV2Props> = ({
       )}
 
       {saveError && (
-        <div className="rounded-none border border-red-200 bg-red-50 p-3 text-xs text-red-800">{saveError}</div>
+        <div className="rounded-panel border border-red-200 bg-red-50 p-3 text-xs text-red-800">{saveError}</div>
       )}
 
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-slate-200">

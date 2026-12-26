@@ -107,7 +107,7 @@ export const TechQuoteChat: React.FC<{
   return (
     <div className="eq-card space-y-3 p-4" data-testid="techquote-chat">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-[#002f60]">{title}</h3>
+        <h3 className="font-bold text-ink">{title}</h3>
         <button type="button" className="eq-btn2" onClick={() => void load()}>
           Refresh
         </button>
@@ -148,7 +148,7 @@ export const TechQuoteChat: React.FC<{
           }}
           placeholder={placeholder}
           aria-label="New chat message"
-          className="w-full border border-[#ccdcec] px-2 py-1.5 text-[13px] focus:border-[#0050a2] focus:outline-none"
+          className="w-full border border-line px-2 py-1.5 text-[13px] focus:border-brand-500 focus:outline-none"
         />
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-1 text-[12px] text-slate-600">
@@ -158,7 +158,7 @@ export const TechQuoteChat: React.FC<{
               onChange={(e) => setTo(e.target.value as CommentDepartment | '')}
               aria-label="Send the comment to"
               data-testid="chat-to-department"
-              className="border border-[#ccdcec] bg-white px-1.5 py-1 text-[12px]"
+              className="border border-line bg-white px-1.5 py-1 text-[12px]"
             >
               <option value="">Everyone</option>
               {COMMENT_DEPARTMENTS.map((d) => (
@@ -178,7 +178,7 @@ export const TechQuoteChat: React.FC<{
           )}
         </div>
         {chat?.canRequestReturn && requesting && (
-          <div className="space-y-2 border border-[#ccdcec] bg-[#f7fafd] p-2" data-testid="chat-request-return-form">
+          <div className="space-y-2 border border-line bg-brand-surface p-2" data-testid="chat-request-return-form">
             <p className="text-[12px] text-slate-600">
               Ask {owner} to return the quotation. Nothing changes until {owner} accepts: it runs its own return step.
             </p>
@@ -189,7 +189,7 @@ export const TechQuoteChat: React.FC<{
               onChange={(e) => setReason(e.target.value)}
               placeholder="Why should it come back? (required)"
               aria-label="Reason for the return request"
-              className="w-full border border-[#ccdcec] px-2 py-1.5 text-[13px] focus:border-[#0050a2] focus:outline-none"
+              className="w-full border border-line px-2 py-1.5 text-[13px] focus:border-brand-500 focus:outline-none"
             />
             <div className="flex gap-2">
               <button type="button" className="eq-btn" disabled={busy || !reason.trim()} onClick={() => void sendRequest()} data-testid="chat-request-return-send">
@@ -225,17 +225,17 @@ const ChatLine: React.FC<{
 }> = ({ message: m, canResolve, busy, declining, declineReason, onDeclineReason, onAccept, onAskDecline, onCancelDecline, onDecline }) => {
   const rr = m.returnRequest;
   return (
-    <li className={`border px-3 py-2 text-[13px] ${m.mine ? 'ml-8 border-[#0050a2] bg-[#f2f6fb]' : 'mr-8 border-[#ccdcec] bg-white'}`} data-testid={rr ? 'chat-return-request' : undefined}>
+    <li className={`border px-3 py-2 text-[13px] ${m.mine ? 'ml-8 border-brand-500 bg-brand-surface' : 'mr-8 border-line bg-white'}`} data-testid={rr ? 'chat-return-request' : undefined}>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
         <span>
-          <span className="font-semibold text-[#002f60]">{m.authorName}</span> · {staffRoleLabel(m.authorRole)}
+          <span className="font-semibold text-ink">{m.authorName}</span> · {staffRoleLabel(m.authorRole)}
           {m.versionNo ? ` · V${m.versionNo}` : ''}
           {m.toDepartment && !rr ? ` · to ${DEPARTMENT_LABEL[m.toDepartment]}` : ''}
         </span>
         <span>{when(m.createdAt)}</span>
       </div>
       {rr && (
-        <p className="mt-1 text-[12px] font-semibold text-[#002f60]" data-testid="chat-return-status">
+        <p className="mt-1 text-[12px] font-semibold text-ink" data-testid="chat-return-status">
           Return request to {DEPARTMENT_LABEL[rr.toDepartment]} · {STATUS_TEXT[rr.status]}
         </p>
       )}
@@ -270,7 +270,7 @@ const ChatLine: React.FC<{
                 onChange={(e) => onDeclineReason(e.target.value)}
                 placeholder="Why is it declined? (required)"
                 aria-label="Reason for declining"
-                className="w-full border border-[#ccdcec] px-2 py-1.5 text-[13px]"
+                className="w-full border border-line px-2 py-1.5 text-[13px]"
               />
               <div className="flex gap-2">
                 <button type="button" className="eq-btn" disabled={busy || !declineReason.trim()} onClick={() => onDecline(rr.id)} data-testid="chat-return-decline-send">

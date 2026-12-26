@@ -42,7 +42,7 @@ export function CustomerHomeRecentInquiries({
   const recent = inquiries.slice(0, 5);
 
   return (
-    <section className="bg-white rounded-none border border-slate-200/80 p-4 flex flex-col justify-between h-full min-w-0">
+    <section className="bg-white rounded-panel border border-slate-200/80 p-4 flex flex-col justify-between h-full min-w-0">
       <div className="flex items-center justify-between gap-3 mb-2">
         <h2 className="eq-h2">Recent Inquiries</h2>
         <button
@@ -85,7 +85,7 @@ export function CustomerHomeRecentInquiries({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span
-                    className="w-1 h-8 rounded-none bg-slate-200 group-hover:bg-brand-500 transition-colors shrink-0"
+                    className="w-1 h-8 rounded-chip bg-slate-200 group-hover:bg-brand-500 transition-colors shrink-0"
                     aria-hidden="true"
                   />
                   <div className="min-w-0">

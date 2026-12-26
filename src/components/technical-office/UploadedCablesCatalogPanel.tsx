@@ -2,11 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { fetchUploadedDesignBomsApi, type UploadedCableRowDto } from '../../services/customCableRequestApiService';
 
 const CHIP_STYLE: Record<UploadedCableRowDto['statusChip'], string> = {
-  approved: 'bg-[#dcfce7] text-[#14532d]',
-  matched: 'bg-[#dbeafe] text-[#1e3a8a]',
-  pending: 'bg-[#fef3c7] text-[#78350f]',
-  rejected: 'bg-[#fee2e2] text-[#7f1d1d]',
-  unresolved: 'bg-[#f1f5f9] text-[#334155]',
+  approved: 'bg-success-50 text-success-700',
+  matched: 'bg-brand-50 text-brand-700',
+  pending: 'bg-warning-50 text-warning-700',
+  rejected: 'bg-late-tint text-late',
+  unresolved: 'bg-brand-surface text-ink',
 };
 
 /**
@@ -138,7 +138,7 @@ export function UploadedCablesCatalogPanel({
                           <div key={inq.matchId} className="flex flex-wrap items-center gap-1.5 text-[12px]">
                             <span>{inq.inquiryNumber || inq.inquiryLineId}{inq.lineNumber != null ? ` L${inq.lineNumber}` : ''}</span>
                             {inq.customerName ? <span className="eq-muted">({inq.customerName})</span> : null}
-                            <span className="eq-chip bg-[#eef4fa] text-[#002f60]">{inq.matchStatus}</span>
+                            <span className="eq-chip bg-brand-50 text-ink">{inq.matchStatus}</span>
                             {inq.requestId ? (
                               <button type="button" className="eq-btn3 text-[12px]" onClick={() => onOpenTicket(inq.requestId!)}>
                                 {inq.requestNumber || 'Open ticket'}

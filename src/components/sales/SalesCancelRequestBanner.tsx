@@ -111,7 +111,7 @@ export const SalesCancelRequestBanner: React.FC<{
             </div>
           </div>
         ) : null}
-        {error ? <p role="alert" className="mt-2 text-[12px] font-semibold text-[#9e2e19]">{error}</p> : null}
+        {error ? <p role="alert" className="mt-2 text-[12px] font-semibold text-accent-700">{error}</p> : null}
       </div>
     </div>
   );

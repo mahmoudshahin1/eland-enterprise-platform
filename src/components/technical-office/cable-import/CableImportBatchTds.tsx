@@ -41,8 +41,8 @@ export const CableImportBatchTds: React.FC<Props> = ({ b, busy, actions, uploads
         </div>
       )}
       {b.unmatchedTds?.length ? (
-        <div className="border border-[#ccdcec] p-2" data-testid="cable-import-unmatched">
-          <p className="font-semibold text-[#002f60]">PDFs not matched</p>
+        <div className="border border-line p-2" data-testid="cable-import-unmatched">
+          <p className="font-semibold text-ink">PDFs not matched</p>
           <p className="text-slate-600">These are not used by any approval.</p>
           <ul className="m-0 list-none space-y-1 p-0">
             {b.unmatchedTds.map((t) => (

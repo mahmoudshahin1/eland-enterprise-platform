@@ -14,7 +14,7 @@ import type { TechQuotationPage } from './useTechQuotationPage';
 
 const RESULT_TONE: Record<RecalculateLineResult['status'], string> = {
   UPDATED: 'text-green-700',
-  KEPT: 'text-[#0050a2]',
+  KEPT: 'text-brand-500',
   SKIPPED: 'text-slate-500',
   FAILED: 'text-red-700',
 };
@@ -36,7 +36,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
-          <h2 className="font-bold text-[#002f60]">Cables</h2>
+          <h2 className="font-bold text-ink">Cables</h2>
           <span
             className={`border px-2 py-0.5 text-[12px] font-semibold tabular-nums ${tds.complete ? 'border-green-600 text-green-700' : 'border-slate-400 text-slate-600'}`}
             data-testid="techquote-tds-counter"
@@ -95,10 +95,10 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
       />
 
       {recalcResults && recalcResults.length > 0 && (
-        <div className="border border-[#ccdcec] bg-white px-3 py-2 text-[12px]" role="status" data-testid="techquote-recalc-results">
+        <div className="border border-line bg-white px-3 py-2 text-[12px]" role="status" data-testid="techquote-recalc-results">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-[#002f60]">Recalculate result</span>
-            <button type="button" className="text-[#0050a2] underline" onClick={() => setRecalcResults(null)}>
+            <span className="font-semibold text-ink">Recalculate result</span>
+            <button type="button" className="text-brand-500 underline" onClick={() => setRecalcResults(null)}>
               Hide
             </button>
           </div>

@@ -19,13 +19,13 @@ export const TechQuoteArrangeUnits: React.FC<{ control: ContainerArrangeControl;
   const selected = selectedId ? rows.find((r) => r.unit.id === selectedId) ?? null : null;
   return (
     <div className="space-y-3" data-testid="techquote-arrange-units">
-      <ul className="max-h-64 space-y-1 overflow-auto border border-[#ccdcec] bg-white p-1 text-[12px]">
+      <ul className="max-h-64 space-y-1 overflow-auto border border-line bg-white p-1 text-[12px]">
         {rows.length === 0 && <li className="p-2 text-slate-500">This container is empty. Move a drum or pallet here from another container.</li>}
         {rows.map(({ au, unit }) => (
           <li key={unit.id}>
             <button
               type="button"
-              className={`flex w-full flex-wrap items-center justify-between gap-2 border px-2 py-1 text-left ${selectedId === unit.id ? 'border-[#0050a2] bg-[#eaf2fb] font-semibold' : 'border-transparent hover:bg-slate-50'}`}
+              className={`flex w-full flex-wrap items-center justify-between gap-2 border px-2 py-1 text-left ${selectedId === unit.id ? 'border-brand-500 bg-brand-50 font-semibold' : 'border-transparent hover:bg-slate-50'}`}
               aria-pressed={selectedId === unit.id}
               onClick={() => control.select(selectedId === unit.id ? null : unit.id)}
               data-testid="techquote-arrange-unit"
@@ -90,19 +90,19 @@ const SelectedUnit: React.FC<{ control: ContainerArrangeControl; unit: LoadUnit;
     void control.moveTo(unit.id, { containerIndex: control.activeContainer, xMm: xn, yMm: yn });
   };
   return (
-    <div className="space-y-2 border border-[#0050a2] bg-white p-3 text-[12px]" role="group" aria-label={`Move ${word(unit)}`} tabIndex={0} onKeyDown={onKey} data-testid="techquote-arrange-selected">
-      <p className="font-semibold text-[#002f60]">
+    <div className="space-y-2 border border-brand-500 bg-white p-3 text-[12px]" role="group" aria-label={`Move ${word(unit)}`} tabIndex={0} onKeyDown={onKey} data-testid="techquote-arrange-selected">
+      <p className="font-semibold text-ink">
         {word(unit)} (line {unit.lineNumber}){fp ? ` · ${fp.alongMm} mm along × ${fp.acrossMm} mm across` : ' · no size known'}
       </p>
       {layer === 1 ? (
         <div className="flex flex-wrap items-end gap-2">
           <label className="block">
             Along the container (mm from the front)
-            <input className="mt-0.5 block w-28 border border-[#ccdcec] p-1" inputMode="numeric" value={along} onChange={(e) => setAlong(e.target.value)} aria-label="Position along the container (mm)" data-testid="techquote-arrange-along" disabled={disabled} />
+            <input className="mt-0.5 block w-28 border border-line p-1" inputMode="numeric" value={along} onChange={(e) => setAlong(e.target.value)} aria-label="Position along the container (mm)" data-testid="techquote-arrange-along" disabled={disabled} />
           </label>
           <label className="block">
             Across the container (mm from the port side)
-            <input className="mt-0.5 block w-28 border border-[#ccdcec] p-1" inputMode="numeric" value={across} onChange={(e) => setAcross(e.target.value)} aria-label="Position across the container (mm)" data-testid="techquote-arrange-across" disabled={disabled} />
+            <input className="mt-0.5 block w-28 border border-line p-1" inputMode="numeric" value={across} onChange={(e) => setAcross(e.target.value)} aria-label="Position across the container (mm)" data-testid="techquote-arrange-across" disabled={disabled} />
           </label>
           <button type="button" className="eq-btn2 font-semibold" onClick={go} disabled={disabled} data-testid="techquote-arrange-move-here">
             Move here
@@ -140,7 +140,7 @@ const SelectedUnit: React.FC<{ control: ContainerArrangeControl; unit: LoadUnit;
       <div className="flex flex-wrap items-end gap-2">
         <label className="block">
           Move to container
-          <select className="mt-0.5 block border border-[#ccdcec] p-1" value={toContainer} onChange={(e) => setToContainer(e.target.value)} aria-label="Move to container" data-testid="techquote-arrange-container-select" disabled={disabled}>
+          <select className="mt-0.5 block border border-line p-1" value={toContainer} onChange={(e) => setToContainer(e.target.value)} aria-label="Move to container" data-testid="techquote-arrange-container-select" disabled={disabled}>
             {control.arrangement.containers.map((c, i) => (
               <option key={i} value={String(i)}>
                 Container {i + 1} ({c.typeCode})
@@ -156,7 +156,7 @@ const SelectedUnit: React.FC<{ control: ContainerArrangeControl; unit: LoadUnit;
         <div className="flex flex-wrap items-end gap-2">
           <label className="block">
             Put on top of
-            <select className="mt-0.5 block border border-[#ccdcec] p-1" value={under} onChange={(e) => setUnder(e.target.value)} aria-label="Put on top of" data-testid="techquote-arrange-stack-select" disabled={disabled}>
+            <select className="mt-0.5 block border border-line p-1" value={under} onChange={(e) => setUnder(e.target.value)} aria-label="Put on top of" data-testid="techquote-arrange-stack-select" disabled={disabled}>
               <option value="">Choose a drum…</option>
               {targets.map((id) => (
                 <option key={id} value={id}>

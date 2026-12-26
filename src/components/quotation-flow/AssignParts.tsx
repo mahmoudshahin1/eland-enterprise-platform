@@ -15,9 +15,9 @@ import { timerToneClass, type EngineerChoice } from './AssignModel';
 
 export const TypeBadge: React.FC<{ kind: AssignRow['kind'] }> = ({ kind }) =>
   kind === 'VIP' ? (
-    <span className="inline-block border border-[#f47230] bg-[#fff3ec] px-1.5 text-[11px] font-semibold uppercase text-[#a3400c]">VIP request</span>
+    <span className="inline-block border border-accent-500 bg-accent-50 px-1.5 text-[11px] font-semibold text-accent-700">VIP request</span>
   ) : (
-    <span className="inline-block border border-[#0050a2] bg-[#eef4fa] px-1.5 text-[11px] font-semibold uppercase text-[#0050a2]">Sales quotation</span>
+    <span className="inline-block border border-brand-500 bg-brand-50 px-1.5 text-[11px] font-semibold text-brand-500">Sales quotation</span>
   );
 
 export const AssignTable: React.FC<{
@@ -59,7 +59,7 @@ export const AssignTable: React.FC<{
                 key={row.key}
                 tabIndex={0}
                 data-testid="assign-row"
-                className={`cursor-pointer hover:bg-[#f4f8fc] ${lateRowClass(row)} ${row.priority === 'URGENT' ? 'border-l-4 border-l-[#f05335]' : ''}`}
+                className={`cursor-pointer hover:bg-brand-surface ${lateRowClass(row)} ${row.priority === 'URGENT' ? 'border-l-4 border-l-accent-500' : ''}`}
                 data-late={row.late ? 'true' : undefined}
                 onClick={(e) => {
                   if ((e.target as HTMLElement).closest('[data-row-click="ignore"]')) return;
@@ -78,9 +78,9 @@ export const AssignTable: React.FC<{
                   )}
                 </td>
                 <td className="whitespace-nowrap align-top">
-                  <span className="font-semibold text-[#002f60]">{row.number}</span>
+                  <span className="font-semibold text-ink">{row.number}</span>
                   {row.versionNo != null && <span className="ml-1 text-slate-500">V{row.versionNo}</span>}
-                  {row.isUpdate && <span className="ml-1 border border-[#ccdcec] px-1 text-[10px] uppercase text-[#3373b5]">Update</span>}
+                  {row.isUpdate && <span className="ml-1 border border-line px-1 text-[10px] text-muted">Update</span>}
                   {row.kind === 'VIP' && row.requestNumbers.length > 0 && <span className="block text-[11px] text-slate-500">{row.requestNumbers.join(', ')}</span>}
                 </td>
                 <td className="align-top">
@@ -170,20 +170,20 @@ export const AssignDialog: React.FC<{
           <p className="text-slate-600">No other engineer to pick.</p>
         ) : (
           <fieldset className="max-h-72 space-y-1 overflow-y-auto">
-            <legend className="mb-1 text-[12px] text-[#3373b5]">Engineer (open work now)</legend>
+            <legend className="mb-1 text-[12px] text-muted">Engineer (open work now)</legend>
             {choices.map((c, i) => (
               <React.Fragment key={c.id}>
                 {c.group === 'other' && i > 0 && choices[i - 1].group === 'team' && (
-                  <p className="pt-1 text-[12px] text-[#3373b5]" data-testid="assign-other-engineers">
+                  <p className="pt-1 text-[12px] text-muted" data-testid="assign-other-engineers">
                     Other engineers
                   </p>
                 )}
-                <label className={`flex items-center gap-2 border px-2 py-1.5 ${picked === c.id ? 'border-[#0050a2] bg-[#eef4fa]' : 'border-[#ccdcec]'}`} data-testid="assign-engineer-choice">
+                <label className={`flex items-center gap-2 border px-2 py-1.5 ${picked === c.id ? 'border-brand-500 bg-brand-50' : 'border-line'}`} data-testid="assign-engineer-choice">
                   <input type="radio" name="assign-engineer" value={c.id} checked={picked === c.id} onChange={() => setPicked(c.id)} />
                   <span className="flex-1">
                     {c.name}
                     {c.teamName && <span className="ml-1 text-[11px] text-slate-500">{c.teamName}</span>}
-                    {c.suggested && <span className="ml-2 text-[11px] font-semibold text-[#00805f]">Suggested: least open work</span>}
+                    {c.suggested && <span className="ml-2 text-[11px] font-semibold text-success-700">Suggested: least open work</span>}
                   </span>
                   <span className="tabular-nums text-slate-700">{c.open} open</span>
                   {c.late > 0 && <span className="tabular-nums text-red-700">{c.late} late</span>}
@@ -193,9 +193,9 @@ export const AssignDialog: React.FC<{
           </fieldset>
         )}
         {row.kind === 'SALES' && (
-          <label className="block text-[12px] text-[#3373b5]">
+          <label className="block text-[12px] text-muted">
             Note to the engineer (optional)
-            <textarea className="mt-1 w-full border border-[#ccdcec] p-2 text-[13px] text-slate-800" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
+            <textarea className="mt-1 w-full border border-line p-2 text-[13px] text-slate-800" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
           </label>
         )}
       </div>

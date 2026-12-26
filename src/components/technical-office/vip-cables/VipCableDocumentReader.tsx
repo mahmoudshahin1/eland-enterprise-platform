@@ -75,10 +75,10 @@ export const VipCableDocumentReader: React.FC<VipCableDocumentReaderProps> = ({ 
       </label>
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert">{error}</p>}
       {warnings.map((w) => (
-        <p key={w} className="text-[#9a3412]">{w}</p>
+        <p key={w} className="text-accent-700">{w}</p>
       ))}
       {entries.length > 0 && (
-        <ul className="divide-y divide-[#e3ebf4] border border-[#ccdcec]" data-testid="vip-document-entries">
+        <ul className="divide-y divide-line border border-line" data-testid="vip-document-entries">
           {entries.map((e, i) => {
             const best = e.candidates[0];
             const requestId = target[i] ?? '';
@@ -86,7 +86,7 @@ export const VipCableDocumentReader: React.FC<VipCableDocumentReaderProps> = ({ 
             return (
               <li key={`${e.fileName}-${e.index}`} className="space-y-2 px-3 py-2" data-testid="vip-document-entry">
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-semibold text-[#002f60]">{e.description}</span>
+                  <span className="font-semibold text-ink">{e.description}</span>
                   <span className="text-slate-600">{paramsSummary(e.params)}</span>
                   {e.lengthMeters != null && <span className="text-slate-500">{e.lengthMeters.toLocaleString()} m</span>}
                   {best ? <Badge tone={matchTone(best.matchPercent)}>Best match {best.matchPercent}%</Badge> : <Badge tone="neutral">No match</Badge>}

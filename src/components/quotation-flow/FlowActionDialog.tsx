@@ -160,7 +160,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
           <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>Cancel</button>
           <button
             type="button"
-            className={action === 'reject' ? 'eq-btn bg-[#f05335] border-[#f05335]' : 'eq-btn'}
+            className={action === 'reject' ? 'eq-btn bg-accent-500 border-accent-500' : 'eq-btn'}
             disabled={!ready || busy}
             onClick={() => void submit()}
             data-testid="flow-action-confirm"
@@ -176,7 +176,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
         </p>
       )}
       {isSend && routingFixed && (
-        <p className="text-[13px] text-[#002f60]" data-testid="flow-routing-fixed">
+        <p className="text-[13px] text-ink" data-testid="flow-routing-fixed">
           It goes back with the region and priority it was first sent with:{' '}
           <b>{MARKET_REGIONS.find((r) => r.value === region)?.label ?? 'No region'}</b>, <b>{prio === 'URGENT' ? 'Urgent' : 'Normal'}</b>. To change them, copy it to a new version.
         </p>
@@ -185,7 +185,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
         <div className="grid grid-cols-2 gap-3">
           <label className="text-[13px]">
             <span className="mb-1 block font-semibold">Region</span>
-            <select className="w-full border border-[#ccdcec] px-2 py-1.5" value={region} onChange={(e) => setRegion(e.target.value as MarketRegion)}>
+            <select className="w-full border border-line px-2 py-1.5" value={region} onChange={(e) => setRegion(e.target.value as MarketRegion)}>
               <option value="">Choose…</option>
               {MARKET_REGIONS.map((r) => (
                 <option key={r.value} value={r.value}>{r.label}</option>
@@ -194,7 +194,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
           </label>
           <label className="text-[13px]">
             <span className="mb-1 block font-semibold">Priority</span>
-            <select className="w-full border border-[#ccdcec] px-2 py-1.5" value={prio} onChange={(e) => setPrio(e.target.value as QuotationPriority)}>
+            <select className="w-full border border-line px-2 py-1.5" value={prio} onChange={(e) => setPrio(e.target.value as QuotationPriority)}>
               <option value="NORMAL">Normal</option>
               <option value="URGENT">Urgent</option>
             </select>
@@ -204,7 +204,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       {needsPerson && (
         <label className="block text-[13px]">
           <span className="mb-1 block font-semibold">Engineer</span>
-          <select className="w-full border border-[#ccdcec] px-2 py-1.5" value={targetUserId} onChange={(e) => setTargetUserId(e.target.value)}>
+          <select className="w-full border border-line px-2 py-1.5" value={targetUserId} onChange={(e) => setTargetUserId(e.target.value)}>
             <option value="">Choose…</option>
             {groupEngineersForPicker(engineers, { excludeUserId: action === 'delegate' ? holderUserId : null, marketRegion }).map((group) => (
               <optgroup key={group.label} label={group.label}>
@@ -221,7 +221,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       {isReject && (
         <label className="block text-[13px]">
           <span className="mb-1 block font-semibold">Reason (required)</span>
-          <select className="w-full border border-[#ccdcec] px-2 py-1.5" value={rejectReasonCode} onChange={(e) => setRejectReasonCode(e.target.value)} data-testid="flow-reject-reason">
+          <select className="w-full border border-line px-2 py-1.5" value={rejectReasonCode} onChange={(e) => setRejectReasonCode(e.target.value)} data-testid="flow-reject-reason">
             <option value="">Choose…</option>
             {rejectReasons.map((r) => (
               <option key={r.code} value={r.code}>{r.label}</option>
@@ -242,7 +242,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       {(needsComment || action === 'assign' || action === 'delegate' || action === 'release' || action === 'take' || action === 'resume' || action === 'return_to_box' || action === 'costing_complete' || isSend) && (
         <label className="block text-[13px]">
           <span className="mb-1 block font-semibold">Comment{needsComment ? ' (required)' : ' (optional)'}</span>
-          <textarea className="w-full border border-[#ccdcec] px-2 py-1.5" rows={4} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />
+          <textarea className="w-full border border-line px-2 py-1.5" rows={4} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />
         </label>
       )}
       {error && <p className="whitespace-pre-line border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700" role="alert">{error}</p>}

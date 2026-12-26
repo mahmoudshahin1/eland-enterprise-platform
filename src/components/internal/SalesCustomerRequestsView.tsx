@@ -31,13 +31,13 @@ export const SalesCustomerRequestsView: React.FC<SalesCustomerRequestsViewProps>
   return (
     <div className="space-y-6" data-testid="sales-customer-requests">
       <section aria-labelledby="sales-requests-heading" className="space-y-2">
-        <h2 id="sales-requests-heading" className="text-[15px] font-bold text-[#002f60]">
+        <h2 id="sales-requests-heading" className="text-[15px] font-bold text-ink">
           Requests ready for Sales{requests !== null ? ` (${requests})` : ''}
         </h2>
         <SalesWorkbench focusRequestId={focusRequestId} onStatusCounts={(c) => setRequests(c.all)} onOpenQuotation={onOpenQuotation} />
       </section>
       <section ref={cablesRef} aria-labelledby="sales-custom-cables-heading" className="space-y-2" data-testid="sales-custom-cables">
-        <h2 id="sales-custom-cables-heading" className="text-[15px] font-bold text-[#002f60]">
+        <h2 id="sales-custom-cables-heading" className="text-[15px] font-bold text-ink">
           Custom cables back from Costing{cables !== null ? ` (${cables})` : ''}
         </h2>
         <CustomCableQueue stage="sales" onStatusCounts={(c) => setCables(c.all)} />

@@ -159,17 +159,17 @@ export const BulkImportPanel: React.FC<CostingPanelProps> = ({ token, refresh, s
           <div key={label} className="flex items-center min-w-[110px] flex-1">
             <div className="flex flex-col items-center text-center w-full">
               <span
-                className={`w-8 h-8 rounded-none flex items-center justify-center text-sm font-bold ${
+                className={`w-8 h-8 rounded-chip flex items-center justify-center text-sm font-bold ${
                   i === step
-                    ? 'bg-[#0050a2] text-white'
+                    ? 'bg-brand-500 text-white'
                     : i < step
-                      ? 'bg-blue-100 text-[#0050a2]'
+                      ? 'bg-blue-100 text-brand-500'
                       : 'bg-slate-200 text-slate-500'
                 }`}
               >
                 {i + 1}
               </span>
-              <span className={`mt-1 text-[11px] leading-tight ${i === step ? 'text-[#0050a2] font-semibold' : 'text-slate-500'}`}>
+              <span className={`mt-1 text-[11px] leading-tight ${i === step ? 'text-brand-500 font-semibold' : 'text-slate-500'}`}>
                 {label}
               </span>
             </div>
@@ -185,7 +185,7 @@ export const BulkImportPanel: React.FC<CostingPanelProps> = ({ token, refresh, s
               {COSTING_BULK_IMPORT_OPTIONS.map((opt) => (
                 <label
                   key={opt.id}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-none cursor-pointer ${
+                  className={`flex items-center gap-3 px-3 py-2.5 rounded-field cursor-pointer ${
                     kind === opt.id ? 'bg-blue-50 border border-blue-400' : 'border border-transparent hover:bg-slate-50'
                   }`}
                 >
@@ -232,7 +232,7 @@ export const BulkImportPanel: React.FC<CostingPanelProps> = ({ token, refresh, s
 
       {step === 2 && (
         <CostingCard title="Upload File">
-          <label className="inline-flex items-center gap-2 px-4 py-2 border border-dashed border-slate-300 rounded-none cursor-pointer hover:bg-slate-50">
+          <label className="inline-flex items-center gap-2 px-4 py-2 border border-dashed border-slate-300 rounded-field cursor-pointer hover:bg-slate-50">
             <Upload className="h-4 w-4" />
             <span className="text-sm">{fileName || 'Choose Excel file…'}</span>
             <input
@@ -287,7 +287,7 @@ export const BulkImportPanel: React.FC<CostingPanelProps> = ({ token, refresh, s
             </CostingTable>
           )}
           {step === 5 && Array.isArray(batch.errors) && (batch.errors as unknown[]).length > 0 && (
-            <pre className="text-xs bg-red-50 p-3 rounded-none overflow-auto max-h-40">{JSON.stringify(batch.errors, null, 2)}</pre>
+            <pre className="text-xs bg-red-50 p-3 rounded-panel overflow-auto max-h-40">{JSON.stringify(batch.errors, null, 2)}</pre>
           )}
           {step === 6 && (
             <CostingBtn variant="primary" onClick={() => void apply()} disabled={busy || Number(batch.errorCount) > 0}>
