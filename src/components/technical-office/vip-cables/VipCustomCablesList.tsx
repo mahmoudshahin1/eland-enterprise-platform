@@ -33,7 +33,7 @@ export const VipCustomCablesList: React.FC<{ token: string; onOpen: (groupKey: s
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted" aria-hidden />
             <input
@@ -42,7 +42,7 @@ export const VipCustomCablesList: React.FC<{ token: string; onOpen: (groupKey: s
               onChange={(e) => list.setQuery(e.target.value)}
               placeholder="Inquiry, customer or request number"
               aria-label="Search VIP custom cables"
-              className="eq-input w-64 pl-8"
+              className="eq-input w-64 max-w-full pl-8"
             />
           </div>
           <button type="button" className="eq-btn2" onClick={() => void list.load()}>
