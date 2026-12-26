@@ -19,7 +19,18 @@ export const RowMenu: React.FC<{
 }> = ({ label, children, text, testId }) => {
   const [at, setAt] = useState<React.CSSProperties | null>(null);
   const box = useRef<HTMLSpanElement | null>(null);
+  const popup = useRef<HTMLDivElement | null>(null);
   const open = at !== null;
+
+  // The browser's top layer: no row, table or card can cover the popup or move it off its place.
+  useEffect(() => {
+    if (!open) return undefined;
+    const el = popup.current;
+    el?.showPopover?.();
+    return () => {
+      if (el?.isConnected) el.hidePopover?.();
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -55,11 +66,13 @@ export const RowMenu: React.FC<{
         {text ?? <MoreHorizontal className="h-4 w-4" aria-hidden />}
       </button>
       <div
+        ref={popup}
+        popover="manual"
         role="menu"
         aria-label={label}
         hidden={!open}
-        style={at ?? undefined}
-        className="fixed z-[60] min-w-[220px] rounded-field border border-line bg-white py-1 text-left shadow-overlay"
+        style={at ? { top: 'auto', bottom: 'auto', left: 'auto', ...at } : undefined}
+        className="fixed m-0 min-w-[220px] rounded-field border border-line bg-white py-1 text-left shadow-overlay"
         onClick={(e) => {
           // A file choice closes after the file is picked (onChange), not on the press that opens the file window.
           if ((e.target as HTMLElement).closest('button[role="menuitem"]')) setAt(null);
