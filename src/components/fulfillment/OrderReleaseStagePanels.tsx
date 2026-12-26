@@ -103,7 +103,9 @@ export function PoReviewPanel({
   onSave,
   onValidate,
   onReturn,
+  showMoney = true,
 }: {
+  showMoney?: boolean;
   detail: ReleaseDetail;
   canAct: boolean;
   busy: boolean;
@@ -132,7 +134,7 @@ export function PoReviewPanel({
           <label className="eq-label">PO number<input className="eq-input" value={po.poNumber} onChange={set('poNumber')} disabled={!canAct} /></label>
           <label className="eq-label">PO date<input type="date" className="eq-input" value={po.poDate} onChange={set('poDate')} disabled={!canAct} /></label>
           <label className="eq-label">Currency<input className="eq-input" value={po.poCurrency} onChange={set('poCurrency')} disabled={!canAct} /></label>
-          <label className="eq-label">PO value<input inputMode="decimal" className="eq-input tabular-nums" value={po.poValue} onChange={set('poValue')} disabled={!canAct} /></label>
+          {showMoney ? <label className="eq-label">PO value<input inputMode="decimal" className="eq-input tabular-nums" value={po.poValue} onChange={set('poValue')} disabled={!canAct} /></label> : null}
           <label className="eq-label col-span-2">PO quantity (km)<input inputMode="decimal" className="eq-input tabular-nums" value={po.poQuantityKm} onChange={set('poQuantityKm')} disabled={!canAct} /></label>
           <label className="eq-label col-span-2">Notes<textarea className="eq-input min-h-[56px]" value={po.poNote} onChange={set('poNote')} disabled={!canAct} /></label>
         </div>
@@ -146,11 +148,11 @@ export function PoReviewPanel({
         <div className="flex flex-wrap justify-between gap-2">
           <h3 className="eq-h2">PO vs. sales order</h3>
           <span className="eq-muted tabular-nums">
-            Order {money(f.totalValue, f.currency)} · {f.totalQuantityKm ?? '—'} km
+            Order {showMoney ? `${money(f.totalValue, f.currency)} · ` : ''}{f.totalQuantityKm ?? '—'} km
           </span>
         </div>
-        <ChecksTable checks={detail.checks.po} expectedLabel="Sales order" actualLabel="Purchase order" />
-        <p className="eq-muted">Value must be within 0.5 % and quantity within 1 % of the order. Save the PO to refresh the checks.</p>
+        <ChecksTable checks={showMoney ? detail.checks.po : detail.checks.po.filter((c) => c.code !== 'PO_VALUE')} expectedLabel="Sales order" actualLabel="Purchase order" />
+        <p className="eq-muted">{showMoney ? 'Value must be within 0.5 % and quantity' : 'Quantity must be'} within 1 % of the order. Save the PO to refresh the checks.</p>
         <AdvanceBar
           checks={detail.checks.po}
           label="Validate PO & send to Finance"
@@ -165,7 +167,7 @@ export function PoReviewPanel({
   );
 }
 
-export function FinanceReleasePanel({ detail, canAct, busy, onRelease, onReturn }: { detail: ReleaseDetail; canAct: boolean; busy: boolean; onRelease: (reason?: string) => void; onReturn: (reason: string) => void }) {
+export function FinanceReleasePanel({ detail, canAct, busy, onRelease, onReturn, showMoney = true }: { showMoney?: boolean; detail: ReleaseDetail; canAct: boolean; busy: boolean; onRelease: (reason?: string) => void; onReturn: (reason: string) => void }) {
   const fin = detail.finance;
   const f = detail.salesOrder.figures;
   // The server sends no credit figures to a reader who may not have them.
@@ -177,6 +179,7 @@ export function FinanceReleasePanel({ detail, canAct, busy, onRelease, onReturn 
         <ChecksTable checks={detail.checks.finance} expectedLabel="Needed" actualLabel="On file" />
         <AdvanceBar checks={detail.checks.finance} label="Release financially" busy={busy} canAct={canAct} onAdvance={onRelease} onReturn={onReturn} returnLabel="Return to PO review" />
       </section>
+      {showMoney ? (
       <section className="eq-card p-4 flex flex-col gap-1.5 text-[14px]">
         <h3 className="eq-h2">Customer finance figures</h3>
         {fin ? (
@@ -193,6 +196,7 @@ export function FinanceReleasePanel({ detail, canAct, busy, onRelease, onReturn 
           <p className="eq-muted">No figures for this customer. Finance enters them under Customer finance data on Order release; then refresh.</p>
         )}
       </section>
+      ) : null}
     </div>
   );
 }

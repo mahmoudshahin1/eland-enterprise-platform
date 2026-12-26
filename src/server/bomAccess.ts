@@ -36,11 +36,12 @@ export function canReadBom(actor: RequestActor): boolean {
 }
 
 /**
- * Owner decision, 24 Dec 2026: the BOM list and everything that names a cable's materials is closed to Sales. Planning, Finance and the other
- * roles that never needed it are not part of that decision; to close it to them too, answer `!canReadBom(actor)` here.
+ * Owner decision, 24 Dec 2026: the BOM list and everything that names a cable's materials is closed to Sales; the owner's later rule closes it
+ * to Planning too. Finance and the other roles that never needed it are not part of those decisions; to close it to them too, answer
+ * `!canReadBom(actor)` here.
  */
 export function bomClosedToSales(actor: RequestActor): boolean {
-  return flowActorRoles(actor).sales && !canReadBom(actor);
+  return (flowActorRoles(actor).sales || flowActorRoles(actor).planning) && !canReadBom(actor);
 }
 
 export const COSTS_REFUSED_MESSAGE = 'Costs and material prices are for Costing.';

@@ -5,6 +5,7 @@
  */
 import type { NextFunction, Request, Response } from 'express';
 import { decideAccess, isOpenPath, normalizeApiPath } from '../domain/accessPolicy';
+import { seesQuantitiesOnly, withoutMoney } from '../domain/planningView';
 import { resolveRequestActor, runWithRequestActor, type RequestActor } from './auth';
 import { customerMay, customerRightFor } from './customerPortalPermissions';
 import { getPrisma } from './db';
@@ -163,6 +164,11 @@ export function createAccessGate(options: AccessGateOptions = {}) {
         return res.status(answer.status).json({ error: answer.message, code: answer.status === 401 ? 'UNAUTHORIZED' : 'FORBIDDEN' });
       }
       const path = normalizeApiPath(req.path);
+      // Planning sees quantities only: every JSON answer to it leaves with its money fields empty, whichever route wrote it.
+      if (seesQuantitiesOnly([...(actor.roles ?? []), ...(actor.role ? [actor.role] : [])])) {
+        const send = res.json.bind(res);
+        res.json = (body: unknown) => send(body === undefined ? body : withoutMoney(JSON.parse(JSON.stringify(body))));
+      }
       if (actor.userType === 'customer') {
         const right = customerRightFor(req.method, path);
         if (right && !(await customerMay(actor, right))) return res.status(403).json({ error: `Customer portal permission required: ${right}`, code: 'FORBIDDEN' });

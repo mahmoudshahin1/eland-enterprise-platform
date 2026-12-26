@@ -5,6 +5,7 @@
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { issue } from '../platform/errors/domainError';
+import { seesQuantitiesOnly } from '../domain/planningView';
 import { hasPermission } from '../domain/rbacEngine';
 import { assertCanOpenAuditTrail, canWriteCommercialRecords } from './rbac';
 import type { RequestActor } from './auth';
@@ -59,6 +60,8 @@ export function releaseCapabilities(actor: RequestActor) {
     po: internal && hasPermission(actor, 'COMMERCIAL', 'INQUIRY', 'UPDATE') && canWriteCommercialRecords(actor),
     finance: internal && hasPermission(actor, 'FINANCE', 'COLLECTION', 'VIEW'),
     technical: internal && hasPermission(actor, 'PRODUCTION', 'ORDER', 'VIEW'),
+    // False for Planning: the answers carry no price or value, and the screen leaves their places out.
+    money: !seesQuantitiesOnly([...(actor.roles || []), actor.role || '']),
   };
 }
 

@@ -9,6 +9,7 @@
  * Carrier booking / bills of lading are not integrated (D365 / forwarder): the UI marks that as external.
  */
 import { Router } from 'express';
+import { seesQuantitiesOnly } from '../domain/planningView';
 import { resolveRequestActor } from './auth';
 import { getPrisma } from './db';
 
@@ -135,7 +136,9 @@ logisticsRouter.get('/overview', async (req, res) => {
       };
     });
 
+    const quantitiesOnly = seesQuantitiesOnly([...(actor.roles || []), actor.role || '']);
     res.json({
+      pricesHidden: quantitiesOnly,
       generatedAt: new Date().toISOString(),
       counts: {
         readyToBook: dispatch.filter((d) => d.dispatchStatus === 'READY_TO_BOOK').length,
@@ -143,14 +146,14 @@ logisticsRouter.get('/overview', async (req, res) => {
         awaitingRelease: dispatch.filter((d) => d.dispatchStatus === 'AWAITING_PRODUCTION_RELEASE').length,
         containerStudies: studies.length,
         drums: drumTotal,
-        freightRates: rates.length,
+        freightRates: quantitiesOnly ? 0 : rates.length,
       },
       dispatch,
       containerStudies: (studies as unknown as StudyRow[]).map(summarizeStudy),
       drumTypes: drumGroups
         .map((g) => ({ drumType: g.drumType || 'Unspecified', count: g._count._all }))
         .sort((a, b) => b.count - a.count),
-      freightRates: rates.map((r) => ({
+      freightRates: (quantitiesOnly ? [] : rates).map((r) => ({
         id: r.id,
         customerName: r.customer?.name ?? null,
         deliveryPoint: r.deliveryPoint,

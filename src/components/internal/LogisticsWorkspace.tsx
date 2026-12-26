@@ -22,6 +22,7 @@ type StudySummary = {
 };
 
 type Overview = {
+  pricesHidden?: boolean;
   counts: { readyToBook: number; planMissing: number; awaitingRelease: number; containerStudies: number; drums: number; freightRates: number };
   dispatch: Array<{
     salesOrderId: string;
@@ -129,11 +130,11 @@ export const LogisticsWorkspace: React.FC = () => {
           <StatCard size="compact" icon={Clock} label="In production release" value={data.counts.awaitingRelease} />
           <StatCard size="compact" icon={Container} label="Container studies" value={data.counts.containerStudies} />
           <StatCard size="compact" icon={Package} tone="copper" label="Drums in master" value={data.counts.drums} />
-          <StatCard size="compact" icon={Anchor} tone="honey" label="Freight rates" value={data.counts.freightRates} />
+          {data.pricesHidden ? null : <StatCard size="compact" icon={Anchor} tone="honey" label="Freight rates" value={data.counts.freightRates} />}
         </div>
       ) : null}
 
-      <Tabs label="Logistics sections" items={TABS.map((t) => ({ id: t.id, label: data ? `${t.label} ${t.count(data)}` : t.label }))} activeId={tab} onChange={(id) => setTab(id as Tab)} />
+      <Tabs label="Logistics sections" items={TABS.filter((t) => t.id !== 'rates' || !data?.pricesHidden).map((t) => ({ id: t.id, label: data ? `${t.label} ${t.count(data)}` : t.label }))} activeId={tab} onChange={(id) => setTab(id as Tab)} />
 
       {!data && !error ? <LoadingState text="Loading…" /> : null}
       {data && tab === 'dispatch' ? <DispatchQueue rows={data.dispatch} onOrder={openOrder} onInquiry={openInquiry} /> : null}

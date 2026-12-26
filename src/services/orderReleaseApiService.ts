@@ -26,6 +26,7 @@ export interface ReleaseCapabilities {
   view: boolean;
   po: boolean;
   finance: boolean;
+  money?: boolean;
   technical: boolean;
 }
 

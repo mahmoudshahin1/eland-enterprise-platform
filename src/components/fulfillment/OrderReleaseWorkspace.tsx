@@ -123,6 +123,8 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
   };
 
   const caps = queue?.capabilities;
+  // Planning sees quantities only.
+  const showMoney = caps?.money !== false;
   const rows = (queue?.rows || []).filter((r) => r.stage === stage);
   const id = detail?.salesOrder.id || '';
 
@@ -162,17 +164,17 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
       {!selected ? (
         <Table raised minWidth={760}>
           <THead>
-            <Tr><Th>Sales order</Th><Th>Customer</Th><Th numeric>Value</Th><Th>Quantity</Th><Th>Owner</Th><Th>In stage</Th><Th><span className="sr-only">Actions</span></Th></Tr>
+            <Tr><Th>Sales order</Th><Th>Customer</Th>{showMoney ? <Th numeric>Value</Th> : null}<Th>Quantity</Th><Th>Owner</Th><Th>In stage</Th><Th><span className="sr-only">Actions</span></Th></Tr>
           </THead>
           <TBody>
             {rows.length === 0 ? (
-              <Tr><Td colSpan={7}><span className="eq-muted">{queue ? 'Nothing waiting in this stage.' : 'Loading…'}</span></Td></Tr>
+              <Tr><Td colSpan={showMoney ? 7 : 6}><span className="eq-muted">{queue ? 'Nothing waiting in this stage.' : 'Loading…'}</span></Td></Tr>
             ) : (
               rows.map((r) => (
                 <Tr key={r.salesOrderId} tone={rowTone({ late: r.late, returned: Boolean(r.returnedReason) })}>
                   <Td><strong className="font-semibold">{r.salesOrderNumber}</strong><SalesOrderRevisionMarks salesOrderNumber={r.salesOrderNumber} revisionNo={r.revisionNo} amendmentPending={r.amendmentPending} />{r.returnedReason ? <div className="text-returned">Returned: {r.returnedReason}</div> : null}</Td>
                   <Td>{r.customerName}</Td>
-                  <Td numeric>{money(r.totalValue, r.currency)}</Td>
+                  {showMoney ? <Td numeric>{money(r.totalValue, r.currency)}</Td> : null}
                   <Td>{r.totalQuantityKm ?? '—'} km · {r.lineCount} lines</Td>
                   <Td>{r.owner}</Td>
                   <Td>
@@ -214,6 +216,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
           {detail.release.stage === 'PO_VALIDATION' ? (
             <PoReviewPanel
               detail={detail}
+              showMoney={showMoney}
               canAct={!!caps?.po}
               busy={busy}
               onSave={(po) => run('PO details saved.', () => savePo(token, id, po))}
@@ -223,6 +226,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
           ) : detail.release.stage === 'FINANCIAL_RELEASE' ? (
             <FinanceReleasePanel
               detail={detail}
+              showMoney={showMoney}
               canAct={!!caps?.finance}
               busy={busy}
               onRelease={(reason) => run('Released financially; production planning has it now.', () => releaseFinance(token, id, reason))}

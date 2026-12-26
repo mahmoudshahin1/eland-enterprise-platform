@@ -81,7 +81,14 @@ export const STAFF_RULES: readonly StaffRule[] = [
   { path: /^\/crm\/finance(\/|$)/, roles: FINANCE, message: 'Finance enters customer finance data.', readersMayWrite: true },
 
   // Freight figures: the container study hides them from the Technical Office, so these addresses do too.
-  { path: /^\/v2\/(shipment-cost-snapshots|container-study-results\/[^/]+\/shipment-cost-snapshot)(\/|$)/, roles: [...SALES, ...COSTING, ...PLANNING, ...FINANCE_MANAGER], message: 'Freight costs are not for your role.' },
+  { path: /^\/v2\/(shipment-cost-snapshots|container-study-results\/[^/]+\/shipment-cost-snapshot)(\/|$)/, roles: [...SALES, ...COSTING, ...FINANCE_MANAGER], message: 'Freight costs are not for your role.' },
+
+  // Priced documents, price lists and freight rates: Planning sees quantities only, and a file cannot be emptied of its prices.
+  {
+    path: /^\/(v2\/inquiries\/[^/]+\/quotation\/pdf|inquiries\/[^/]+\/export|v2\/(financial-offer-snapshots|customer-financial-offers|inquiries\/[^/]+\/(financial-offer-snapshot|customer-financial-offer)|shipping-cost-rates|customer-shipping-cost-rates)(\/.*)?|(commercial-pricing|market-prices|master\/commercial-pricing-rules)(\/.*)?)$/,
+    roles: [...SALES, ...TECHNICAL_OFFICE, ...COSTING, ...PROCUREMENT, ...FINANCE, ...MANAGEMENT],
+    message: 'Prices are not for your role.',
+  },
 
   // Costs and material prices.
   { path: /^\/costing(\/|$)/, roles: COSTING, message: COST_MESSAGE },

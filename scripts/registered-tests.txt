@@ -691,6 +691,7 @@ src/server/phase3bOrgBackfill.test.ts
 src/server/phase4AuthDelegationEscalation.test.ts
 src/server/planningFollow.db.test.ts
 src/server/planningWriteRoutes.db.test.ts
+src/server/planningNoPrices.routes.db.test.ts
 src/server/platform/settingsRegistry.test.ts
 src/server/pricingAlarmsApproveIssue.db.test.ts
 src/server/productionReadiness.test.ts
