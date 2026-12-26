@@ -50,6 +50,7 @@ src/components/customer/CustomerFinancialOfferPanel.dom.test.tsx
 src/components/customer/CustomerHomeHero.test.tsx
 src/components/customer/CustomerRequestStageTrack.dom.test.tsx
 src/components/customer/CustomerSendsRequest.dom.test.tsx
+src/components/customer/customerInquiryAccess.test.ts
 src/components/customer/customerInquiryChromeGuard.test.ts
 src/components/customer/customerInquiryDetailPresentation.test.ts
 src/components/customer/customerInquiryListPresentation.test.ts
@@ -186,7 +187,6 @@ src/components/ui/designLayer.test.tsx
 src/components/ui/pilot/DesignPreviewPage.dom.test.tsx
 src/components/ui/useUnsavedChangesGuard.dom.test.tsx
 src/components/ui/v2FoundationPrimitives.test.tsx
-src/components/v2/customer/v2CustomerInquiry.test.tsx
 src/domain/advarisIntegration.test.ts
 src/domain/approvedCableDrum.test.ts
 src/domain/approvedCableTds.test.ts

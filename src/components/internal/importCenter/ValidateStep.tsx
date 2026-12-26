@@ -1,13 +1,18 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Badge, Button, Select, Table, Td, TBody, Th, THead, Tr } from '../../ui';
+import { Download } from 'lucide-react';
+import { Badge, Button, Card, EmptyState, Select, Td, TBody, Th, THead, Tr } from '../../ui';
 import { downloadReport, getIssues, startValidate, type IssuesPage } from '../../../services/importCenterApiService';
 import { isBatchEditable } from './importCenterLogic';
-import { ErrorBanner, JobStatus, Pager, Section, Stat, errorMessage, type StepProps } from './shared';
+import { CardTable, Note } from '../masterData/MasterParts';
+import { sentence } from '../masterData/masterDataWords';
+import { JobStatus, Pager, Stat, errorMessage, type StepProps } from './shared';
+import { WizardPage } from './WizardPage';
 
 const PAGE_SIZE = 50;
 const SEVERITY_TONE = { ERROR: 'error', WARNING: 'warning', INFO: 'info' } as const;
 
-export const ValidateStep: React.FC<StepProps> = ({ token, batchId, detail, caps, watchJob, activeJob, goTo }) => {
+export const ValidateStep: React.FC<StepProps> = (props) => {
+  const { token, batchId, detail, caps, watchJob, activeJob, goTo } = props;
   const [data, setData] = useState<IssuesPage | null>(null);
   const [page, setPage] = useState(1);
   const [severity, setSeverity] = useState('');
@@ -45,105 +50,111 @@ export const ValidateStep: React.FC<StepProps> = ({ token, batchId, detail, caps
   const counts = data?.rowStatusCounts ?? {};
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
 
+  const csv = (kind: 'validation' | 'rejected', label: string) => (
+    <Button size="sm" variant="secondary" leadingIcon={Download} onClick={() => void downloadReport(token, batchId, kind).catch((e) => setError(errorMessage(e)))}>{label}</Button>
+  );
+  const pick = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLSelectElement>) => {
+    set(e.target.value);
+    setPage(1);
+  };
+
   return (
-    <div className="space-y-4">
-      <Section
-        title="Validate"
-        hint="Stages every mapped sheet on the server and checks each row. Nothing is written to the masters."
-        actions={
-          <>
-            {editable ? (
-              <Button size="sm" disabled={running} onClick={() => void onValidate()}>
-                {staged ? 'Re-run validation' : 'Run validation'}
-              </Button>
-            ) : null}
-            {staged ? (
-              <Button size="sm" variant="secondary" onClick={() => goTo('dryrun')}>
-                Continue to Dry Run
-              </Button>
-            ) : null}
-          </>
-        }
-      >
-        <ErrorBanner message={error} />
-        <JobStatus job={activeJob?.type === 'IMPORT_STAGE_SHEETS' ? activeJob : null} />
-        {!staged && !running ? <p className="text-[13px] text-slate-600">Not validated yet. Save the mapping, then run validation.</p> : null}
-        {staged ? (
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-6" data-testid="row-status-counts">
-            <Stat label="Source rows" value={total.toLocaleString('en-US')} />
-            <Stat label="Valid" value={(counts.VALID ?? 0).toLocaleString('en-US')} tone="success" />
-            <Stat label="Warnings" value={(counts.WARNING ?? 0).toLocaleString('en-US')} tone="warning" />
-            <Stat label="Errors" value={(counts.ERROR ?? 0).toLocaleString('en-US')} tone="error" />
-            <Stat label="Duplicates" value={(counts.DUPLICATE ?? 0).toLocaleString('en-US')} tone="warning" />
-            <Stat label="Skipped" value={(counts.SKIPPED ?? 0).toLocaleString('en-US')} />
-          </div>
-        ) : null}
-      </Section>
+    <WizardPage
+      step="validate"
+      props={props}
+      error={error}
+      hint="Stages every mapped sheet on the server and checks each row. Nothing is written to the masters."
+      actions={
+        <>
+          {staged ? <Button onClick={() => goTo('dryrun')}>Continue to Dry Run</Button> : null}
+          {editable ? <Button variant={staged ? 'secondary' : 'primary'} disabled={running} onClick={() => void onValidate()}>{staged ? 'Re-run validation' : 'Run validation'}</Button> : null}
+        </>
+      }
+    >
+      <JobStatus job={activeJob?.type === 'IMPORT_STAGE_SHEETS' ? activeJob : null} />
+      {!staged && !running ? <EmptyState title="Not validated yet." hint="Save the mapping, then run validation." /> : null}
+      {staged ? (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6" data-testid="row-status-counts">
+          <Stat label="Source rows" value={total} />
+          <Stat label="Valid" value={counts.VALID ?? 0} tone="success" />
+          <Stat label="Warnings" value={counts.WARNING ?? 0} tone="warning" />
+          <Stat label="Errors" value={counts.ERROR ?? 0} tone="error" />
+          <Stat label="Duplicates" value={counts.DUPLICATE ?? 0} tone="warning" />
+          <Stat label="Skipped" value={counts.SKIPPED ?? 0} />
+        </div>
+      ) : null}
 
       {staged ? (
-        <Section
+        <Card
           title="Validation issues"
-          actions={
-            <>
-              <Button size="sm" variant="secondary" onClick={() => void downloadReport(token, batchId, 'validation').catch((e) => setError(errorMessage(e)))}>
-                Validation CSV
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => void downloadReport(token, batchId, 'rejected').catch((e) => setError(errorMessage(e)))}>
-                Rejected rows CSV
-              </Button>
-            </>
+          flushBody
+          className="overflow-hidden"
+          action={
+            <div className="flex flex-wrap gap-2">
+              {csv('validation', 'Validation CSV')}
+              {csv('rejected', 'Rejected rows CSV')}
+            </div>
           }
         >
-          <div className="flex flex-wrap gap-2">
-            <Select aria-label="Filter by sheet" value={sheetId} onChange={(e) => { setSheetId(e.target.value); setPage(1); }}>
+          <div className="eq-panel-pad flex flex-wrap gap-2 pb-3.5">
+            <Select className="!w-auto" aria-label="Filter by sheet" value={sheetId} onChange={pick(setSheetId)}>
               <option value="">All sheets</option>
               {detail.sheets.filter((s) => s.action === 'IMPORT').map((s) => (
                 <option key={s.id} value={s.id}>{s.sheetName}</option>
               ))}
             </Select>
-            <Select aria-label="Filter by severity" value={severity} onChange={(e) => { setSeverity(e.target.value); setPage(1); }}>
+            <Select className="!w-auto" aria-label="Filter by severity" value={severity} onChange={pick(setSeverity)}>
               <option value="">All severities</option>
               {['ERROR', 'WARNING', 'INFO'].map((s) => (
-                <option key={s} value={s}>{s} ({data?.bySeverity[s] ?? 0})</option>
+                <option key={s} value={s}>{sentence(s)} ({data?.bySeverity[s] ?? 0})</option>
               ))}
             </Select>
-            <Select aria-label="Filter by code" value={code} onChange={(e) => { setCode(e.target.value); setPage(1); }}>
-              <option value="">All codes</option>
+            <Select className="!w-auto" aria-label="Filter by code" value={code} onChange={pick(setCode)}>
+              <option value="">All reasons</option>
               {(data?.byCode ?? []).map((c) => (
-                <option key={c.code} value={c.code}>{c.code} ({c.count})</option>
+                <option key={c.code} value={c.code}>{sentence(c.code)} ({c.count})</option>
               ))}
             </Select>
           </div>
-          <Table>
-            <THead>
-              <Tr>
-                <Th>Severity</Th>
-                <Th>Sheet</Th>
-                <Th>Row</Th>
-                <Th>Code</Th>
-                <Th>Field</Th>
-                <Th>Value</Th>
-                <Th>Message</Th>
-              </Tr>
-            </THead>
-            <TBody>
-              {(data?.issues ?? []).map((i) => (
-                <Tr key={i.id}>
-                  <Td><Badge tone={SEVERITY_TONE[i.severity] ?? 'neutral'}>{i.severity}</Badge></Td>
-                  <Td>{i.sheetName}</Td>
-                  <Td>{i.rowNumber ?? '-'}</Td>
-                  <Td><code className="text-[11px]">{i.code}</code></Td>
-                  <Td>{i.field ?? i.sourceColumn ?? '-'}</Td>
-                  <Td className="max-w-[12rem] truncate">{i.value ?? ''}</Td>
-                  <Td className="text-[12px]">{i.message}</Td>
+          {data && data.issues.length === 0 ? (
+            <div className="eq-panel-pad pt-0"><Note>No issues match these filters.</Note></div>
+          ) : (
+            <CardTable minWidth={960}>
+              <THead>
+                <Tr>
+                  <Th>Severity</Th>
+                  <Th>Sheet / Row</Th>
+                  <Th>Reason</Th>
+                  <Th>Field / Value</Th>
+                  <Th>Message</Th>
                 </Tr>
-              ))}
-            </TBody>
-          </Table>
-          {data && data.issues.length === 0 ? <p className="text-[13px] text-slate-600">No issues match these filters.</p> : null}
-          {data ? <Pager page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} /> : null}
-        </Section>
+              </THead>
+              <TBody>
+                {(data?.issues ?? []).map((i) => (
+                  <Tr key={i.id}>
+                    <Td><Badge tone={SEVERITY_TONE[i.severity] ?? 'neutral'}>{sentence(i.severity)}</Badge></Td>
+                    <Td>
+                      {i.sheetName}
+                      <span className="eq-muted block">Row {i.rowNumber ?? '-'}</span>
+                    </Td>
+                    <Td>{sentence(i.code)}</Td>
+                    <Td className="max-w-[14rem] break-words">
+                      {i.field ?? i.sourceColumn ?? '-'}
+                      {i.value ? <span className="eq-muted block">{i.value}</span> : null}
+                    </Td>
+                    <Td>{i.message}</Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </CardTable>
+          )}
+          {data ? (
+            <div className="border-t border-line px-[18px] py-3">
+              <Pager page={data.page} pageSize={data.pageSize} total={data.total} onPage={setPage} />
+            </div>
+          ) : null}
+        </Card>
       ) : null}
-    </div>
+    </WizardPage>
   );
 };

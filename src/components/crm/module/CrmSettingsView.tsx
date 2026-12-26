@@ -1,33 +1,36 @@
 import React, { useEffect, useState } from 'react';
+import { X } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { CRM_STAGE_LABELS, quarterOf, type CrmSettings } from '../../../domain/crmModule';
 import { crmApi } from '../../../services/crmModuleApiService';
-import { Btn, Card, ErrorLine, field, lbl, td, th } from './crmUi';
+import { Button, Card, ErrorState, Field, Input, LoadingState, Table, TBody, Td, Th, THead, Tr } from '../../ui';
+import { TABLE_IN_CARD } from './crmUi';
+import { CrmPage, type CrmNav } from './CrmPage';
 
 const OPEN = ['QUALIFYING', 'TECHNICAL_REVIEW', 'QUOTING', 'NEGOTIATION'] as const;
 
-function ListEditor({ label, values, onChange }: { label: string; values: string[]; onChange: (v: string[]) => void }) {
+function ListEditor({ label, values, onChange, onSave }: { label: string; values: string[]; onChange: (v: string[]) => void; onSave: () => void }) {
   const [add, setAdd] = useState('');
+  const id = `add-${label.toLowerCase().replace(/\W+/g, '-')}`;
   return (
-    <div className="space-y-2">
-      <h3 className="text-[13px] font-bold text-brand-500">{label.toUpperCase()}</h3>
-      <div className="flex flex-wrap gap-2">
+    <Card title={label} action={<Button size="sm" variant="secondary" onClick={onSave}>Save settings</Button>}>
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label={`Add to ${label}`} htmlFor={id} className="min-w-[180px] flex-1"><Input id={id} value={add} onChange={(e) => setAdd(e.target.value)} /></Field>
+        <Button variant="secondary" disabled={!add.trim() || values.includes(add.trim())} onClick={() => { onChange([...values, add.trim()]); setAdd(''); }}>Add</Button>
+      </div>
+      <ul className="mt-3 divide-y divide-line text-[14px]">
         {values.map((v) => (
-          <span key={v} className="inline-flex items-center gap-1 bg-brand-50 px-2 py-1 text-sm text-brand-700">
-            {v}
-            <button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))} className="text-accent-700">×</button>
-          </span>
+          <li key={v} className="flex items-center justify-between gap-3 py-1.5">
+            <span className="font-medium">{v}</span>
+            <Button size="sm" variant="tertiary" className="!px-2" aria-label={`Remove ${v}`} onClick={() => onChange(values.filter((x) => x !== v))}><X className="h-4 w-4" aria-hidden /></Button>
+          </li>
         ))}
-      </div>
-      <div className="flex gap-2">
-        <input className={field} value={add} onChange={(e) => setAdd(e.target.value)} aria-label={`Add to ${label}`} />
-        <Btn kind="secondary" disabled={!add.trim() || values.includes(add.trim())} onClick={() => { onChange([...values, add.trim()]); setAdd(''); }}>Add</Btn>
-      </div>
-    </div>
+      </ul>
+    </Card>
   );
 }
 
-export function CrmSettingsView() {
+export function CrmSettingsView({ nav }: { nav: CrmNav }) {
   const { jwtToken } = useAuth();
   const [s, setS] = useState<CrmSettings | null>(null);
   const [rules, setRules] = useState<Array<{ key: string; when: string; then: string }>>([]);
@@ -43,11 +46,10 @@ export function CrmSettingsView() {
     crmApi.quotas(jwtToken, period).then((r) => setQuotas(r.quotas.map((q) => ({ ownerName: q.ownerName, amount: String(q.amount) })))).catch(() => setQuotas([]));
   }, [jwtToken, period]);
 
-  if (!s) return <ErrorLine error={error} />;
 
   const save = async () => {
     try {
-      const r = await crmApi.saveSettings(jwtToken, s);
+      const r = await crmApi.saveSettings(jwtToken, s!);
       setS(r.settings);
       setMsg('Settings saved.');
       setError(null);
@@ -67,64 +69,73 @@ export function CrmSettingsView() {
   };
 
   return (
-    <div className="space-y-4">
-      <ErrorLine error={error} />
-      {msg ? <p className="border border-line bg-brand-50 p-2 text-sm">{msg}</p> : null}
-      <Card title="Stages" actions={<Btn onClick={() => void save()}>Save settings</Btn>}>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
-            <thead><tr><th className={th}>Stage</th><th className={th}>Default probability %</th><th className={th}>Idle alert after (days)</th></tr></thead>
-            <tbody>
-              {OPEN.map((k) => (
-                <tr key={k}>
-                  <td className={td}>{CRM_STAGE_LABELS[k]}</td>
-                  <td className={td}><input className={`${field} w-24`} inputMode="numeric" aria-label={`${CRM_STAGE_LABELS[k]} probability`} value={s.stages[k].probability} onChange={(e) => setS({ ...s, stages: { ...s.stages, [k]: { ...s.stages[k], probability: Math.max(0, Math.min(100, Number(e.target.value) || 0)) } } })} /></td>
-                  <td className={td}><input className={`${field} w-24`} inputMode="numeric" aria-label={`${CRM_STAGE_LABELS[k]} idle days`} value={s.stages[k].idleDays ?? ''} onChange={(e) => setS({ ...s, stages: { ...s.stages, [k]: { ...s.stages[k], idleDays: Number(e.target.value) > 0 ? Number(e.target.value) : null } } })} /></td>
-                </tr>
-              ))}
-              <tr><td className={td}>Won / Lost</td><td className={td}>100 / 0 (fixed)</td><td className={td}>—</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </Card>
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Card title="Lists">
-          <div className="space-y-4 p-4">
-            <ListEditor label="Lost reasons" values={s.lossReasons} onChange={(v) => setS({ ...s, lossReasons: v })} />
-            <ListEditor label="Competitors" values={s.competitors} onChange={(v) => setS({ ...s, competitors: v })} />
-            <Btn onClick={() => void save()}>Save settings</Btn>
+    <CrmPage nav={nav} section="settings" title="Settings" description="Stages, lists, automation and quotas of the CRM">
+      {error ? <ErrorState title={error} /> : null}
+      {msg ? <p role="status" className="rounded-field border border-line bg-tint px-4 py-2.5 text-[14px] text-ink">{msg}</p> : null}
+      {!s ? (error ? null : <LoadingState text="Loading…" />) : (
+        <>
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+            <Card title="Stages" action={<Button size="sm" onClick={() => void save()}>Save settings</Button>} flushBody>
+              <Table className={TABLE_IN_CARD} minWidth={480}>
+                <THead><Tr><Th>Stage</Th><Th>Default probability %</Th><Th>Idle alert after (days)</Th></Tr></THead>
+                <TBody>
+                  {OPEN.map((k) => (
+                    <Tr key={k}>
+                      <Td className="font-medium">{CRM_STAGE_LABELS[k]}</Td>
+                      <Td><span className="block w-24"><Input inputMode="numeric" aria-label={`${CRM_STAGE_LABELS[k]} probability`} value={s.stages[k].probability} onChange={(e) => setS({ ...s, stages: { ...s.stages, [k]: { ...s.stages[k], probability: Math.max(0, Math.min(100, Number(e.target.value) || 0)) } } })} /></span></Td>
+                      <Td><span className="block w-24"><Input inputMode="numeric" aria-label={`${CRM_STAGE_LABELS[k]} idle days`} value={s.stages[k].idleDays ?? ''} onChange={(e) => setS({ ...s, stages: { ...s.stages, [k]: { ...s.stages[k], idleDays: Number(e.target.value) > 0 ? Number(e.target.value) : null } } })} /></span></Td>
+                    </Tr>
+                  ))}
+                  <Tr><Td>Won / Lost</Td><Td>100 / 0 (fixed)</Td><Td>—</Td></Tr>
+                </TBody>
+              </Table>
+            </Card>
+            <Card title="Quotas" action={<Button size="sm" variant="secondary" onClick={() => void saveQuotas()}>Save quotas</Button>}>
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <Field label="Quarter" htmlFor="quota-quarter" className="w-32"><Input id="quota-quarter" value={period} onChange={(e) => setPeriod(e.target.value)} /></Field>
+                <Button variant="secondary" onClick={() => setQuotas([...quotas, { ownerName: '', amount: '' }])}>+ Add salesperson</Button>
+              </div>
+              {quotas.length ? (
+                <div className="mt-4 space-y-2">
+                  <p className="grid grid-cols-[minmax(0,1fr)_120px] gap-2 text-[13px] font-semibold text-muted sm:grid-cols-[minmax(0,1fr)_160px]" aria-hidden><span>Salesperson</span><span>USD</span></p>
+                  {quotas.map((q, i) => (
+                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_120px] gap-2 sm:grid-cols-[minmax(0,1fr)_160px]">
+                      <Input value={q.ownerName} placeholder="Salesperson (as shown as opportunity owner)" aria-label="Salesperson" onChange={(e) => setQuotas(quotas.map((x, j) => (j === i ? { ...x, ownerName: e.target.value } : x)))} />
+                      <Input value={q.amount} inputMode="decimal" placeholder="USD" aria-label="Quota" onChange={(e) => setQuotas(quotas.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </Card>
           </div>
-        </Card>
-        <Card title="Automation">
-          <div className="space-y-2 p-4 text-sm">
-            {rules.map((r) => (
-              <label key={r.key} className="flex items-start gap-2 border-t border-brand-50 pt-2">
-                <input type="checkbox" checked={s.automation[r.key] !== false} onChange={(e) => setS({ ...s, automation: { ...s.automation, [r.key]: e.target.checked } })} />
-                <span><strong>When</strong> {r.when} <strong>then</strong> {r.then}</span>
-              </label>
-            ))}
-            <p className="text-xs text-slate-600">Rules run when someone presses “Update from inquiries & quotations” on the CRM dashboard. They only change CRM records.</p>
-            <Btn onClick={() => void save()}>Save settings</Btn>
-          </div>
-        </Card>
-      </div>
-      <Card title="Quotas" actions={<label className={`${lbl} flex-row items-center gap-2`}>Quarter<input className={`${field} w-28`} value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Quarter" /></label>}>
-        <div className="space-y-2 p-4">
-          {quotas.map((q, i) => (
-            <div key={i} className="flex gap-2">
-              <input className={`${field} flex-1`} value={q.ownerName} placeholder="Salesperson (as shown as opportunity owner)" aria-label="Salesperson" onChange={(e) => setQuotas(quotas.map((x, j) => (j === i ? { ...x, ownerName: e.target.value } : x)))} />
-              <input className={`${field} w-40`} value={q.amount} inputMode="decimal" placeholder="USD" aria-label="Quota" onChange={(e) => setQuotas(quotas.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
+
+          <section aria-label="Lists" className="space-y-3">
+            <h2 className="eq-h2">Lists</h2>
+            <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+              <ListEditor label="Lost reasons" values={s.lossReasons} onChange={(v) => setS({ ...s, lossReasons: v })} onSave={() => void save()} />
+              <ListEditor label="Competitors" values={s.competitors} onChange={(v) => setS({ ...s, competitors: v })} onSave={() => void save()} />
             </div>
-          ))}
-          <div className="flex gap-2"><Btn kind="secondary" onClick={() => setQuotas([...quotas, { ownerName: '', amount: '' }])}>+ Add salesperson</Btn><Btn onClick={() => void saveQuotas()}>Save quotas</Btn></div>
-        </div>
-      </Card>
-      <Card title="Access and integrations">
-        <div className="space-y-1 p-4 text-sm">
-          <p>Who can use the CRM follows the existing role permission for commercial inquiries. Finance data can be entered only by users with the Finance permission.</p>
-          <p>Microsoft 365 (mail and calendar) and D365 F&O are not connected yet: activities, campaign results and credit figures are entered here or uploaded from Excel until then.</p>
-        </div>
-      </Card>
-    </div>
+          </section>
+
+          <Card title="Automation" action={<Button size="sm" variant="secondary" onClick={() => void save()}>Save settings</Button>}>
+            <div className="divide-y divide-line text-[14px]">
+              {rules.map((r) => (
+                <label key={r.key} className="flex items-start gap-2.5 py-2.5 first:pt-0">
+                  <input type="checkbox" className="mt-1" checked={s.automation[r.key] !== false} onChange={(e) => setS({ ...s, automation: { ...s.automation, [r.key]: e.target.checked } })} />
+                  <span><strong>When</strong> {r.when} <strong>then</strong> {r.then}</span>
+                </label>
+              ))}
+            </div>
+            <p className="eq-muted mt-2">Rules run when someone presses “Update from inquiries & quotations” on the CRM dashboard. They only change CRM records.</p>
+          </Card>
+          <Card title="Access and integrations">
+            <div className="space-y-1.5 text-[14px]">
+              <p>Who can use the CRM follows the existing role permission for commercial inquiries. Finance data can be entered only by users with the Finance permission.</p>
+              <p>Microsoft 365 (mail and calendar) and D365 F&O are not connected yet: activities, campaign results and credit figures are entered here or uploaded from Excel until then.</p>
+            </div>
+          </Card>
+        </>
+      )}
+    </CrmPage>
   );
 }

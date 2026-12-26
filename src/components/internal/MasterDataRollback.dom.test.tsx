@@ -23,9 +23,12 @@ describe('Master Data: rollback of an import', { skip }, () => {
       if (call.url === '/api/master/imports/IMP-BOM-1/rollback' && call.method === 'POST') return { body: { batchNumber: 'IMP-BOM-1', rolledBack: true, ...answer } };
       return undefined;
     });
-    window.confirm = () => true;
     ui = await mount(<MasterDataHub />, '/internal/master-data');
     await ui.click(ui.button('Rollback'));
+    // The question is a dialog of the app: nothing is sent before its answer.
+    assert.match(ui.byTestId('import-rollback-dialog').textContent ?? '', /Rollback import IMP-BOM-1\? Later edits will be preserved as conflicts\./);
+    assert.ok(!dom.calls.some((c) => c.method === 'POST' && c.url.endsWith('/rollback')), 'nothing is sent before the yes');
+    await ui.click(ui.button('Rollback', ui.byTestId('import-rollback-dialog')));
     assert.ok(dom.calls.some((c) => c.method === 'POST' && c.url.endsWith('/IMP-BOM-1/rollback')), 'the rollback was sent');
     return ui;
   };

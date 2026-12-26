@@ -195,10 +195,9 @@ describe('item 9.5: calmer tables', () => {
     assert.match(html, /<td class="eq-num text-ink">1,000<\/td>/);
   });
 
-  it('the three registers use it without styling a table of their own', () => {
+  it('the registers use it without styling a table of their own', () => {
     const files = [
       'src/components/inquiry-quotation/CommercialInquiryList.tsx',
-      'src/components/v2/customer/V2CustomerQuotationsPage.tsx',
       'src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx',
     ];
     for (const file of files) {
@@ -208,7 +207,6 @@ describe('item 9.5: calmer tables', () => {
       assert.ok(!/<thead className=/.test(src), `${file} has no own header styling`);
     }
     assert.match(read(files[0]), /stage=\{inquiryRowStage\(row\)\}/);
-    assert.match(read(files[1]), /<Td numeric>/);
   });
 });
 

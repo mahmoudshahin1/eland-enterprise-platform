@@ -6,7 +6,6 @@ import {
   focusedHomeTab,
   isFocusedWorkspaceUser,
   isInternalTabAllowed,
-  isV2PlatformAllowed,
   normalizeRoleCodes,
   orderReleaseStageForRoles,
   RETIRED_INTERNAL_TABS,
@@ -23,13 +22,12 @@ const ALL: InternalNavTab[] = [
 const visible = (roles: string[]) => ALL.filter((tab) => isInternalTabAllowed(tab, roles));
 
 describe('internalNavPolicy: one menu per role', () => {
-  it('Sales (rep and manager): no Technical Office, Costing, Audit Trail, Department Workspaces or V2 (items 26, 28)', () => {
+  it('Sales (rep and manager): no Technical Office, Costing, Audit Trail or Department Workspaces (items 26, 28)', () => {
     for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER']) {
       assert.deepEqual(visible([role]), ['overview', 'sales_quotations', 'sales_orders', 'crm', 'customer_service', 'order_release'], role);
       for (const tab of ['technical_office', 'costing_pricing', 'audit_trail', 'departments', 'master_data', 'reports_analytics'] as const) {
         assert.equal(isInternalTabAllowed(tab, [role]), false, `${role} must not reach ${tab}`);
       }
-      assert.equal(isV2PlatformAllowed([role]), false);
       // R5: the Sales dashboard is the first part of the Sales home page (/internal); its own page is retired.
       assert.equal(isInternalTabAllowed('sales_dashboard', [role]), false, `${role}: the Sales dashboard is on the home page`);
     }
@@ -66,7 +64,6 @@ describe('internalNavPolicy: one menu per role', () => {
     assert.equal(allowedInternalTabs(['CUSTOM_ROLE']), null);
     assert.equal(isFocusedWorkspaceUser(['CUSTOM_ROLE']), false);
     assert.equal(isFocusedWorkspaceUser(['SALES_MANAGER']), true);
-    assert.equal(isV2PlatformAllowed(['COSTING_USER', 'SYSTEM_ADMINISTRATOR']), true);
   });
 
   it('reads role codes written with spaces or dashes', () => {

@@ -1,6 +1,8 @@
 import React from 'react';
+import type { CrmStage } from '../../../domain/crmDomain';
+import type { BadgeTone } from '../../ui';
 
-/** Shared look for the CRM module (Energya square-corner style). */
+/** What only the CRM has: money in thousands, its dates, the words and tones of its states, and bars that carry money. */
 export const money = (v: number | null | undefined, currency = 'USD') =>
   v == null ? '—' : `${currency} ${Math.round(v).toLocaleString()}`;
 export const moneyK = (v: number | null | undefined) => (v == null ? '—' : `USD ${Math.round(v / 1000).toLocaleString()}k`);
@@ -9,82 +11,95 @@ export const day = (s: string | null | undefined) =>
 export const dayTime = (s: string | null | undefined) =>
   s ? new Date(s).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
 
-export const STAGE_COLOR: Record<string, string> = {
-  QUALIFYING: '#99b9da',
-  TECHNICAL_REVIEW: '#3373b5',
-  QUOTING: '#0050a2',
-  NEGOTIATION: '#003d7c',
-  WON: '#f05335',
-  LOST: '#ccdcec',
+/** A stored state in plain words: "TENDER_OPEN" reads "Tender open". */
+export const words = (code: string) => {
+  const s = code.replace(/_/g, ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
-export const field = 'border border-line-strong px-3 py-2 text-sm bg-white text-ink min-w-0';
-export const lbl = 'flex flex-col gap-1 text-xs text-brand-700';
+export const STAGES: CrmStage[] = ['QUALIFYING', 'TECHNICAL_REVIEW', 'QUOTING', 'NEGOTIATION', 'WON', 'LOST'];
 
-export function Btn({ kind = 'primary', className = '', ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'primary' | 'secondary' | 'accent' | 'link' }) {
-  const k =
-    kind === 'primary'
-      ? 'bg-brand-500 text-white border-brand-500 hover:bg-brand-400'
-      : kind === 'accent'
-        ? 'bg-accent-500 text-black border-accent-500'
-        : kind === 'link'
-          ? 'border-transparent text-brand-500 underline-offset-2 hover:underline px-1'
-          : 'bg-white text-brand-500 border-brand-500 hover:bg-brand-50';
-  return <button type="button" {...p} className={`border px-3 py-2 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${k} ${className}`} />;
+export const STAGE_TONE: Record<string, BadgeTone> = {
+  QUALIFYING: 'neutral',
+  TECHNICAL_REVIEW: 'info',
+  QUOTING: 'info',
+  NEGOTIATION: 'warning',
+  WON: 'success',
+  LOST: 'neutral',
+};
+
+/** The customer's credit (the status Finance's figures give): red past the limit or past due, amber close to it. */
+export const CREDIT_TONE: Record<string, BadgeTone> = {
+  OK: 'success',
+  NEAR_LIMIT: 'near',
+  OVER_LIMIT: 'late',
+  OVERDUE: 'late',
+  UNKNOWN: 'neutral',
+};
+
+/** Red past its date, amber on the day itself, nothing for a date still ahead. */
+export function dueTone(dueAt: string | null | undefined, now = new Date()): BadgeTone | null {
+  if (!dueAt) return null;
+  const due = new Date(dueAt);
+  // The day first, as the server counts "Overdue": an activity logged with a date only stands at midnight.
+  if (due.toDateString() === now.toDateString()) return 'near';
+  return due.getTime() < now.getTime() ? 'late' : null;
 }
 
-export function Card({ title, actions, children, className = '', accent }: { title?: React.ReactNode; actions?: React.ReactNode; children: React.ReactNode; className?: string; accent?: string }) {
-  return (
-    <section className={`border border-line bg-white min-w-0 ${className}`} style={accent ? { borderTop: `4px solid ${accent}` } : undefined}>
-      {title || actions ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-          {title ? <h2 className="text-[13px] font-bold text-brand-500">{title}</h2> : <span />}
-          {actions}
-        </div>
-      ) : null}
-      {children}
-    </section>
-  );
-}
+/** A table that stands inside a card: the card already draws the frame. */
+export const TABLE_IN_CARD = 'mt-3 !border-0 !shadow-none';
+/** Key facts in a narrow card: two columns at most, whatever the screen is. */
+export const NARROW_FACTS = '[&>dl]:!grid-cols-1 min-[420px]:[&>dl]:!grid-cols-2';
 
-export function Kpi({ label, value, hint, color = '#0050a2', onClick }: { label: string; value: React.ReactNode; hint?: React.ReactNode; color?: string; onClick?: () => void }) {
-  const C = onClick ? 'button' : 'div';
-  return (
-    <C type={onClick ? 'button' : undefined} onClick={onClick} className="border border-line bg-white p-3 text-left" style={{ borderTop: `4px solid ${color}` }}>
-      <span className="block text-xs text-muted">{label}</span>
-      <span className="block text-2xl text-ink">{value}</span>
-      {hint ? <span className="block text-xs text-slate-700">{hint}</span> : null}
-    </C>
-  );
-}
+const BAR_COLOUR = { brand: 'bg-brand-500', won: 'bg-success-500' } as const;
 
-export function Chip({ children, bg = '#eef4fa', fg = '#003d7c' }: { children: React.ReactNode; bg?: string; fg?: string }) {
+/** A thin bar that shows a share; the figure always stands beside it in words. */
+export function Bar({ pct, colour = 'brand' }: { pct: number; colour?: keyof typeof BAR_COLOUR }) {
   return (
-    <span className="inline-block whitespace-nowrap px-2 py-0.5 text-[11px] font-semibold" style={{ background: bg, color: fg }}>
-      {children}
+    <span className="block h-2 w-full overflow-hidden rounded-[5px] bg-brand-50" aria-hidden>
+      <span className={`block h-2 rounded-[5px] ${BAR_COLOUR[colour]}`} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
     </span>
   );
 }
 
-export function ErrorLine({ error }: { error: string | null }) {
-  return error ? (
-    <p role="alert" className="border border-red-200 bg-red-50 p-2 text-sm text-red-700">
-      {error}
-    </p>
-  ) : null;
+export interface MoneyBarRow {
+  key: string;
+  label: React.ReactNode;
+  value: number;
+  /** What stands at the end of the line; the value in thousands when it is left out. */
+  text?: React.ReactNode;
+  onPick?: () => void;
 }
 
-export function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="p-6 text-center text-sm text-slate-600">{children}</p>;
-}
-
-export function Bar({ pct, color = '#0050a2' }: { pct: number; color?: string }) {
+/** The shape of the shared BarList, for amounts of money: the shared one writes plain counts. */
+export function MoneyBars({ rows }: { rows: MoneyBarRow[] }) {
+  const top = Math.max(1, ...rows.map((r) => r.value));
   return (
-    <span className="block h-2 w-full bg-brand-50">
-      <span className="block h-2" style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: color }} />
-    </span>
+    <ul className="space-y-3">
+      {rows.map((r) => {
+        const body = (
+          <>
+            <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <span className="min-w-0 font-medium text-ink">{r.label}</span>
+              <span className="font-semibold tabular-nums text-ink">{r.text ?? moneyK(r.value)}</span>
+            </span>
+            <span className="mt-1.5 block">
+              <Bar pct={(100 * r.value) / top} />
+            </span>
+          </>
+        );
+        return (
+          <li key={r.key} className="text-[14px]">
+            {r.onPick ? (
+              <button type="button" onClick={r.onPick} className="block w-full rounded-field text-start hover:text-brand-500">
+                {body}
+              </button>
+            ) : (
+              body
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
-
-export const th = 'p-2 text-left text-xs font-semibold text-brand-700 bg-brand-50 whitespace-nowrap';
-export const td = 'p-2 align-top border-t border-line';

@@ -12,7 +12,6 @@ import {
   FileUp,
   History,
   Inbox,
-  LayoutGrid,
   LifeBuoy,
   PackageCheck,
   ShoppingCart,
@@ -40,7 +39,6 @@ const ICONS: Record<InternalMenuIcon, React.ElementType> = {
   master_data: FileUp,
   audit_trail: History,
   administration: Users,
-  v2: LayoutGrid,
 };
 
 /** The internal menu entries, grouped under their section titles (also shown beside the Costing navigation). */

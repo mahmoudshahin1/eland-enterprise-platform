@@ -1,5 +1,5 @@
 import type { InternalPortalTab, ModulePermissions } from '../types';
-import { isInternalTabAllowed, isV2PlatformAllowed, type InternalNavTab } from '../domain/internalNavPolicy';
+import { isInternalTabAllowed, type InternalNavTab } from '../domain/internalNavPolicy';
 import { isInternalNavItemHidden } from '../domain/technicalOfficeHiddenModules';
 import { flowActorRoles, type FlowActorRoles } from '../domain/quotationFlow';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath, normalizeAppPath } from './shellRoutes';
@@ -28,8 +28,7 @@ export type InternalMenuIcon =
   | 'logistics'
   | 'master_data'
   | 'audit_trail'
-  | 'administration'
-  | 'v2';
+  | 'administration';
 
 export interface InternalMenuItem {
   key: string;
@@ -106,9 +105,6 @@ export function internalMenuItems(roles: readonly string[], has: (key: keyof Mod
   const items = ENTRIES.filter(
     (e) => !isInternalNavItemHidden(e.tab, roles) && isInternalTabAllowed(e.tab as InternalNavTab, roles) && e.allowed({ has, flow })
   ).map(({ allowed: _allowed, salesLabel, ...e }) => ({ ...e, label: (isSalesStaff({ roles }) && salesLabel) || e.label, path: e.path || internalPathForTab(e.tab) }));
-  if (isV2PlatformAllowed(roles)) {
-    items.push({ key: 'v2', tab: 'overview', label: 'V2 Platform', group: 'Administration', icon: 'v2', path: '/v2' });
-  }
   return items;
 }
 

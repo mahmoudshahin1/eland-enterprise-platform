@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { COIL_TYPES, COIL_TYPE_LABEL, type PackingRule } from '../../../domain/packing/packingTypes';
-import { Badge, dateOnly, Field, inputClass, str, TextInput, textOrNull } from './PackingFields';
+import { Plus } from 'lucide-react';
+import { Badge, Button, Card, TBody, Td, Th, THead, Tr } from '../../ui';
+import { CardTable, CardTools, FieldGroup, FormDialog, Note, SearchInput } from '../masterData/MasterParts';
+import { CheckInput, dateOnly, SelectInput, str, TextInput, textOrNull } from './PackingFields';
 import type { PackingMaster } from './packingMasterApi';
 
 /**
@@ -28,17 +31,26 @@ function formOf(r: PackingRule): typeof blank {
 export const PackingRulesSection: React.FC<{
   master: PackingMaster;
   busy: boolean;
+  /** The last refusal, and whether this section's form is open to show it. */
+  error: string | null;
+  onForm: (open: boolean) => void;
   onAdd: (body: Record<string, unknown>) => Promise<boolean>;
   onReplace: (id: string, body: Record<string, unknown>) => Promise<boolean>;
   onClose: (id: string) => Promise<boolean>;
-}> = ({ master, busy, onAdd, onReplace, onClose }) => {
+}> = ({ master, busy, error, onForm, onAdd, onReplace, onClose }) => {
   const canEdit = master.access.canEdit;
   const [showClosed, setShowClosed] = useState(false);
   const [filter, setFilter] = useState('');
-  const [form, setForm] = useState<{ id: string | null; f: typeof blank } | null>(null);
+  const [form, setForm] = useState<{ id: string | null; name: string; start: typeof blank; f: typeof blank } | null>(null);
+  const show = (next: typeof form) => {
+    setForm(next);
+    onForm(next !== null);
+  };
   const isOpen = (r: PackingRule) => !r.validTo || Date.parse(r.validTo) > Date.now();
   const rules = master.rules.filter((r) => (showClosed || isOpen(r)) && (!filter || `${r.sizeLabel} ${r.item?.code ?? r.drumCode ?? ''} ${r.family ?? ''}`.toLowerCase().includes(filter.toLowerCase())));
   const set = (k: keyof typeof blank) => (v: string) => setForm((s) => (s ? { ...s, f: { ...s.f, [k]: v } } : s));
+
+  const nameOf = (r: PackingRule) => `${r.sizeLabel ?? ''} ${r.item?.code ?? r.drumCode ?? ''}`;
 
   const submit = async () => {
     if (!form) return;
@@ -56,92 +68,103 @@ export const PackingRulesSection: React.FC<{
       note: textOrNull(f.note),
     };
     const ok = form.id ? await onReplace(form.id, body) : await onAdd(body);
-    if (ok) setForm(null);
+    if (ok) show(null);
   };
 
   return (
-    <section className="space-y-2 border border-line bg-white p-3" data-testid="packing-rules" aria-label="Packing rules">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-bold text-brand-500">Packing rules ({master.rules.filter(isOpen).length} open)</h3>
-        <div className="flex flex-wrap items-center gap-3">
-          <input className={`${inputClass} w-44`} aria-label="Filter the packing rules" placeholder="Filter by size or code" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <label className="flex items-center gap-1 text-[12px]"><input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Show closed rules</label>
-          {canEdit && !form && <button type="button" className="eq-btn2" onClick={() => setForm({ id: null, f: blank })} data-testid="packing-rule-add">Add rule</button>}
+    <>
+      <Card
+        role="region"
+        data-testid="packing-rules"
+        aria-label="Packing rules"
+        className="overflow-hidden"
+        flushBody
+        title={`Packing rules (${master.rules.filter(isOpen).length} open)`}
+      >
+        <CardTools>
+          <SearchInput label="Filter the packing rules" placeholder="Filter by size or code" value={filter} onChange={setFilter} />
+          <CheckInput label="Show closed rules" checked={showClosed} onChange={setShowClosed} />
+          {canEdit && <Button variant="secondary" leadingIcon={Plus} onClick={() => show({ id: null, name: '', start: blank, f: blank })} data-testid="packing-rule-add">Add rule</Button>}
+        </CardTools>
+        <div className="mt-3.5" data-testid="packing-rules-table">
+          <CardTable minWidth={canEdit ? 1060 : 860} scroll>
+            <THead>
+              <Tr><Th>Sheet table</Th><Th>Size</Th><Th>Construction</Th><Th>Packing</Th><Th>Type</Th><Th numeric>Piece length (m)</Th><Th numeric>Per pallet</Th><Th>Valid</Th>{canEdit && <Th>Actions</Th>}</Tr>
+            </THead>
+            <TBody>
+              {rules.map((r) => (
+                <Tr key={r.id} data-testid="packing-rule-row" className={isOpen(r) ? '' : 'opacity-60'}>
+                  <Td>{r.sourceTable ?? 'added'}</Td>
+                  <Td>{r.sizeLabel ?? r.family ?? 'range'}</Td>
+                  <Td>{r.construction ?? '-'}</Td>
+                  <Td className="font-semibold">{r.packingKind === 'DRUM' ? `Drum ${r.drumCode}` : r.item?.code}</Td>
+                  <Td>{r.coilType ? COIL_TYPE_LABEL[r.coilType] : 'Drum'}</Td>
+                  <Td numeric>{r.pieceLengthM ?? '-'}</Td>
+                  <Td numeric>{r.piecesPerPallet ?? '-'}</Td>
+                  <Td>{isOpen(r) ? <Badge tone="success">Open</Badge> : <Badge>Closed {dateOnly(r.validTo)}</Badge>}</Td>
+                  {canEdit && (
+                    <Td>
+                      {isOpen(r) && (
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <Button variant="secondary" size="sm" disabled={busy} onClick={() => show({ id: r.id, name: nameOf(r), start: formOf(r), f: formOf(r) })} aria-label={`Change rule ${nameOf(r)}`}>Change</Button>
+                          <Button variant="tertiary" size="sm" disabled={busy} onClick={() => void onClose(r.id)} aria-label={`Close rule ${nameOf(r)}`}>Close</Button>
+                        </span>
+                      )}
+                    </Td>
+                  )}
+                </Tr>
+              ))}
+            </TBody>
+          </CardTable>
+          {rules.length === 0 && <div className="eq-panel-pad"><Note>{filter ? 'No packing rule matches the filter.' : 'No packing rule yet.'}</Note></div>}
         </div>
-      </div>
-      <div className="max-h-[28rem] overflow-auto">
-        <table className="eq-table w-full text-[12px]" data-testid="packing-rules-table">
-          <thead>
-            <tr><th className="text-left">Sheet table</th><th className="text-left">Size</th><th className="text-left">Construction</th><th className="text-left">Packing</th><th className="text-left">Type</th><th className="text-right">Piece length (m)</th><th className="text-right">Per pallet</th><th className="text-left">Valid</th>{canEdit && <th className="text-left">Actions</th>}</tr>
-          </thead>
-          <tbody>
-            {rules.map((r) => (
-              <tr key={r.id} data-testid="packing-rule-row" className={isOpen(r) ? '' : 'text-slate-400'}>
-                <td>{r.sourceTable ?? 'added'}</td>
-                <td>{r.sizeLabel ?? r.family ?? 'range'}</td>
-                <td>{r.construction ?? '-'}</td>
-                <td className="font-semibold">{r.packingKind === 'DRUM' ? `Drum ${r.drumCode}` : r.item?.code}</td>
-                <td>{r.coilType ? COIL_TYPE_LABEL[r.coilType] : 'Drum'}</td>
-                <td className="text-right">{r.pieceLengthM ?? '-'}</td>
-                <td className="text-right">{r.piecesPerPallet ?? '-'}</td>
-                <td>{isOpen(r) ? <Badge tone="ok">Open</Badge> : <Badge tone="off">Closed {dateOnly(r.validTo)}</Badge>}</td>
-                {canEdit && (
-                  <td className="space-x-1">
-                    {isOpen(r) && (
-                      <>
-                        <button type="button" className="eq-btn2" disabled={busy} onClick={() => setForm({ id: r.id, f: formOf(r) })} aria-label={`Change rule ${r.sizeLabel ?? ''} ${r.item?.code ?? r.drumCode ?? ''}`}>Change</button>
-                        <button type="button" className="eq-btn2" disabled={busy} onClick={() => void onClose(r.id)} aria-label={`Close rule ${r.sizeLabel ?? ''} ${r.item?.code ?? r.drumCode ?? ''}`}>Close</button>
-                      </>
-                    )}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      </Card>
       {form && canEdit && (
-        <div className="grid grid-cols-1 gap-2 border-t border-line pt-2 md:grid-cols-3" data-testid="packing-rule-form">
-          <Field label="Packing type">
-            <select className={inputClass} aria-label="Packing type" value={form.f.packingKind} onChange={(e) => set('packingKind')(e.target.value)}>
+        <FormDialog
+          title={form.id ? `Change rule ${form.name}` : 'Add rule'}
+          testId="packing-rule-form"
+          dirty={JSON.stringify(form.f) !== JSON.stringify(form.start)}
+          error={error}
+          onClose={() => show(null)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => show(null)}>Cancel</Button>
+              <Button disabled={busy} onClick={() => void submit()} data-testid="packing-rule-save">{form.id ? 'Save the changed rule' : 'Save rule'}</Button>
+            </>
+          }
+        >
+          <FieldGroup title="Packing">
+            <SelectInput label="Packing type" required value={form.f.packingKind} onChange={set('packingKind')}>
               <option value="COIL">Coil or spool</option>
               <option value="DRUM">Drum</option>
-            </select>
-          </Field>
-          {form.f.packingKind === 'COIL' ? (
-            <>
-              <Field label="Coil type">
-                <select className={inputClass} aria-label="Coil type" value={form.f.coilType} onChange={(e) => set('coilType')(e.target.value)}>
+            </SelectInput>
+            {form.f.packingKind === 'COIL' ? (
+              <>
+                <SelectInput label="Coil type" required value={form.f.coilType} onChange={set('coilType')}>
                   {COIL_TYPES.map((t) => <option key={t} value={t}>{COIL_TYPE_LABEL[t]}</option>)}
-                </select>
-              </Field>
-              <Field label="Spool or coil">
-                <select className={inputClass} aria-label="Spool or coil" value={form.f.itemCode} onChange={(e) => set('itemCode')(e.target.value)}>
+                </SelectInput>
+                <SelectInput label="Spool or coil" required value={form.f.itemCode} onChange={set('itemCode')}>
                   <option value="">Choose...</option>
                   {master.items.filter((i) => i.itemType === form.f.coilType).map((i) => <option key={i.code} value={i.code}>{i.label}</option>)}
-                </select>
-              </Field>
-            </>
-          ) : (
-            <Field label="Drum">
-              <select className={inputClass} aria-label="Drum" value={form.f.drumCode} onChange={(e) => set('drumCode')(e.target.value)}>
+                </SelectInput>
+              </>
+            ) : (
+              <SelectInput label="Drum" required value={form.f.drumCode} onChange={set('drumCode')}>
                 <option value="">Choose...</option>
                 {master.drums.map((d) => <option key={d.drumCode} value={d.drumCode}>{d.drumCode}{d.drumType ? ` (${d.drumType})` : ''}</option>)}
-              </select>
-            </Field>
-          )}
-          <TextInput label="Size (cores x conductor size)" value={form.f.sizeLabel} onChange={set('sizeLabel')} hint="For example 1x2.5" />
-          <TextInput label="Family" value={form.f.family} onChange={set('family')} />
-          <TextInput label="Construction" value={form.f.construction} onChange={set('construction')} hint="For example CU/PVC/PVC" />
-          <TextInput label="Piece length (m)" value={form.f.pieceLengthM} onChange={set('pieceLengthM')} inputMode="decimal" />
-          <TextInput label="Pieces per pallet" value={form.f.piecesPerPallet} onChange={set('piecesPerPallet')} inputMode="numeric" />
-          <TextInput label="Note" value={form.f.note} onChange={set('note')} />
-          <div className="flex gap-2 md:col-span-3">
-            <button type="button" className="eq-btn2 font-semibold" disabled={busy} onClick={() => void submit()} data-testid="packing-rule-save">{form.id ? 'Save the changed rule' : 'Save rule'}</button>
-            <button type="button" className="eq-btn2" onClick={() => setForm(null)}>Cancel</button>
-          </div>
-        </div>
+              </SelectInput>
+            )}
+          </FieldGroup>
+          <FieldGroup title="When it applies">
+            <TextInput label="Size (cores x conductor size)" value={form.f.sizeLabel} onChange={set('sizeLabel')} hint="For example 1x2.5" />
+            <TextInput label="Family" value={form.f.family} onChange={set('family')} />
+            <TextInput label="Construction" value={form.f.construction} onChange={set('construction')} hint="For example CU/PVC/PVC" />
+            <TextInput label="Piece length (m)" required={form.f.packingKind === 'COIL'} value={form.f.pieceLengthM} onChange={set('pieceLengthM')} inputMode="decimal" />
+            <TextInput label="Pieces per pallet" value={form.f.piecesPerPallet} onChange={set('piecesPerPallet')} inputMode="numeric" />
+            <TextInput label="Note" value={form.f.note} onChange={set('note')} />
+          </FieldGroup>
+        </FormDialog>
       )}
-    </section>
+    </>
   );
 };

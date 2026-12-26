@@ -1,20 +1,21 @@
-import React, { useRef, useState } from 'react';
-import { Upload } from 'lucide-react';
-import { Badge, Button } from '../../ui';
+import React, { useState } from 'react';
+import { Badge, Button, Card, EmptyState } from '../../ui';
 import { uploadFile, type UploadResult } from '../../../services/importCenterApiService';
 import { formatBytes, isBatchEditable, LIFECYCLE_LABEL } from './importCenterLogic';
-import { ErrorBanner, ProgressBar, Section, errorMessage, type StepProps } from './shared';
+import { FilePick } from '../masterData/FilePick';
+import { Note } from '../masterData/MasterParts';
+import { ProgressBar, errorMessage, type StepProps } from './shared';
+import { WizardPage } from './WizardPage';
 
-export const UploadStep: React.FC<StepProps> = ({ token, batchId, detail, caps, refresh, goTo }) => {
-  const input = useRef<HTMLInputElement>(null);
+export const UploadStep: React.FC<StepProps> = (props) => {
+  const { token, batchId, detail, caps, refresh, goTo } = props;
   const [pct, setPct] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [last, setLast] = useState<UploadResult | null>(null);
   const editable = isBatchEditable(detail.batch.lifecycleStatus);
 
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
+  const onFile = async (file: File) => {
     setBusy(true);
     setError(null);
     setPct(0);
@@ -27,68 +28,60 @@ export const UploadStep: React.FC<StepProps> = ({ token, batchId, detail, caps, 
       setError(errorMessage(e));
     } finally {
       setBusy(false);
-      if (input.current) input.current.value = '';
     }
   };
 
   return (
-    <div className="space-y-4">
-      <Section
-        title="Upload workbook"
-        hint="Excel (.xlsx) or CSV. The file streams to the server, which fingerprints it and discovers its sheets."
-      >
-        {!caps.canCreate ? (
-          <p className="text-[13px] text-slate-600">You do not have permission to upload files (IMPORT_BATCH: CREATE).</p>
-        ) : !editable ? (
-          <p className="text-[13px] text-slate-600">This batch is {LIFECYCLE_LABEL[detail.batch.lifecycleStatus]}; files can no longer be added.</p>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <input
-              ref={input}
-              type="file"
+    <WizardPage
+      step="upload"
+      props={props}
+      error={error}
+      hint="Excel (.xlsx) or CSV. The file streams to the server, which fingerprints it and discovers its sheets."
+      actions={detail.files.length > 0 ? <Button onClick={() => goTo('structure')}>Continue to Structure</Button> : undefined}
+    >
+      <Card title="Upload workbook">
+        <div className="space-y-3">
+          {!caps.canCreate ? (
+            <Note>You do not have permission to upload files.</Note>
+          ) : !editable ? (
+            <Note>This batch is {LIFECYCLE_LABEL[detail.batch.lifecycleStatus]}; files can no longer be added.</Note>
+          ) : (
+            <FilePick
+              label="Choose a workbook"
               accept=".xlsx,.csv"
-              aria-label="Choose a workbook"
+              text="Choose or drop a workbook"
+              hint="Excel (.xlsx) or CSV"
               disabled={busy}
-              onChange={(e) => void onFile(e.target.files?.[0])}
-              className="text-[13px]"
+              primary={detail.files.length === 0}
+              chooseLabel={busy ? 'Uploading...' : 'Choose file'}
+              onFile={(file) => void onFile(file)}
             />
-            <Button size="sm" leadingIcon={Upload} disabled={busy} onClick={() => input.current?.click()}>
-              {busy ? 'Uploading...' : 'Choose file'}
-            </Button>
-          </div>
-        )}
-        {busy ? <ProgressBar percent={pct} label={`Uploading ${pct}%`} /> : null}
-        <ErrorBanner message={error} />
-        {last?.duplicates.length ? (
-          <div role="alert" className="border border-warning-100 bg-warning-50 px-3 py-2 text-[13px] text-warning-700">
-            Duplicate fingerprint: this exact file (sha256 {last.file.sha256.slice(0, 12)}...) is already in{' '}
-            {last.duplicates.map((d) => `${d.batchNumber} (${d.lifecycleStatus ?? 'legacy'})`).join(', ')}. Submitting is blocked while an identical file set is active in another batch.
-          </div>
-        ) : null}
-      </Section>
+          )}
+          {busy ? <ProgressBar percent={pct} label={`Uploading ${pct}%`} /> : null}
+          {last?.duplicates.length ? (
+            <Note tone="warning" role="alert">
+              This exact file (sha256 {last.file.sha256.slice(0, 12)}...) is already in {last.duplicates.map((d) => `${d.batchNumber} (${d.lifecycleStatus ? LIFECYCLE_LABEL[d.lifecycleStatus] ?? d.lifecycleStatus : 'older import'})`).join(', ')}. Submitting is blocked
+              while an identical file set is active in another batch.
+            </Note>
+          ) : null}
+        </div>
+      </Card>
 
-      <Section title="Files in this batch">
+      <Card title="Files in this batch">
         {detail.files.length === 0 ? (
-          <p className="text-[13px] text-slate-600">No file uploaded yet.</p>
+          <EmptyState title="No file uploaded yet." hint="Choose a workbook to start." />
         ) : (
-          <ul className="space-y-2">
+          <ul className="divide-y divide-line border-y border-line">
             {detail.files.map((f) => (
-              <li key={f.id} className="flex flex-wrap items-center gap-3 border border-line px-3 py-2 text-[13px]">
-                <span className="font-semibold">{f.fileName}</span>
+              <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-[14px] text-ink">
+                <b className="break-all font-semibold">{f.fileName}</b>
                 <Badge tone="neutral">{formatBytes(f.sizeBytes)}</Badge>
-                <code className="text-[11px] text-slate-600" title={f.sha256}>
-                  sha256 {f.sha256}
-                </code>
+                <span className="eq-muted min-w-0 break-all">sha256 {f.sha256}</span>
               </li>
             ))}
           </ul>
         )}
-        {detail.files.length > 0 ? (
-          <Button size="sm" onClick={() => goTo('structure')}>
-            Continue to Structure
-          </Button>
-        ) : null}
-      </Section>
-    </div>
+      </Card>
+    </WizardPage>
   );
 };

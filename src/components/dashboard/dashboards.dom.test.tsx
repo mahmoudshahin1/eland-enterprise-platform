@@ -402,7 +402,8 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     // The strip shows every item; an engineer has no Assign screen and no Sales list, so nothing is a link.
     assert.equal(ui.byTestId('attention-officeLate').tagName, 'SPAN');
     assert.equal(ui.byTestId('attention-waitingOnSales').tagName, 'SPAN');
-    await ui.click(ui.card('In the box'));
+    // The approved look draws a department's counts as lines of one card, each line a button.
+    await ui.click(ui.button(/^In the box/, ui.byTestId('overview-technicalOffice')));
     assert.equal(ui.where.path, '/internal/technical-office');
     assert.deepEqual(Object.fromEntries(new URLSearchParams(ui.where.search)), { tab: 'quotations', card: 'inBox' });
   });
