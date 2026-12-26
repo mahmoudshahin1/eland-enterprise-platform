@@ -583,7 +583,7 @@ export async function listCommitments(
   return prisma.commercialCommitment.findMany({
     where,
     orderBy: { createdAt: 'desc' },
-    include: { salesOrders: true, salesAgreements: true },
+    include: { salesOrders: true, salesAgreements: true, quotation: { select: { inquiryId: true } } },
   });
 }
 
@@ -1159,7 +1159,7 @@ export async function listSalesAgreements(
   return prisma.salesAgreement.findMany({
     where,
     orderBy: { createdAt: 'desc' },
-    include: { lines: true, releases: true },
+    include: { lines: true, releases: true, quotation: { select: { inquiryId: true } } },
   });
 }
 

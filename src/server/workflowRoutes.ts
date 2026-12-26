@@ -40,6 +40,7 @@ function handleErr(err: unknown, res: { status: (n: number) => { json: (b: unkno
   }
   const e = err as Error & { code?: string; http?: number };
   if (e.code === 'NOT_FOUND') return res.status(404).json({ error: e.message, code: e.code });
+  if (e.code === 'UNAUTHORIZED' && e.http === 403) return res.status(403).json({ error: e.message, code: 'FORBIDDEN' });
   if (e.code === 'UNAUTHORIZED' || e.http === 401) {
     return res.status(401).json({ error: e.message, code: 'UNAUTHORIZED' });
   }

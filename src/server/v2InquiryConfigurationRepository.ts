@@ -48,6 +48,8 @@ import {
 import { applySystemMarketMetalDefaultsOnCreate } from '../domain/marketMetalPriceDefaults';
 import { notifyWorkflowTransition } from './workflowNotificationService';
 import { assertInquiryVersionWritable } from './inquiryVersionGuard';
+import { salesRecordWhere } from './salesRecordScope';
+import { assertCableOpenToCustomer } from './customerCatalogScope';
 import { inquiryVersionState } from '../domain/inquiryVersioning';
 
 function requirePrisma() {
@@ -517,6 +519,9 @@ export async function listV2Inquiries(
       { customerMasterId: { in: scope.masterIds } },
       { customerId: { in: scope.matchKeys } },
     ];
+  } else {
+    const salesScope = await salesRecordWhere(actor);
+    if (salesScope) where.AND = [salesScope];
   }
 
   const [total, rows] = await Promise.all([
@@ -754,6 +759,7 @@ export async function persistV2ConfigurationSnapshot(
     throw err;
   }
 
+  await assertCableOpenToCustomer(actor, input.selections.materialNumber);
   const prisma = requirePrisma();
   const latestVersion = line.v2Snapshots?.[0]?.versionNo ?? 0;
   const snapshotId = await freeLineScopedId(

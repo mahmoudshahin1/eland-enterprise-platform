@@ -1,3 +1,4 @@
+import { attachmentDisposition } from './attachmentDisposition';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
 import { resolveRequestActor } from './auth';
@@ -295,7 +296,7 @@ customerServiceRouter.get('/cases/:id/attachments/:attachmentId', async (req, re
   try {
     const attachment = await getCaseAttachmentContent(req.params.id, req.params.attachmentId, actor);
     res.setHeader('Content-Type', attachment.mimeType || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${attachment.fileName.replace(/"/g, '')}"`);
+    res.setHeader('Content-Disposition', attachmentDisposition(attachment.fileName));
     res.send(Buffer.from(attachment.content));
   } catch (err: any) {
     if (sendDomainError(res, err)) return;

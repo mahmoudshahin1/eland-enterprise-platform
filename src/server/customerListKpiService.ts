@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import {
   INQUIRY_KPI_BUCKETS,
   QUOTATION_KPI_BUCKETS,
@@ -31,6 +32,8 @@ export interface InquiryKpiFilter {
   sortBy?: 'inquiryDate' | 'updatedAt' | 'customerName' | 'status';
   sortDir?: 'asc' | 'desc';
   cableType?: string;
+  /** What the reader may see at all (salesRecordScope.ts); null or absent: everything. */
+  salesScope?: Prisma.CommercialInquiryWhereInput | null;
 }
 
 export interface InquiryKpiDeps {

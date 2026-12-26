@@ -807,6 +807,14 @@ export async function assignTask(
   return assignment;
 }
 
+/** A step given to a person or a role is done by them (or the administrator). A step given to nobody is open to whoever may do workflow steps. */
+function assertStepIsTheirs(actor: RequestActor, assignments: ReadonlyArray<{ assigneeRef: string }>): void {
+  if (assignments.length === 0) return;
+  const mine = [...(actor.roles ?? []), actor.role, actor.id, actor.email].filter((v): v is string => Boolean(v));
+  if (mine.includes('SYSTEM_ADMINISTRATOR') || assignments.some((a) => mine.includes(a.assigneeRef))) return;
+  throw Object.assign(new Error('This step is assigned to someone else.'), { code: 'UNAUTHORIZED', http: 403 });
+}
+
 export async function completeTask(
   taskId: string,
   input: { result?: Record<string, unknown> },
@@ -815,7 +823,7 @@ export async function completeTask(
   const prisma = requirePrisma();
   const task = await prisma.workflowTask.findUnique({
     where: { id: taskId },
-    include: { instance: { include: { template: { include: { steps: true, transitions: true } } } } },
+    include: { assignments: { select: { assigneeRef: true } }, instance: { include: { template: { include: { steps: true, transitions: true } } } } },
   });
   if (!task) {
     const err = new Error(`Workflow task ${taskId} not found.`) as Error & { code: string };
@@ -837,6 +845,7 @@ export async function completeTask(
     }
   } else {
     assertCanCompleteWorkflowTask(actor, { customerAction: false });
+    assertStepIsTheirs(actor, task.assignments);
   }
 
   if (task.status === 'COMPLETED' || task.status === 'CANCELLED') {
@@ -901,7 +910,7 @@ export async function transitionWorkflow(
   }
   const instance = await prisma.workflowInstance.findUnique({
     where: { id: instanceId },
-    include: { template: { include: { steps: true, transitions: true } }, tasks: true },
+    include: { template: { include: { steps: true, transitions: true } }, tasks: { include: { assignments: { select: { assigneeRef: true } } } } },
   });
   if (!instance) {
     const err = new Error(`Workflow instance ${instanceId} not found.`) as Error & { code: string };
@@ -932,6 +941,8 @@ export async function transitionWorkflow(
       assertCanCompleteWorkflowTask(actor, { customerAction: true });
     } else {
       assertCanTransitionWorkflow(actor);
+      const open = instance.tasks.filter((t) => t.stepCode === instance.currentStepCode && (t.status === 'PENDING' || t.status === 'IN_PROGRESS'));
+      assertStepIsTheirs(actor, open.flatMap((t) => t.assignments));
     }
   }
 

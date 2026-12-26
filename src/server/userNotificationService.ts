@@ -148,7 +148,7 @@ export async function markNotificationRead(id: string, actor: RequestActor) {
   }
   const roleCodes = actor.roles || [];
   const owns = (actor.id && row.userAccountId === actor.id) || (row.roleCode && roleCodes.includes(row.roleCode));
-  if (!owns && actor.userType !== 'internal') {
+  if (!owns) {
     const err = new Error('Notification is outside your scope.') as Error & { code: string };
     err.code = 'UNAUTHORIZED';
     throw err;

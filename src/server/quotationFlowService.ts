@@ -20,6 +20,7 @@ import type { RequestActor } from './auth';
 import { loadQuotationSalesOwners, loadSalesOwnersOfFamilies, salesTeamRegions } from './quotationSalesOwnerRepository';
 import { salesRegionScopeOf } from './salesRegionScope';
 import { isSalesRepresentative, takeOwnershipRefusal } from '../domain/salesTakeOwnership';
+import { salesRecordWhere } from './salesRecordScope';
 import { DEFAULT_TRANSACTION_TYPE, isTransactionType, salesListParamsRefusal } from '../domain/salesQuotationListFilters';
 import { CHANGE_SALES_OWNER_MANAGER_ONLY, canChangeSalesOwner, readSalesOwnerChange, SALES_OWNER_CHANGE_KEY } from '../domain/quotationSalesOwner';
 import { flowVersionAccess } from './quotationFlowCopyAccess';
@@ -1844,7 +1845,9 @@ export async function listSalesQuotationFlows(filter: FlowListFilter & SalesList
         ? await approvalWaitingInquiryIds(actor)
         : null;
   const scoped: Prisma.CommercialInquiryWhereInput = counterIds ? { AND: [listWhere, { id: { in: counterIds } }] } : listWhere;
-  const where: Prisma.CommercialInquiryWhereInput = ownerWhere ? { AND: [scoped, ownerWhere] } : scoped;
+  // What the reader may open at all (salesRecordScope.ts): the list never names a quotation whose page is refused.
+  const readable = await salesRecordWhere(actor, 'read');
+  const where: Prisma.CommercialInquiryWhereInput = { AND: [scoped, ownerWhere ?? {}, readable ?? {}] };
   // Every path step and every new version touches the version, so the newest activity comes first.
   const [total, inquiries] = await Promise.all([
     prisma.commercialInquiry.count({ where }),

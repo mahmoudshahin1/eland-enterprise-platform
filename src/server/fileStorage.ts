@@ -46,6 +46,21 @@ export async function readStoredFile(actor: RequestActor, id: string) {
   return { file, content };
 }
 
+/**
+ * A file asked for by its id alone (GET /api/files/:id). That address serves the documents of a customer. A file of a quotation, a cable or an
+ * import is read on its own page, which knows who may see it (a BOM is not for Sales, an internal file is not for the customer).
+ */
+export async function readCustomerDocumentFile(actor: RequestActor, id: string) {
+  const file = await getPrisma()?.storedFile.findUnique({ where: { id }, select: { uploadedById: true, customerDocuments: { select: { customerId: true, visibleToCustomer: true } } } });
+  if (file && actor.userType !== 'internal') {
+    const ids = new Set(actor.customerMasterIds || (actor.customerId ? [actor.customerId] : []));
+    if (!file.customerDocuments.some((document) => document.visibleToCustomer && ids.has(document.customerId))) throw issue('UNAUTHORIZED', 'You are not allowed to read this file.');
+  } else if (file && file.customerDocuments.length === 0 && file.uploadedById !== actor.id) {
+    throw issue('UNAUTHORIZED', 'Open this file from the page it belongs to.');
+  }
+  return readStoredFile(actor, id);
+}
+
 export async function writeStoredFile(actor: RequestActor, input: { fileName: string; mimeType: string; content: Buffer; ownerCustomerId?: string | null }) {
   const prisma = getPrisma();
   if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');

@@ -632,7 +632,7 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
       const priceWarnings = isInternalActor(actor) || isVipCustomer(actor) ? vipQuotationPriceWarnings(quotation) : [];
       const warned = <T extends object>(view: T | null) => (view && priceWarnings.length > 0 ? { ...view, priceWarnings } : view);
       if (!isInternalActor(actor)) {
-        return res.json({ quotation: warned(projectV2QuotationForCustomer(quotation as Record<string, unknown>)) });
+        return res.json({ quotation: warned(projectV2QuotationForCustomer(quotation as Record<string, unknown>, isVipCustomer(actor))) });
       }
       // Who may press Approve pricing on a Sales quotation (the server checks again on approve).
       const pricingApproval = quotation ? await deps.pricingApprovalFor(req.params.id, quotation, actor) : null;
@@ -750,7 +750,7 @@ v2InquiryConfigurationRouter.post('/:id/quotation/customer-decision', async (req
       decision,
       reason: body.reason,
     });
-    res.json({ quotation: isInternalActor(actor) ? commercialRecordFor(actor, quotation) : projectV2QuotationForCustomer(quotation as unknown as Record<string, unknown>) });
+    res.json({ quotation: isInternalActor(actor) ? commercialRecordFor(actor, quotation) : projectV2QuotationForCustomer(quotation as unknown as Record<string, unknown>, isVipCustomer(actor)) });
   } catch (err) {
     handleErr(err, res);
   }

@@ -16,6 +16,7 @@ import {
   assertCanViewServiceCase,
 } from './rbac';
 import { resolveCustomerScope, type CustomerScope } from './customerScope';
+import { salesRecordWhere } from './salesRecordScope';
 import {
   COMPLAINT_CATEGORY_SEED,
   CUSTOMER_SERVICE_CASE_SEQUENCE,
@@ -309,7 +310,7 @@ export async function listCaseReferenceInquiries(actor: RequestActor) {
             ...(scope.matchKeys.length ? [{ customerId: { in: scope.matchKeys } }] : []),
           ],
         }
-      : {};
+      : ((await salesRecordWhere(actor)) ?? {});
   if (actor.userType === 'customer' && (!where.OR || (where.OR as unknown[]).length === 0)) {
     return [];
   }

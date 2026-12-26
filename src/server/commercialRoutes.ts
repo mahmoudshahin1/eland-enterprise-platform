@@ -1,4 +1,5 @@
 import { attachMissingLineTds } from './lineTdsAttachment';
+import { salesRecordWhere } from './salesRecordScope';
 import { attachmentDisposition } from './attachmentDisposition';
 import { isCancelRequestPending } from '../domain/inquiryCancelRequest';
 import { inquiryStage } from '../domain/inquiryStage';
@@ -187,7 +188,7 @@ async function inquiryListScope(
     const scope = await resolveCustomerScope(actor);
     return { customerIds: scope.matchKeys, customerMasterIds: scope.masterIds };
   }
-  return { customerId: typeof req.query.customerId === 'string' ? req.query.customerId : undefined };
+  return { customerId: typeof req.query.customerId === 'string' ? req.query.customerId : undefined, salesScope: await salesRecordWhere(actor) };
 }
 
 const COSTING_UNPROCESSABLE = new Set([
@@ -222,6 +223,12 @@ async function primaryCustomerPhone(customerMasterId: string | null | undefined)
   });
   const phone = contact?.phone?.trim() || contact?.mobile?.trim() || '';
   return phone || null;
+}
+
+/** A refusal is told as one, not as a failure of the server: the screens and the logs read them differently. */
+function failureStatus(err: { code?: string }): number {
+  if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return 403;
+  return err.code === 'METAL_OVERRIDE_VIP_ONLY' ? 422 : 500;
 }
 
 export const inquiriesRouter = Router();
@@ -476,7 +483,7 @@ inquiriesRouter.patch('/:id', async (req, res) => {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -505,7 +512,7 @@ inquiriesRouter.post('/:id/lines', async (req, res) => {
     // Custom cable lines go through "Send to Technical Office": field errors (422) and conflicts (409) pass through.
     if (err.code === 'VALIDATION_FAILED') return res.status(422).json({ error: err.message, code: err.code, details: err.details });
     if (err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.details?.reason || err.code, details: err.details });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -518,7 +525,7 @@ inquiriesRouter.post('/:id/lines/reorder', async (req, res) => {
     res.json({ inquiry: inquiry ? projectInquiryForActor(inquiry, actor) : null });
   } catch (err: any) {
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -539,7 +546,7 @@ inquiriesRouter.patch('/:id/lines/:lineId', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -559,7 +566,7 @@ inquiriesRouter.post('/:id/lines/:lineId/drum-schedule/confirm', async (req, res
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'VALIDATION_FAILED') return res.status(422).json({ error: err.message, code: err.code, details: err.details });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -583,7 +590,7 @@ inquiriesRouter.post('/:id/lines/:lineId/drum-schedule/auto-optimize', async (re
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'VALIDATION_FAILED') return res.status(422).json({ error: err.message, code: err.code, details: err.details });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -599,7 +606,7 @@ inquiriesRouter.delete('/:id/lines/:lineId', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -615,7 +622,7 @@ inquiriesRouter.post('/:id/lines/:lineId/duplicate', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -628,7 +635,7 @@ inquiriesRouter.get('/:id/lines/:lineId/attachments', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -643,7 +650,7 @@ inquiriesRouter.post('/:id/lines/:lineId/attachments', async (req, res) => {
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_REQUEST_INPUTS') return res.status(400).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -658,7 +665,7 @@ inquiriesRouter.get('/:id/lines/:lineId/attachments/:attachmentId', async (req, 
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -672,7 +679,7 @@ inquiriesRouter.delete('/:id/lines/:lineId/attachments/:attachmentId', async (re
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -710,7 +717,7 @@ inquiriesRouter.post('/:id/calculate-cost', async (req, res) => {
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'COSTING_LOCKED') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -758,7 +765,7 @@ inquiriesRouter.post('/:id/lines/:lineId/calculate-cost', async (req, res) => {
       });
     }
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -780,7 +787,7 @@ inquiriesRouter.get('/:id/lines/:lineId/costing', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -793,7 +800,7 @@ inquiriesRouter.get('/:id/attachments', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -808,7 +815,7 @@ inquiriesRouter.post('/:id/attachments', async (req, res) => {
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_REQUEST_INPUTS') return res.status(400).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -818,12 +825,12 @@ inquiriesRouter.get('/:id/attachments/:attachmentId', async (req, res) => {
   try {
     const row = await getInquiryAttachmentContent(req.params.id, req.params.attachmentId, actor);
     res.setHeader('Content-Type', row.mimeType || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${row.fileName.replace(/"/g, '')}"`);
+    res.setHeader('Content-Disposition', attachmentDisposition(row.fileName));
     res.send(Buffer.from(row.content));
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -837,7 +844,7 @@ inquiriesRouter.delete('/:id/attachments/:attachmentId', async (req, res) => {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -851,7 +858,7 @@ inquiriesRouter.get('/:id/activity', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -894,7 +901,7 @@ inquiriesRouter.post('/:id/submit', async (req, res) => {
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -916,7 +923,7 @@ inquiriesRouter.post('/:id/revisions', async (req, res) => {
     if (err.code === 'VALIDATION_FAILED') return res.status(400).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -934,7 +941,7 @@ inquiriesRouter.post('/:id/discard-revision', async (req, res) => {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -953,7 +960,7 @@ inquiriesRouter.post('/:id/new-version', async (req, res) => {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -975,7 +982,7 @@ inquiriesRouter.post('/:id/cancel', async (req, res) => {
     if (err.code === 'VALIDATION_FAILED') return res.status(400).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -993,7 +1000,7 @@ inquiriesRouter.post('/:id/copy', async (req, res) => {
     if (respondIfCustomerInactiveForQuoting(err, res)) return;
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -1015,7 +1022,7 @@ inquiriesRouter.post('/:id/send-to-sales', async (req, res) => {
       return res.status(422).json({ error: err.message, code: err.code, lineNumbers: err.lineNumbers });
     }
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -1061,7 +1068,7 @@ inquiriesRouter.post('/:id/approve', async (req, res) => {
         return res.status(409).json({ error: err.message, code: err.code });
       }
     }
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -1094,7 +1101,7 @@ inquiriesRouter.post('/:id/quotation', async (req, res) => {
     ) {
       return res.status(409).json({ error: err.message, code: err.code });
     }
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -1141,7 +1148,7 @@ async function loadScopedQuotations(
     const scope = await resolveCustomerScope(actor);
     return listQuotations({ customerIds: scope.matchKeys, customerMasterIds: scope.masterIds, ...filter });
   }
-  return listQuotations({ customerId: text('customerId'), ...filter });
+  return listQuotations({ customerId: text('customerId'), salesScope: await salesRecordWhere(actor), ...filter });
 }
 
 quotationsRouter.get('/', async (req, res) => {
@@ -1237,7 +1244,7 @@ quotationsRouter.post('/', async (req, res) => {
     // B3: FORBIDDEN, as POST /inquiries/:id/quotation.
     if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -1254,7 +1261,7 @@ quotationsRouter.post('/:id/versions', async (req, res) => {
     // B3: FORBIDDEN (not the quotation's Sales owner), as POST /inquiries/:id/quotation.
     if (err.code === 'UNAUTHORIZED' || err.code === 'FORBIDDEN') return res.status(403).json({ error: err.message, code: err.code });
     if (err.code === 'INVALID_STATE' || err.code === 'CONFLICT') return res.status(409).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
 
@@ -1268,6 +1275,6 @@ quotationsRouter.get('/:id/costing', async (req, res) => {
   } catch (err: any) {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
-    res.status(500).json({ error: err.message, code: err.code });
+    res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });

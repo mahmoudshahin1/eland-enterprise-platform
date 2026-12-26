@@ -1,3 +1,4 @@
+import { assertCableOpenToCustomer } from './customerCatalogScope';
 import { resolveInquiryProcess } from './inquiryProcessRepository';
 import { QUOTATION_FREIGHT_META_KEY } from '../domain/costing/quotationFreight';
 import { assertMayViewLineCostBreakdown } from './lineCostingAccess';
@@ -288,9 +289,12 @@ export async function createInquiry(
   // A6: no new inquiry / RFQ / quotation for an INACTIVE company (409 "Activate customer before quoting").
   await assertCustomerActiveForQuoting(prisma, customerMasterId);
 
-  const strippedInputMetadata = stripClientInquiryProcessOverrides(
-    commercialMetadataRecord(input.commercialMetadata)
+  // What the server writes on a quotation (its state, acceptance, cancel request, prices…) is never taken from the screen, on create as on an edit.
+  const strippedInputMetadata = keepServerOwnedPortalMetadata(
+    {},
+    stripClientInquiryProcessOverrides(commercialMetadataRecord(input.commercialMetadata))
   );
+  if (actor.userType === 'customer') for (const key of CUSTOMER_NEVER_WRITES_METADATA_KEYS) delete strippedInputMetadata[key];
   const systemMetalDefaults = await getEffectiveCreateTimeMarketMetalDefaults();
   const baseMetadata = applySystemMarketMetalDefaultsOnCreate(strippedInputMetadata, systemMetalDefaults);
   // Item 15: a sales-created inquiry runs the Standard path for every customer; a customer's own inquiry
@@ -507,10 +511,12 @@ export type InquiryListFilter = {
   pageSize?: number;
   sortBy?: 'inquiryDate' | 'updatedAt' | 'customerName' | 'status';
   sortDir?: 'asc' | 'desc';
+  /** What the reader may see at all (salesRecordScope.ts); null or absent: everything. */
+  salesScope?: Prisma.CommercialInquiryWhereInput | null;
 };
 
 export function inquiryListWhere(filter?: InquiryListFilter): Prisma.CommercialInquiryWhereInput {
-  const andList: Prisma.CommercialInquiryWhereInput[] = [];
+  const andList: Prisma.CommercialInquiryWhereInput[] = filter?.salesScope ? [filter.salesScope] : [];
 
   // P4: a customer filter that was asked for but is empty is denied (403), never dropped.
   const owned = customerOwnershipKeys(filter);
@@ -650,6 +656,7 @@ export async function addInquiryLine(
   actor: { id?: string; name?: string; email?: string; userType?: string; customerId?: string; customerMasterIds?: string[] }
 ) {
   const prisma = requirePrisma();
+  await assertCableOpenToCustomer(actor, input.materialNumber);
   const { inquiry } = await resolveMutableInquiryForEdit(inquiryId, actor as RequestActor, {
     isLineWrite: true,
     reason: 'Inquiry line added after calculation/submission',
@@ -1670,6 +1677,7 @@ export async function updateInquiryLine(
   actor: RequestActor
 ) {
   const prisma = requirePrisma();
+  await assertCableOpenToCustomer(actor, input.materialNumber);
   const { inquiry, revised, priorLines } = await resolveMutableInquiryForEdit(inquiryId, actor, {
     isLineWrite: true,
     reason: 'Inquiry line updated after calculation/submission',
@@ -2656,6 +2664,8 @@ export async function listQuotations(filter?: {
   q?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** What the reader may see at all (salesRecordScope.ts); null or absent: everything. */
+  salesScope?: Prisma.CommercialInquiryWhereInput | null;
 }) {
   const prisma = getPrisma();
   if (!prisma) {
@@ -2664,7 +2674,7 @@ export async function listQuotations(filter?: {
     }
     return [];
   }
-  const andList: Prisma.CommercialQuotationWhereInput[] = [];
+  const andList: Prisma.CommercialQuotationWhereInput[] = filter?.salesScope ? [{ inquiry: filter.salesScope }] : [];
 
   if (filter?.isCurrent !== undefined) andList.push({ isCurrent: filter.isCurrent });
   // P4: a customer filter that was asked for but is empty is denied (403), never dropped.

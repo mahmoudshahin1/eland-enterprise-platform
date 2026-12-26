@@ -10,6 +10,7 @@ import { assertCanOpenAuditTrail, canWriteCommercialRecords } from './rbac';
 import type { RequestActor } from './auth';
 import { appendServerAuditTx } from './serverAudit';
 import { notifyOrderReleaseHandoff } from './orderReleaseNotifications';
+import { rowsInSalesScope } from './salesRecordScope';
 import { revisionMarksOfOrders } from './salesOrderRevisions/salesOrderRevisionMarks';
 import {
   RELEASE_STAGE_LABEL,
@@ -327,12 +328,14 @@ async function present(order: OrderWithRelease) {
 /** Queue of confirmed orders with their release stage (orders never opened show as PO review). */
 export async function listReleaseQueue(actor: RequestActor, stage?: string) {
   assertCap(actor, 'view', 'view order release');
-  const orders = await db().epcSalesOrder.findMany({
+  const confirmed = await db().epcSalesOrder.findMany({
     where: { status: 'CONFIRMED' },
     include: { lines: true, release: true },
     orderBy: { createdAt: 'desc' },
     take: 300,
   });
+  // Sales follows the orders of its own quotations; Finance and Planning release every order.
+  const orders = await rowsInSalesScope(actor, confirmed, (o) => o.inquiryId, (o) => o.createdBy);
   // R13-10B: each order shows its revision (Rev.0, Rev.1, ...) and whether an amendment waits for the owner's approval.
   const marks = await revisionMarksOfOrders(db(), orders.map((o) => o.id));
   const rows = orders.map((o) => {

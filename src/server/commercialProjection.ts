@@ -4,7 +4,7 @@ import { presentCustomerCostingFromLine } from '../domain/calculationCompletenes
 import { readCancelRequest } from '../domain/inquiryCancelRequest';
 import type { RequestActor } from './auth';
 import { activityEventFor, commercialRecordFor, costingForCustomer, costingTotalsOnly } from './bomAccess';
-import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
+import { customerOfferNumberLabel, isOfferIssued } from '../domain/quotationDraftNumber';
 import { visibleLineAttachments, withVisibleLineAttachments } from './lineAttachmentVisibility';
 import * as vipView from './vipCustomerProjection';
 
@@ -235,9 +235,19 @@ function customerQuotationLine(line: Row): Row {
   return out;
 }
 
+/** An ordinary customer reads the price of an offer only once it is issued; until then it is still being worked on inside. */
+function withoutUnissuedPrice(line: Row): Row {
+  const { sellingPrice: _price, pricingSnapshot: _snapshot, ...rest } = line;
+  return rest;
+}
+
 function customerQuotation(quotation: Row): Row {
   const out = pick(quotation, CUSTOMER_QUOTATION_FIELDS);
   projectNested(out, quotation, 'lines', customerQuotationLine);
+  if ('issuedAt' in quotation && !isOfferIssued(quotation)) {
+    delete out.sellingPrice;
+    if (Array.isArray(out.lines)) out.lines = out.lines.filter(isRow).map(withoutUnissuedPrice);
+  }
   projectNested(out, quotation, 'inquiry', customerInquiry);
   return out;
 }
@@ -428,8 +438,9 @@ export function projectInquiryListForActor<T extends InquiryRecord>(
 }
 
 /** The V2 offer page of a customer: its own shape, named field by field. */
-export function projectV2QuotationForCustomer(quotation: Record<string, unknown> | null) {
+export function projectV2QuotationForCustomer(quotation: Record<string, unknown> | null, seesPriceBeforeIssue = false) {
   if (!quotation) return null;
+  const showPrice = seesPriceBeforeIssue || isOfferIssued(quotation);
   const lines = Array.isArray(quotation.lines) ? quotation.lines : [];
   return {
     id: quotation.id,
@@ -443,7 +454,7 @@ export function projectV2QuotationForCustomer(quotation: Record<string, unknown>
     commercialPricingStatus: quotation.commercialPricingStatus,
     technicalOfferStatus: quotation.technicalOfferStatus,
     commercialOfferStatus: quotation.commercialOfferStatus,
-    sellingPrice: quotation.sellingPrice,
+    sellingPrice: showPrice ? quotation.sellingPrice : null,
     customerDecision: quotation.customerDecision,
     customerDecisionReason: quotation.customerDecisionReason,
     customerDecisionAt: quotation.customerDecisionAt,
@@ -452,7 +463,7 @@ export function projectV2QuotationForCustomer(quotation: Record<string, unknown>
       lineNumber: line.lineNumber,
       itemDescription: line.itemDescription,
       plannedLengthM: line.plannedLengthM,
-      sellingPrice: line.sellingPrice,
+      sellingPrice: showPrice ? line.sellingPrice : null,
     })),
   };
 }

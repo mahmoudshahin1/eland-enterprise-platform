@@ -34,6 +34,7 @@ import {
 } from './commercialCommitmentRepository';
 import { createSalesOrderForQuotation } from './salesOrderCreationService';
 import { prismaSalesOrderFromQuotationDeps } from './salesOrderCreationDeps';
+import { rowsInSalesScope } from './salesRecordScope';
 
 async function actorFromRequest(req: { headers: { authorization?: string } }) {
   return resolveRequestActor(req.headers.authorization);
@@ -221,7 +222,7 @@ commercialCommitmentsRouter.get('/', async (req, res) => {
     const scope = await customerListFilter(actor);
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const inquiryId = typeof req.query.inquiryId === 'string' ? req.query.inquiryId : undefined;
-    const commitments = await listCommitments(actor, { ...scope, status, inquiryId });
+    const commitments = await rowsInSalesScope(actor, await listCommitments(actor, { ...scope, status, inquiryId }), (c) => c.quotation?.inquiryId ?? c.inquiryId, (c) => c.createdBy);
     res.json({ commitments: commitments.map((commitment) => projectCommitmentForActor(commitment, actor)) });
   } catch (err) {
     sendDomainError(res, err);
@@ -290,7 +291,7 @@ epcSalesOrdersRouter.get('/', async (req, res) => {
   try {
     const scope = await customerListFilter(actor);
     const commitmentId = typeof req.query.commitmentId === 'string' ? req.query.commitmentId : undefined;
-    const all = await listSalesOrders(actor, { ...scope, commitmentId });
+    const all = await rowsInSalesScope(actor, await listSalesOrders(actor, { ...scope, commitmentId }), (o) => o.inquiryId, (o) => o.createdBy);
     // My Orders: the orders of the quotations this Sales user owns, and the ones they made without a quotation.
     const salesOrders = req.query.scope === 'mine' && isInternalActor(actor) ? await onlyMySalesOrders(all, actor) : all;
     res.json({ salesOrders: projectSalesOrderListForActor(salesOrders, actor) });
@@ -313,7 +314,7 @@ epcSalesOrdersRouter.get('/customer-tracking', async (req, res) => {
   if (!actor) return;
   try {
     const scope = await customerListFilter(actor);
-    const raw = (await listSalesOrders(actor, { ...scope })) as unknown as Array<Record<string, unknown>>;
+    const raw = (await rowsInSalesScope(actor, await listSalesOrders(actor, { ...scope }), (o) => o.inquiryId, (o) => o.createdBy)) as unknown as Array<Record<string, unknown>>;
     const rawById = new Map(raw.map((o) => [String(o.id), o]));
     const salesOrders = projectSalesOrderListForActor(raw as never[], actor) as Array<Record<string, unknown>>;
     const prisma = getPrisma();
@@ -509,7 +510,7 @@ salesAgreementsRouter.get('/', async (req, res) => {
   try {
     const scope = await customerListFilter(actor);
     const commitmentId = typeof req.query.commitmentId === 'string' ? req.query.commitmentId : undefined;
-    const agreements = await listSalesAgreements(actor, { ...scope, commitmentId });
+    const agreements = await rowsInSalesScope(actor, await listSalesAgreements(actor, { ...scope, commitmentId }), (a) => a.quotation?.inquiryId, (a) => a.createdBy);
     res.json({ agreements: agreements.map((agreement) => projectSalesAgreementForActor(agreement, actor)) });
   } catch (err) {
     sendDomainError(res, err);

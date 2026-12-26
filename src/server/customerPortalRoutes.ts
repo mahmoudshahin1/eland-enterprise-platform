@@ -1,15 +1,17 @@
 import { Router, type Response } from 'express';
-import { customerOfferNumberLabel } from '../domain/quotationDraftNumber';
+import { customerOfferNumberLabel, isOfferIssued } from '../domain/quotationDraftNumber';
 import { inquiryFileViewerOf } from '../domain/inquiryFileVisibility';
 import { resolveRequestActor, type RequestActor } from './auth';
 import { listInquiries, getInquiryById } from './commercialRepository';
-import { projectInquiryForActor } from './commercialProjection';
+import { isVipCustomer, projectInquiryForActor } from './commercialProjection';
 import { getPrisma } from './db';
 import { listCustomerDeliveryCombinations, listDestinationPorts } from './shippingCostRepository';
 import {
   assertCustomerPortalPermission,
   assertCustomerPortalPermissionCode,
   ensureDefaultCustomerPortalPermissions,
+  resolveCustomerPortalPermissions,
+  type CustomerPortalPermissionCode,
 } from './customerPortalPermissions';
 import { hashPassword } from '../domain/passwordService';
 import { appendServerAudit } from './serverAudit';
@@ -39,6 +41,15 @@ async function requireCustomerActor(authorization: string | undefined, res: Resp
     return null;
   }
   return actor;
+}
+
+/** The company's owner decides what each of its users may open; a page asks before it reads. */
+async function mayRead(actor: RequestActor, code: CustomerPortalPermissionCode, res: Response): Promise<boolean> {
+  if ((await resolveCustomerPortalPermissions(actor)).includes(code)) return true;
+  // A user whose rights nobody has set yet has the usual ones (they are written the first time somebody opens the page of users).
+  if (!(await getPrisma()?.customerUserPermission.count({ where: { customerUser: { userAccountId: actor.id } } }))) return true;
+  res.status(403).json({ error: `Customer portal permission required: ${code}`, code: 'FORBIDDEN' });
+  return false;
 }
 
 async function requireCustomerOwnerManager(actor: RequestActor, res: Response) {
@@ -311,6 +322,7 @@ customerPortalRouter.get('/inquiries', async (req, res) => {
 customerPortalRouter.get('/inquiries/:id', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
+  if (!(await mayRead(actor, 'CUSTOMER_PORTAL:INQUIRY:VIEW', res))) return;
   try {
     const inquiry = await getInquiryById(req.params.id, inquiryFileViewerOf(actor));
     if (!inquiry) {
@@ -335,6 +347,7 @@ customerPortalRouter.get('/inquiries/:id', async (req, res) => {
 customerPortalRouter.get('/quotations', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
+  if (!(await mayRead(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW', res))) return;
   try {
     const prisma = getPrisma();
     if (!prisma) {
@@ -410,6 +423,7 @@ customerPortalRouter.get('/destination-ports', async (req, res) => {
 customerPortalRouter.get('/quotations/:id', async (req, res) => {
   const actor = await requireCustomerActor(req.headers.authorization, res);
   if (!actor) return;
+  if (!(await mayRead(actor, 'CUSTOMER_PORTAL:QUOTATION:VIEW', res))) return;
   try {
     const prisma = getPrisma();
     if (!prisma) {
@@ -465,6 +479,8 @@ customerPortalRouter.get('/quotations/:id', async (req, res) => {
       res.status(403).json({ error: 'Access denied.' });
       return;
     }
+    // The VIP customer prices for themselves; anyone else reads a price once the offer is issued.
+    const showPrice = isVipCustomer(actor) || isOfferIssued(q);
     res.json({
       quotation: {
         id: q.id,
@@ -483,8 +499,8 @@ customerPortalRouter.get('/quotations/:id', async (req, res) => {
           cableDescription: l.cableDescription,
           requiredQtyM: Number(l.requestedLengthMeters),
           status: l.status,
-          unitPriceUsd: l.quotationLines[0]?.sellingPrice != null ? Number(l.quotationLines[0].sellingPrice) : null,
-          totalPriceUsd: (l.quotationLines[0]?.sellingPrice != null && l.quotationLines[0]?.quantity != null)
+          unitPriceUsd: showPrice && l.quotationLines[0]?.sellingPrice != null ? Number(l.quotationLines[0].sellingPrice) : null,
+          totalPriceUsd: (showPrice && l.quotationLines[0]?.sellingPrice != null && l.quotationLines[0]?.quantity != null)
             ? Number(l.quotationLines[0].sellingPrice) * Number(l.quotationLines[0].quantity)
             : null,
         })),
