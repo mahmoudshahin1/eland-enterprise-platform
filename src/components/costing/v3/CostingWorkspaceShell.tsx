@@ -14,6 +14,7 @@ import {
 } from './costingV3Nav';
 import { useCostingWorkspaceData } from './useCostingWorkspaceData';
 import { PanelIntent } from './panels/types';
+import { CostingPageTitle } from './CostingUiPrimitives';
 import { DashboardPanel } from './panels/DashboardPanel';
 import { RawMaterialsPanel } from './panels/RawMaterialsPanel';
 import { RawMaterialPricesPanel } from './panels/RawMaterialPricesPanel';
@@ -144,6 +145,7 @@ export const CostingWorkspaceShell: React.FC<Props> = ({ token }) => {
 
       <div className="flex-1 p-4 lg:px-7 lg:py-6">
         {error && <div className="mb-4 border border-accent-500 bg-accent-50 px-3 py-2 text-[14px] text-accent-700">{error}</div>}
+        <CostingPageTitle.Provider value={section ? COSTING_PAGE_TITLES[section.tabs[0].page] : COSTING_PAGE_TITLES[page]}>
         {page === 'dashboard' && <DashboardPanel {...panelProps} />}
         {page === 'readiness' && <ReadinessWorkbenchPanel {...panelProps} />}
         {page === 'production_readiness' && <ProductionReadinessPanel {...panelProps} />}
@@ -159,6 +161,7 @@ export const CostingWorkspaceShell: React.FC<Props> = ({ token }) => {
         {page === 'bulk_import' && <BulkImportPanel {...panelProps} />}
         {page === 'pricing_rules' && <PricingRulesPanel {...panelProps} />}
         {page === 'costsheet_parameters' && <CostSheetParametersPanel {...panelProps} />}
+        </CostingPageTitle.Provider>
       </div>
     </div>
   );

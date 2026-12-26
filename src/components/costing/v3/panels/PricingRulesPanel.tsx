@@ -313,7 +313,7 @@ export function PricingRulesAdminView({
         <span className="sr-only">Pricing Rules toolbar</span>
       </CostingToolbar>
 
-      <div className="bg-white border border-slate-200 rounded-panel p-3 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
+      <div className="eq-card p-3 grid grid-cols-2 md:grid-cols-4 gap-2 [&>*]:min-w-0 [&>:first-child]:col-span-2">
         <CostingSearchInput
           value={filters.search}
           onChange={(search) => onFiltersChange({ ...filters, search })}

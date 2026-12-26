@@ -258,7 +258,7 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
         />
       </div>
 
-      <div className="grid lg:grid-cols-[1.4fr_1fr] gap-4">
+      <div className="grid grid-cols-1 [&>*]:min-w-0 lg:grid-cols-[1.4fr_1fr] gap-4">
         <CostingCard title="Costing Overview (Last 7 Days)" subtitle="Calculations and price updates from audit trail">
           {trendData.every((d) => d.calculations === 0 && d.priceUpdates === 0) ? (
             <CostingEmptyState title="No trend data yet" hint="Run validations or import prices to populate this chart." />
@@ -327,7 +327,7 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
         </CostingCard>
       </div>
 
-      <div className="grid lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 [&>*]:min-w-0 lg:grid-cols-3 gap-4">
         <CostingCard title="Costing Readiness" subtitle="Sample cables checked for complete costing data">
           {readiness.length === 0 ? (
             <CostingEmptyState title="Readiness not loaded" hint="Requires costing preview permission." />
@@ -406,7 +406,7 @@ export const DashboardPanel: React.FC<CostingPanelProps> = ({ token, data, loadi
         </CostingCard>
       </div>
 
-      <div className="grid md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 [&>*]:min-w-0 md:grid-cols-3 gap-4">
         <CostingInfoPanel
           icon={<Info className="h-4 w-4 text-blue-600" />}
           title="Current Costing Mode"

@@ -1,5 +1,8 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, MoreHorizontal, Search, X } from 'lucide-react';
+import { Badge, Card, Drawer, type BadgeTone } from '../../ui';
+
+/* The costing panels' names for the shared pieces (docs/design/SHAPE_A.md). */
 
 export function CostingBadge({
   tone = 'neutral',
@@ -8,20 +11,8 @@ export function CostingBadge({
   tone?: 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'copper' | 'aluminium';
   children: React.ReactNode;
 }) {
-  const tones: Record<string, string> = {
-    success: 'bg-success-50 text-success-700 border-success-100',
-    warning: 'bg-amber-50 text-amber-800 border-amber-200',
-    danger: 'bg-red-50 text-red-700 border-red-200',
-    info: 'bg-blue-50 text-blue-700 border-blue-200',
-    neutral: 'bg-slate-100 text-slate-700 border-slate-200',
-    copper: 'bg-orange-50 text-orange-800 border-orange-200',
-    aluminium: 'bg-sky-50 text-sky-800 border-sky-200',
-  };
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 border text-[11px] font-semibold ${tones[tone]}`}>
-      {children}
-    </span>
-  );
+  const shared: BadgeTone = tone === 'danger' ? 'error' : tone;
+  return <Badge tone={shared}>{children}</Badge>;
 }
 
 export function CostingCard({
@@ -38,36 +29,30 @@ export function CostingCard({
   className?: string;
 }) {
   return (
-    <div className={`bg-white border border-slate-200 rounded-panel shadow-sm ${className}`}>
-      {(title || action) && (
-        <div className="px-4 py-3 border-b border-slate-100 flex items-start justify-between gap-3">
-          <div>
-            {title && <h3 className="text-sm font-bold text-slate-900">{title}</h3>}
-            {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
-          </div>
-          {action}
-        </div>
-      )}
-      <div className="p-4">{children}</div>
-    </div>
+    <Card title={title} subtitle={subtitle} action={action} className={className}>
+      {children}
+    </Card>
   );
 }
 
+/** The title the workspace already shows at the top of the page: a panel does not say it again. */
+export const CostingPageTitle = React.createContext('');
+
+/** The head of a panel inside the workspace. The path and the page title are the workspace's own. */
 export function CostingPageHeader({
   title,
-  breadcrumb,
   actions,
 }: {
   title: string;
   breadcrumb?: string;
   actions?: React.ReactNode;
 }) {
+  const shown = React.useContext(CostingPageTitle);
+  const repeated = shown === title;
+  if (repeated && !actions) return null;
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
-      <div>
-        <p className="text-xs text-slate-400">{breadcrumb || 'Costing Configuration'}</p>
-        <h1 className="text-[22px] font-bold text-slate-900 mt-1">{title}</h1>
-      </div>
+    <div className={`flex flex-wrap items-center gap-3 mb-4 ${repeated ? 'justify-end' : 'justify-between'}`}>
+      {!repeated && <h2 className="eq-h2">{title}</h2>}
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
@@ -76,7 +61,7 @@ export function CostingPageHeader({
 export function CostingToolbar({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-2 mb-3">
-      <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">{children}</div>
+      <div className="flex flex-wrap items-center gap-2 flex-1 basis-[300px] min-w-0">{children}</div>
       {actions && <div className="flex flex-wrap items-center gap-2 ml-auto">{actions}</div>}
     </div>
   );
@@ -84,7 +69,7 @@ export function CostingToolbar({ children, actions }: { children: React.ReactNod
 
 export function CostingLabeled({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-500">
+    <label className="flex flex-col gap-1 eq-muted font-semibold">
       {label}
       {children}
     </label>
@@ -111,9 +96,9 @@ export function CostingSearchInput({
 }) {
   return (
     <div className="relative min-w-[220px] flex-1 max-w-md">
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
       <input
-        className="w-full border border-slate-200 rounded-field pl-9 pr-3 py-2 text-sm bg-white"
+        className="eq-input w-full !pl-9"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -125,22 +110,12 @@ export function CostingSearchInput({
 export function CostingBtn({
   variant = 'secondary',
   children,
+  className = '',
   ...props
 }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'accent' }) {
-  const styles =
-    variant === 'primary'
-      ? 'bg-brand-600 hover:bg-brand-700 text-white border-transparent'
-      : variant === 'accent'
-        ? 'bg-accent-500 hover:bg-accent-600 text-white border-transparent'
-        : variant === 'ghost'
-          ? 'bg-transparent hover:bg-slate-100 text-slate-700 border-transparent'
-          : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200';
+  const look = variant === 'primary' ? 'eq-btn' : variant === 'accent' ? 'eq-btn3' : variant === 'ghost' ? 'eq-btn2 !border-transparent !bg-transparent' : 'eq-btn2';
   return (
-    <button
-      type="button"
-      className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-btn border text-sm font-semibold transition-colors disabled:opacity-50 ${styles}`}
-      {...props}
-    >
+    <button type="button" className={`${look} ${className}`.trim()} {...props}>
       {children}
     </button>
   );
@@ -148,24 +123,22 @@ export function CostingBtn({
 
 export function CostingTable({ children }: { children: React.ReactNode }) {
   return (
-    <div className="overflow-auto border border-slate-200 rounded-panel bg-white">
-      <table className="min-w-full text-sm">{children}</table>
+    <div className="eq-panel overflow-auto">
+      <table className="eq-table min-w-full">{children}</table>
     </div>
   );
 }
 
 export function CostingTh({ children, className = '' }: { children: React.ReactNode; className?: string }) {
   return (
-    <th
-      className={`px-3 py-2.5 text-left text-[12px] font-semibold text-slate-600 bg-brand-surface border-b border-slate-200 ${className}`}
-    >
+    <th scope="col" className={className || undefined}>
       {children}
     </th>
   );
 }
 
 export function CostingTd({ children, className = '', title }: { children: React.ReactNode; className?: string; title?: string }) {
-  return <td title={title} className={`px-3 py-2.5 border-b border-slate-100 text-slate-800 ${className}`}>{children}</td>;
+  return <td title={title} className={`text-ink ${className}`.trim()}>{children}</td>;
 }
 
 export function CostingSidePanel({
@@ -183,15 +156,15 @@ export function CostingSidePanel({
 }) {
   if (!open) return null;
   return (
-    <aside className="w-full lg:w-[340px] shrink-0 bg-white border border-slate-200 rounded-panel shadow-sm flex flex-col max-h-[calc(100vh-8rem)]">
-      <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-        <h2 className="text-sm font-bold text-slate-900">{title}</h2>
-        <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-slate-100" aria-label="Close">
+    <aside className="eq-card w-full lg:w-[340px] shrink-0 flex flex-col max-h-[calc(100vh-8rem)]">
+      <div className="px-4 py-3 border-b border-line flex items-center justify-between">
+        <h2 className="eq-h2">{title}</h2>
+        <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-tint" aria-label="Close">
           <X className="h-4 w-4" />
         </button>
       </div>
       <div className="flex-1 overflow-auto p-4 space-y-3">{children}</div>
-      {footer && <div className="px-4 py-3 border-t border-slate-200 flex justify-end gap-2">{footer}</div>}
+      {footer && <div className="px-4 py-3 border-t border-line flex justify-end gap-2">{footer}</div>}
     </aside>
   );
 }
@@ -209,21 +182,10 @@ export function CostingDrawer({
   children: React.ReactNode;
   footer?: React.ReactNode;
 }) {
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" className="absolute inset-0 bg-brand-900/30" onClick={onClose} aria-label="Close" />
-      <div className="relative w-full max-w-md bg-white h-full flex flex-col">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="font-bold text-slate-900">{title}</h2>
-          <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-slate-100">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="flex-1 overflow-auto p-5 space-y-3">{children}</div>
-        {footer && <div className="px-5 py-4 border-t border-slate-200 flex justify-end gap-2">{footer}</div>}
-      </div>
-    </div>
+    <Drawer title={title} open={open} onClose={onClose} footer={footer}>
+      {children}
+    </Drawer>
   );
 }
 
@@ -240,9 +202,9 @@ export function CostingField({
 }) {
   return (
     <label className="block space-y-1">
-      <span className="text-xs font-semibold text-slate-700">
+      <span className="text-[13px] font-semibold text-ink">
         {label}
-        {required && <span className="text-red-500"> *</span>}
+        {required && <span className="text-late"> *</span>}
       </span>
       {children}
       {hint}
@@ -250,31 +212,34 @@ export function CostingField({
   );
 }
 
+/** Full width unless the caller gives its own. */
+const fieldClass = (className = '') => `eq-input ${/(^|\s)w-/.test(className) ? '' : 'w-full'} ${className}`;
+
 export function CostingInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`w-full border border-slate-200 rounded-field px-3 py-2 text-sm ${props.className || ''}`} />;
+  return <input {...props} className={fieldClass(props.className)} />;
 }
 
 export function CostingSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} className={`w-full border border-slate-200 rounded-field px-3 py-2 text-sm bg-white ${props.className || ''}`} />;
+  return <select {...props} className={fieldClass(props.className)} />;
 }
 
 export function pricingCategoryHint(category: string) {
   if (category === 'MARKET_METAL_COPPER') {
     return (
-      <p className="text-xs text-orange-700 bg-orange-50 border border-orange-100 rounded-panel px-3 py-2">
+      <p className="text-[13px] text-copper bg-copper-tint rounded-field px-3 py-2">
         ✓ Inquiry Header Copper Price — this material uses the copper price entered on the inquiry header.
       </p>
     );
   }
   if (category === 'MARKET_METAL_ALUMINIUM') {
     return (
-      <p className="text-xs text-sky-700 bg-sky-50 border border-sky-100 rounded-panel px-3 py-2">
+      <p className="text-[13px] text-ink bg-tint rounded-field px-3 py-2">
         ✓ Inquiry Header Aluminium Price — this material uses the aluminium price entered on the inquiry header.
       </p>
     );
   }
   return (
-    <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-panel px-3 py-2">
+    <p className="text-[13px] text-muted bg-brand-surface rounded-field px-3 py-2">
       ✓ Raw Material Master Price — approved price from Raw Material Price master.
     </p>
   );
@@ -306,18 +271,12 @@ export function CostingPagination({
 }) {
   if (total === 0) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 mt-3 text-xs text-slate-500">
+    <div className="flex flex-wrap items-center justify-between gap-2 mt-3 eq-muted">
       <span>
         Showing {from} to {to} of {total} entries
       </span>
       <div className="flex items-center gap-1">
-        <button
-          type="button"
-          disabled={page <= 1}
-          onClick={() => onPage(page - 1)}
-          className="h-8 w-8 inline-flex items-center justify-center rounded-btn border border-slate-200 bg-white disabled:opacity-40"
-          aria-label="Previous page"
-        >
+        <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)} className="eq-btn2 !px-2" aria-label="Previous page">
           <ChevronLeft className="h-4 w-4" />
         </button>
         {Array.from({ length: pageCount }, (_, i) => i + 1)
@@ -329,29 +288,16 @@ export function CostingPagination({
           }, [])
           .map((n) =>
             n < 0 ? (
-              <span key={`g${n}`} className="px-1 text-slate-400">
+              <span key={`g${n}`} className="px-1">
                 …
               </span>
             ) : (
-              <button
-                key={n}
-                type="button"
-                onClick={() => onPage(n)}
-                className={`h-8 min-w-8 px-2 rounded-btn text-xs font-semibold ${
-                  n === page ? 'bg-brand-600 text-white' : 'bg-white border border-slate-200 text-slate-700'
-                }`}
-              >
+              <button key={n} type="button" onClick={() => onPage(n)} aria-current={n === page ? 'page' : undefined} className={`${n === page ? 'eq-btn' : 'eq-btn2'} !px-3`}>
                 {n}
               </button>
             )
           )}
-        <button
-          type="button"
-          disabled={page >= pageCount}
-          onClick={() => onPage(page + 1)}
-          className="h-8 w-8 inline-flex items-center justify-center rounded-btn border border-slate-200 bg-white disabled:opacity-40"
-          aria-label="Next page"
-        >
+        <button type="button" disabled={page >= pageCount} onClick={() => onPage(page + 1)} className="eq-btn2 !px-2" aria-label="Next page">
           <ChevronRight className="h-4 w-4" />
         </button>
       </div>
@@ -361,9 +307,9 @@ export function CostingPagination({
 
 export function CostingEmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
-    <div className="py-12 text-center border border-dashed border-slate-200 rounded-panel bg-white">
-      <p className="text-sm font-semibold text-slate-700">{title}</p>
-      {hint && <p className="text-xs text-slate-500 mt-1">{hint}</p>}
+    <div className="eq-card py-12 px-4 text-center">
+      <p className="eq-h2">{title}</p>
+      {hint && <p className="eq-muted mt-1">{hint}</p>}
     </div>
   );
 }
@@ -427,9 +373,7 @@ export function CostingRowMenu({
 
 export function CostingOptionBBanner({ className = '' }: { className?: string }) {
   return (
-    <div
-      className={`flex items-start gap-2.5 rounded-panel border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 ${className}`}
-    >
+    <div className={`flex items-start gap-2.5 rounded-panel bg-tint px-4 py-3 text-[14px] text-ink ${className}`}>
       <span className="font-bold shrink-0">Option B</span>
       <p>
         LME / Base Metal Price Only. Premium, Shipping and Clearance are <strong>not</strong> included in Direct Raw
@@ -454,30 +398,26 @@ export function CostingKpiCard({
   subtitle?: string;
   breakdown?: React.ReactNode;
 }) {
-  const tones: Record<string, { icon: string; spark: string }> = {
-    blue: { icon: 'bg-blue-50 text-blue-600', spark: 'text-blue-400' },
-    orange: { icon: 'bg-orange-50 text-orange-600', spark: 'text-orange-400' },
-    green: { icon: 'bg-emerald-50 text-emerald-600', spark: 'text-emerald-400' },
-    purple: { icon: 'bg-brand-50 text-brand-600', spark: 'text-brand-400' },
-    red: { icon: 'bg-red-50 text-red-600', spark: 'text-red-400' },
+  const tones: Record<string, string> = {
+    blue: 'bg-tint text-brand-500',
+    orange: 'bg-near-tint text-near',
+    green: 'bg-success-50 text-success-700',
+    purple: 'bg-brand-50 text-brand-500',
+    red: 'bg-late-tint text-late',
   };
-  const t = tones[tone];
   return (
-    <div className="bg-white border border-slate-200 rounded-panel shadow-sm p-4 flex flex-col min-h-[120px]">
+    <div className="eq-card p-4 flex flex-col">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[12px] font-semibold text-slate-500 leading-tight">{label}</p>
+        <p className="eq-muted font-semibold leading-tight">{label}</p>
         {Icon && (
-          <span className={`h-8 w-8 rounded-chip inline-flex items-center justify-center shrink-0 ${t.icon}`}>
+          <span className={`h-8 w-8 rounded-chip inline-flex items-center justify-center shrink-0 ${tones[tone]}`} aria-hidden>
             <Icon className="h-4 w-4" />
           </span>
         )}
       </div>
-      <p className="text-[22px] font-bold text-slate-900 mt-2 leading-none">{value}</p>
-      {subtitle && <p className="text-[11px] text-slate-500 mt-1.5">{subtitle}</p>}
+      <p className="text-[24px] font-bold text-ink mt-2 leading-none">{value}</p>
+      {subtitle && <p className="eq-muted mt-1.5 !text-[12px]">{subtitle}</p>}
       {breakdown}
-      <svg className={`mt-auto pt-2 w-full h-6 ${t.spark} opacity-60`} viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden>
-        <polyline fill="none" stroke="currentColor" strokeWidth="1.5" points="0,15 20,12 40,14 60,8 80,10 100,6" />
-      </svg>
     </div>
   );
 }

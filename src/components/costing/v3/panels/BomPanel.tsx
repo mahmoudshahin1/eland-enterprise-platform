@@ -3,6 +3,7 @@ import { Pencil, Plus } from 'lucide-react';
 import {
   CostingBadge,
   CostingBtn,
+  CostingPageHeader,
   CostingEmptyState,
   CostingField,
   CostingInput,
@@ -179,10 +180,7 @@ export const BomPanel: React.FC<CostingPanelProps> = ({
 
   return (
     <>
-      <div className="mb-4">
-        <h1 className="text-[22px] font-bold text-slate-900">BOM / Cable Materials</h1>
-        <p className="text-[13px] text-slate-500 mt-1">Costing Configuration &gt; BOM / Cable Materials</p>
-      </div>
+      <CostingPageHeader title="BOM / Cable Materials" />
 
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <CostingSearchInput value={search} onChange={setSearch} placeholder="Search cable or material..." />
