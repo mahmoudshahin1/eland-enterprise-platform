@@ -1,13 +1,14 @@
 /**
  * Server check for the endpoints that return a cable line's cost breakdown (GET line costing, line and inquiry
  * calculate-cost, the V2 costing runs): a Sales representative is refused on a quotation Sales made, the same rule
- * as the inquiry's tab list (src/domain/lineCostingAccess.ts). Nobody else is read from the database or changed.
+ * as the inquiry's tab list (src/domain/lineCostingAccess.ts), and a department that reads no costs is refused everywhere.
  */
 import { issue } from '../platform/errors/domainError';
 import { isSalesQuotationRecord } from '../domain/salesQuotationNumber';
 import { COSTING_RUN_REFUSED_MESSAGE, LINE_COSTING_REFUSED_MESSAGE, isSalesRepresentativeOnly } from '../domain/lineCostingAccess';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
+import { assertMayReadCosts } from './bomAccess';
 
 /** True when the actor is the kind of user the rule can refuse (no database read for anyone else). */
 export function lineCostingRuleApplies(actor: RequestActor): boolean {
@@ -15,8 +16,9 @@ export function lineCostingRuleApplies(actor: RequestActor): boolean {
   return isSalesRepresentativeOnly({ roles: actor.roles, role: actor.role, hasCostingPricing: actor.permissions?.costingPricing === true });
 }
 
-/** Throws UNAUTHORIZED (403) when a Sales representative asks for the line costing of a Sales quotation. */
+/** Throws UNAUTHORIZED (403) for a department that reads no costs (bomAccess.ts), and when a Sales representative asks for the line costing of a Sales quotation. */
 export async function assertMayViewLineCostBreakdown(actor: RequestActor, inquiryIdOrNumber: string): Promise<void> {
+  assertMayReadCosts(actor);
   if (!lineCostingRuleApplies(actor)) return;
   const prisma = getPrisma();
   if (!prisma) throw new Error('PostgreSQL is not configured or not reachable.');

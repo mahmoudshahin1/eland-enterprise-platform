@@ -10,6 +10,7 @@
 import type { Prisma } from '@prisma/client';
 import { getPrisma } from '../db';
 import type { RequestActor } from '../auth';
+import { GIVEN_BY_PROCUREMENT } from '../bomAccess';
 import {
   assertCanApproveRawMaterialPrice,
   assertCanManageCostingConfiguration,
@@ -172,7 +173,7 @@ export async function saveTypedPriceTx(tx: Tx, input: TypedPriceInput, code: str
       priceBasis: priceBasisFromPriceUom(uom),
       ...typedPricePeriod(costingDate, approved),
       supplier: input.supplier || null,
-      source: `${from === 'PROCUREMENT' ? 'Given by Procurement for' : 'Typed in'} quotation ${quotationName(version)}`,
+      source: `${from === 'PROCUREMENT' ? GIVEN_BY_PROCUREMENT : 'Typed in'} quotation ${quotationName(version)}`,
       workflowStatus: 'SUBMITTED',
       isCurrent: true,
       revision: Math.max(0, ...rows.map((r) => r.revision)) + 1,

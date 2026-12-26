@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { RequestActor } from './auth';
-import { BOM_ALSO_FOR_NOW, MATERIAL_DATA_NOT_READY, canReadBom, costingForCustomer, costingTotalsOnly, mayOpenCableFile, messagesWithoutMaterials } from './bomAccess';
+import { BOM_ALSO_FOR_NOW, MATERIAL_DATA_NOT_READY, canReadBom, canReadMaterialPrices, commercialRecordFor, costingForCustomer, costingTotalsOnly, costsClosedTo, materialPricesFor, mayOpenCableFile, messagesWithoutMaterials, rawMaterialsFor } from './bomAccess';
 
 const internal = (role: string): RequestActor => ({ id: 'u', name: 'U', userType: 'internal', role, roles: [role] }) as RequestActor;
 const customer = { id: 'c', name: 'C', userType: 'customer', role: 'CUSTOMER_USER', roles: ['CUSTOMER_USER'], permissions: { salesQuotations: true } } as unknown as RequestActor;
@@ -38,7 +38,39 @@ describe('who reads a bill of materials', () => {
   it('a customer opens the TDS of a cable and no other kind of file', () => {
     assert.equal(mayOpenCableFile(customer, 'TECHNICAL_OFFER'), true);
     for (const kind of ['COSTING_TECHNICAL_SHEET', 'DRAWING', '']) assert.equal(mayOpenCableFile(customer, kind), false, kind);
-    assert.equal(mayOpenCableFile(internal('SALES_REPRESENTATIVE'), 'COSTING_TECHNICAL_SHEET'), true, 'internal users as before');
+  });
+
+  it('the Technical Sheet of a cable: the Technical Office, Costing and the administrator; its TDS every internal user', () => {
+    for (const role of ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER', 'COSTING_USER', 'COSTING_MANAGER', 'SYSTEM_ADMINISTRATOR']) assert.equal(mayOpenCableFile(internal(role), 'COSTING_TECHNICAL_SHEET'), true, role);
+    for (const role of ['SALES_REPRESENTATIVE', 'SALES_MANAGER', 'PROCUREMENT_MANAGER', 'FINANCE_MANAGER', '']) {
+      assert.equal(mayOpenCableFile(internal(role), 'COSTING_TECHNICAL_SHEET'), false, role);
+      assert.equal(mayOpenCableFile(internal(role), 'TECHNICAL_OFFER'), true, role);
+    }
+  });
+
+  it('costs and material prices: Costing and the administrator; Sales keeps the totals, Procurement the prices it gave', () => {
+    const prices = [{ createdBy: 'x', source: null }, { createdBy: 'Other', source: 'Given by Procurement for quotation Q' }, { createdBy: 'Other', source: 'Typed in quotation Q' }];
+    for (const role of ['COSTING_USER', 'COSTING_MANAGER', 'SYSTEM_ADMINISTRATOR']) {
+      assert.deepEqual([canReadMaterialPrices(internal(role)), costsClosedTo(internal(role))], [true, false], role);
+      assert.equal(materialPricesFor(internal(role), prices), prices);
+    }
+    for (const role of ['TECHNICAL_OFFICE_ENGINEER', 'TECHNICAL_OFFICE_MANAGER', 'PLANNING_USER', 'FINANCE_MANAGER', 'SALES_MANAGER']) {
+      assert.deepEqual([canReadMaterialPrices(internal(role)), costsClosedTo(internal(role))], [false, role !== 'SALES_MANAGER'], role);
+      assert.throws(() => materialPricesFor(internal(role), prices), /Costs and material prices are for Costing/, role);
+      assert.deepEqual(rawMaterialsFor(internal(role), [{ code: 'A', price: 9 }]), [{ code: 'A', price: null, priceHidden: true }], role);
+    }
+    assert.deepEqual(materialPricesFor({ ...internal('PROCUREMENT_USER'), name: 'x' } as RequestActor, prices), prices.slice(0, 2));
+    assert.equal(costsClosedTo(customer), false, 'customers have their own rules');
+    // A role an administrator made follows its Costing permission; a department role that carries the flag through another permission does not.
+    const flag = (role: string) => ({ ...internal(role), permissions: { costingPricing: true } }) as unknown as RequestActor;
+    assert.deepEqual([canReadMaterialPrices(flag('PRICE_ANALYST')), canReadMaterialPrices(flag('PROCUREMENT_USER'))], [true, false]);
+  });
+
+  it('a record for a department that reads no costs: no cost, margin or engine result at any depth; ids, states and selling prices stay', () => {
+    const record = { id: 'q', materialCostTotal: 5, sellingPrice: 9, salesMarginPercent: 20, lines: [{ id: 'l', materialCost: 4, costingCalculationId: 'c', costingReadinessStatus: 'READY', pricingSnapshot: { materialCost: 4, percentageValue: 20, finalSellingPrice: 9 }, costingCalculation: { id: 'c', outputSnapshot: { totals: 1 } } }] };
+    const kept = { id: 'q', sellingPrice: 9, lines: [{ id: 'l', costingCalculationId: 'c', costingReadinessStatus: 'READY', pricingSnapshot: { finalSellingPrice: 9 }, costingCalculation: { id: 'c' } }] };
+    for (const role of ['TECHNICAL_OFFICE_MANAGER', 'PROCUREMENT_USER', 'FINANCE_MANAGER']) assert.deepEqual(commercialRecordFor(internal(role), record), kept, role);
+    for (const role of ['COSTING_USER', 'SALES_REPRESENTATIVE', 'SYSTEM_ADMINISTRATOR']) assert.deepEqual(commercialRecordFor(internal(role), record), record, role);
   });
 });
 

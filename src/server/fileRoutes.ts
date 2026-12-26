@@ -1,6 +1,7 @@
 import express, { Router } from 'express';
 import { resolveRequestActor } from './auth';
 import { readStoredFile, writeStoredFile } from './fileStorage';
+import { mayOpenStoredFile } from './lineAttachmentVisibility';
 import { DomainError } from '../platform/errors/domainError';
 import { requirePermission } from '../domain/rbacEngine';
 
@@ -27,6 +28,7 @@ fileRouter.get('/:id', async (req, res) => {
   try {
     const actor = await resolveRequestActor(req.headers.authorization);
     if (!actor.id && !actor.email && !actor.name) return res.status(401).json({ error: 'Sign in is required.', code: 'UNAUTHORIZED' });
+    if (!(await mayOpenStoredFile(actor, req.params.id))) return res.status(404).json({ error: 'Stored file not found.', code: 'NOT_FOUND' });
     const result = await readStoredFile(actor, req.params.id);
     res.setHeader('Content-Type', result.file.mimeType);
     res.setHeader('Content-Length', String(result.content.byteLength));

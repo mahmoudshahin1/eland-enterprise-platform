@@ -60,7 +60,7 @@ import {
   listCableMasterAttachments,
   upsertCableMasterAttachment,
 } from './attachmentRepository';
-import { BOM_REFUSED_MESSAGE, bomClosedToSales, importBatchFor, mayOpenCableFile } from './bomAccess';
+import { BOM_REFUSED_MESSAGE, COSTS_REFUSED_MESSAGE, bomClosedToSales, canReadMaterialPrices, importBatchFor, materialPricesFor, mayOpenCableFile, rawMaterialsFor } from './bomAccess';
 import {
   commitKind,
   memoryImportStores,
@@ -235,6 +235,7 @@ function pgError(res: { status: (n: number) => { json: (b: unknown) => unknown }
   }
   const message = err instanceof Error ? err.message : String(err);
   const code = (err as { code?: string }).code;
+  if (message === COSTS_REFUSED_MESSAGE) return res.status(403).json({ error: message, code });
   if (code === 'VALIDATION_ERROR') {
     return res.status(400).json({ error: message, code });
   }
@@ -486,7 +487,7 @@ masterDataRouter.get('/raw-materials', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res);
   if (!actor) return;
   try {
-    res.json({ rawMaterials: await listRawMaterials() });
+    res.json({ rawMaterials: rawMaterialsFor(actor, await listRawMaterials()) });
   } catch (err) {
     pgError(res, err);
   }
@@ -507,7 +508,7 @@ masterDataRouter.get('/raw-material-prices', async (req, res) => {
       currency,
       isCurrent,
     });
-    res.json({ prices });
+    res.json({ prices: materialPricesFor(actor, prices) });
   } catch (err) {
     pgError(res, err);
   }
@@ -520,7 +521,7 @@ masterDataRouter.get('/raw-material-prices/:rawMaterialCode', async (req, res) =
     const prices = await listGovernedRawMaterialPrices({
       rawMaterialCode: req.params.rawMaterialCode,
     });
-    res.json({ prices });
+    res.json({ prices: materialPricesFor(actor, prices) });
   } catch (err) {
     pgError(res, err);
   }
@@ -595,7 +596,7 @@ masterDataRouter.get('/raw-material-prices-export', async (req, res) => {
   try {
     const rawMaterialCode = typeof req.query.rawMaterialCode === 'string' ? req.query.rawMaterialCode : undefined;
     const workflowStatus = typeof req.query.workflowStatus === 'string' ? req.query.workflowStatus : undefined;
-    const prices = await listGovernedRawMaterialPrices({ rawMaterialCode, workflowStatus });
+    const prices = materialPricesFor(actor, await listGovernedRawMaterialPrices({ rawMaterialCode, workflowStatus }));
 
     const XLSX = await import('xlsx');
     const headers = [
@@ -1393,7 +1394,9 @@ masterDataRouter.post('/engineering-mappings/:materialNumber/actions', async (re
 
 /** Official source workbooks: internal users only, fixed allow-list, never a public static file. */
 const CABLE_SOURCE_FILE = 'Energya Cable Master Data.xlsx';
-const OFFICIAL_SOURCE_FILES = ['Raw Material List.xlsx', 'Drum List.xlsx', CABLE_SOURCE_FILE] as const;
+/** It has a Price column. */
+const RAW_MATERIAL_SOURCE_FILE = 'Raw Material List.xlsx';
+const OFFICIAL_SOURCE_FILES = [RAW_MATERIAL_SOURCE_FILE, 'Drum List.xlsx', CABLE_SOURCE_FILE] as const;
 
 masterDataRouter.get('/source-files/:name', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res, 'Sign in is required to download source files.');
@@ -1403,6 +1406,7 @@ masterDataRouter.get('/source-files/:name', async (req, res) => {
   if (!name) return res.status(404).json({ error: 'Source file not found.', code: 'NOT_FOUND' });
   // The cable workbook holds the Cable Materials sheet: every official cable's BOM.
   if (name === CABLE_SOURCE_FILE && bomClosedToSales(actor)) return res.status(403).json({ error: BOM_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
+  if (name === RAW_MATERIAL_SOURCE_FILE && !canReadMaterialPrices(actor)) return res.status(403).json({ error: COSTS_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
   res.download(path.resolve('data/official-source', name), name);
 });
 
@@ -1575,6 +1579,7 @@ masterDataRouter.get('/costing-readiness', async (req, res) => {
 masterDataRouter.get('/raw-material-price-readiness', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res);
   if (!actor) return;
+  if (!canReadMaterialPrices(actor)) return res.status(403).json({ error: COSTS_REFUSED_MESSAGE, code: 'UNAUTHORIZED' });
   try {
     res.json({
       items: await rawMaterialPriceReadiness(),
@@ -1749,7 +1754,7 @@ masterDataRouter.post('/raw-materials', async (req, res) => {
       },
       actor
     );
-    res.status(201).json({ rawMaterial });
+    res.status(201).json({ rawMaterial: rawMaterialsFor(actor, [rawMaterial])[0] });
   } catch (err) {
     const code = (err as { code?: string }).code;
     if (code === 'DUPLICATE_RAW_MATERIAL') return res.status(409).json({ error: (err as Error).message, code });
@@ -1763,7 +1768,7 @@ masterDataRouter.put('/raw-materials/:code', async (req, res) => {
   try {
     const rawMaterial = await updateRawMaterial(req.params.code, req.body || {}, actor);
     if (!rawMaterial) return res.status(404).json({ error: 'Raw material not found.' });
-    res.json({ rawMaterial });
+    res.json({ rawMaterial: rawMaterialsFor(actor, [rawMaterial])[0] });
   } catch (err) {
     pgError(res, err);
   }
