@@ -412,7 +412,7 @@ export async function createFinancialOfferSnapshot(
     return await prisma.$transaction(async (tx) => {
       const inquiry = await tx.commercialInquiry.findUnique({
         where: { id: inquiryId },
-        include: { lines: true },
+        include: { lines: { orderBy: { lineNumber: 'asc' } } },
       });
       if (!inquiry) fail('INQUIRY_NOT_FOUND', 'Inquiry was not found.');
       assertCanAccessInquiryOwnership(actor, inquiry.customerId, inquiry.customerMasterId);
@@ -423,7 +423,7 @@ export async function createFinancialOfferSnapshot(
       const quotation = await tx.commercialQuotation.findFirst({
         where: { inquiryId, isCurrent: true, status: { in: ['DRAFT', 'OPEN'] } },
         include: {
-          lines: { include: { pricingSnapshot: true } },
+          lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } },
         },
       });
       if (!quotation) {

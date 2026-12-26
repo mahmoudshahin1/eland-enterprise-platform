@@ -88,7 +88,7 @@ export function onQuotation<T>(version: Pick<Version, 'id'>, work: (tx: Tx) => P
 
 /** Every material code of the quotation's BOMs, upper case to the code as it is stored. */
 export async function bomMaterialsOf(version: Version): Promise<Map<string, string>> {
-  const lines = await prismaOrThrow().commercialInquiryLine.findMany({ where: { inquiryId: version.id }, select: { id: true, materialNumber: true } });
+  const lines = await prismaOrThrow().commercialInquiryLine.findMany({ where: { inquiryId: version.id }, select: { id: true, materialNumber: true }, orderBy: { lineNumber: 'asc' } });
   const codes = new Map<string, string>();
   for (const line of lines) {
     if (!line.materialNumber) continue;

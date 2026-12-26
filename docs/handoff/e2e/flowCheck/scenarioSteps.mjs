@@ -39,11 +39,9 @@ async function checkPdf(sc, p, total, lines) {
     const shown = new RegExp(`Code: ${cable.materialNumber} · ((?:[\\d,]+ Drums? x [\\d,.]+ m[\\s,+&]*)+)`).exec(pdf.text)?.[1].trim() ?? 'none';
     const stated = [...shown.matchAll(/([\d,]+) Drums? x ([\d,.]+) m/g)].reduce((a, m) => a + number(m[1]) * number(m[2]), 0);
     const metres = drums.reduce((a, d) => a + d.count * d.metres, 0);
-    const count = drums.reduce((a, d) => a + d.count, 0);
-    // Finding F11: every drum is written with the length of the first one.
-    sc.check(`أمتار الكابل ${i + 1} على الدرامات في الـ PDF`, stated === metres, { expected: `${metres.toLocaleString('en-US')} m`, shown: `${shown} = ${stated.toLocaleString('en-US')} m`, known: shown === `${count} Drums x ${drums[0].metres} m` ? 'F11' : null });
+    sc.check(`أمتار الكابل ${i + 1} على الدرامات في الـ PDF`, stated === metres, { expected: `${metres.toLocaleString('en-US')} m`, shown: `${shown} = ${stated.toLocaleString('en-US')} m` });
   }
-  if (lines.length > 1) sc.check('ترتيب الكابلات في الـ PDF زي الطلب', codes.join() === lines.map((l) => l.cable.materialNumber).join(), { expected: lines.map((l) => l.cable.materialNumber).join(' , '), shown: codes.join(' , '), known: codes.join() === lines.map((l) => l.cable.materialNumber).reverse().join() ? 'F12' : null });
+  if (lines.length > 1) sc.check('ترتيب الكابلات في الـ PDF زي الطلب', codes.join() === lines.map((l) => l.cable.materialNumber).join(), { expected: lines.map((l) => l.cable.materialNumber).join(' , '), shown: codes.join(' , ') });
   return pdf;
 }
 /** Sales, after Costing done: draft, margin and discount, the total against the hand calculation, Issue. */

@@ -5,6 +5,7 @@ import {
   buildIssuedCommercialOfferDocument,
   grandTotalLabel,
   hydrateCommercialOfferDocument,
+  offerDrumsText,
   shippingLabel,
   type IssuedCommercialOfferDocument,
 } from '../domain/commercialOfferDocument';
@@ -85,6 +86,18 @@ describe('Commercial offer PDF layout', () => {
       if (i > 0) assert.ok(rows[i - 1].bottom <= row.top, `row ${i - 1} ends before row ${i}`);
     });
     assert.ok(rows[0].height > rows[1].height, 'a wrapped description makes a taller row than a one-line one');
+  });
+
+  it('many different drum lengths wrap inside their own row, in the table and in the PDF', async () => {
+    const drums = offerDrumsText(Array.from({ length: 14 }, (_, i) => ({ noOfDrums: i + 1, cuttingLengthM: 1465 - i * 35 })), { count: 0, metres: 0 });
+    const description = `${LONG}\nCode: 10009489 · ${drums}`;
+    const one = layoutCableRow(metrics, 200, `${LONG}\n${CODE}`, DESCRIPTION_WIDTH, numbers);
+    const row = layoutCableRow(metrics, 200, description, DESCRIPTION_WIDTH, numbers);
+    assert.ok(row.codeBottom - row.codeTop > 3 * (one.codeBottom - one.codeTop), 'the lengths take several lines');
+    assert.ok(row.mainTop + row.mainHeight <= row.codeTop && row.codeBottom < row.bottom, 'under the description, above the divider');
+    const offer = threeCableOffer();
+    const { pageCount } = await renderCommercialOfferPdfWithGeometry({ ...offer, lines: offer.lines.map((l) => ({ ...l, itemDescription: description })) });
+    assert.ok(pageCount <= 2, `pageCount ${pageCount}`);
   });
 
   it('totals_longShippingLabel: shipping clears the grand total bar and the bar holds its text', () => {

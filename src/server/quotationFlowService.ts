@@ -388,7 +388,7 @@ function unapprovedCablesError(waiting: Array<{ lineNumber: number; materialNumb
  */
 async function removeDraftOfferForNewCosting(tx: Prisma.TransactionClient, inquiryId: string): Promise<RemovedDraftOffer | null> {
   await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE "inquiryId" = ${inquiryId} ORDER BY id FOR UPDATE`;
-  const offers = await tx.commercialQuotation.findMany({ where: { inquiryId, isCurrent: true }, include: { lines: true } });
+  const offers = await tx.commercialQuotation.findMany({ where: { inquiryId, isCurrent: true }, include: { lines: { orderBy: { lineNumber: 'asc' } } } });
   // Also an offer issued earlier and then revised: the customer has it, and the revised draft points to it.
   const issued = await tx.commercialQuotation.count({ where: { inquiryId, issuedAt: { not: null } } });
   const ids = offers.map((o) => o.id);
@@ -465,6 +465,7 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
           // Ids only: the file bytes are read just for the lines that match.
           attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, source: 'MANUAL_UPLOAD' }, select: { id: true } },
         },
+        orderBy: { lineNumber: 'asc' },
       },
     },
   });
@@ -472,6 +473,7 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
   const lines = await tx.commercialInquiryLine.findMany({
     where: { inquiryId: version.id },
     select: { id: true, lineNumber: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER }, select: { id: true, source: true } } },
+    orderBy: { lineNumber: 'asc' },
   });
   // Only the same Cable Master cable keeps its file: same line first, then (after a reorder) the first
   // unused earlier line with that material. A free-text cable has no material number to prove it is the

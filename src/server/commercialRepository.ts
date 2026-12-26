@@ -386,7 +386,7 @@ export async function createInquiry(
       createdBy: actor.name || actor.email || 'user',
       modifiedBy: actor.name || actor.email || 'user',
       },
-      include: { lines: true, quotations: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: true },
     });
   });
 
@@ -800,7 +800,7 @@ export async function submitInquiry(
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   if (!inquiry) {
@@ -861,13 +861,13 @@ export async function submitInquiry(
 
   const refreshed = await prisma.commercialInquiry.findFirst({
     where: { id: inquiry.id },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   const updated = await prisma.commercialInquiry.update({
     where: { id: inquiry.id },
     data: { status: 'SUBMITTED', modifiedBy: actor.name || actor.email || inquiry.modifiedBy },
-    include: { lines: true, quotations: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } }, quotations: true },
   });
 
   await stampSalesReceived(inquiry.id);
@@ -949,7 +949,7 @@ export async function sendInquiryToSales(
   const prisma = requirePrisma();
   const found = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
   if (!found) {
     const err = new Error(`Inquiry ${inquiryId} not found.`) as Error & { code: string };
@@ -2319,7 +2319,7 @@ export async function createQuotationFromInquiry(
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: input.inquiryId }, { inquiryNumber: input.inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   if (!inquiry) {
@@ -2434,12 +2434,12 @@ export async function createQuotationFromInquiry(
           }
           return tx.commercialQuotation.create({
             data: offerData(salesOffer.quotationNumber, salesOffer.versionNo),
-            include: { lines: true, inquiry: true },
+            include: { lines: { orderBy: { lineNumber: 'asc' } }, inquiry: true },
           });
         })) ??
     (await prisma.commercialQuotation.create({
       data: offerData((await allocateNextNumber('QUO_COMMERCIAL', actor)).value, 1),
-      include: { lines: true, inquiry: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } }, inquiry: true },
     }));
   const quotationNumber = quotation.quotationNumber;
   const offerVersionNo = quotation.versionNo;
@@ -2492,7 +2492,7 @@ export async function createQuotationRevision(
   const prisma = requirePrisma();
   const current = await prisma.commercialQuotation.findFirst({
     where: { quotationNumber, isCurrent: true },
-    include: { lines: true, inquiry: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } }, inquiry: true },
     // Item 6: the versions of a Sales quotation share one offer number; the newest version's offer comes first.
     orderBy: [{ inquiry: { isCurrent: 'desc' } }, { versionNo: 'desc' }],
   });
@@ -2605,7 +2605,7 @@ export async function createQuotationRevision(
           })),
         },
       },
-      include: { lines: true, inquiry: true },
+      include: { lines: { orderBy: { lineNumber: 'asc' } }, inquiry: true },
     });
 
     return newQuotation;
@@ -2777,7 +2777,7 @@ export async function getQuotationById(id: string, options?: { versionNo?: numbe
     where: { id: resolvedId },
     include: {
       lines: { orderBy: { lineNumber: 'asc' }, include: { pricingSnapshot: true } },
-      inquiry: { include: { lines: true } },
+      inquiry: { include: { lines: { orderBy: { lineNumber: 'asc' } } } },
     },
   });
 }
@@ -2795,7 +2795,7 @@ export async function calculateInquiryLineCost(
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   if (!inquiry) {
@@ -3004,7 +3004,7 @@ export async function getInquiryLineCosting(inquiryId: string, lineId: string, a
   const prisma = requirePrisma();
   const inquiry = await prisma.commercialInquiry.findFirst({
     where: { OR: [{ id: inquiryId }, { inquiryNumber: inquiryId }] },
-    include: { lines: true },
+    include: { lines: { orderBy: { lineNumber: 'asc' } } },
   });
 
   if (!inquiry) {
@@ -3050,6 +3050,7 @@ export async function getQuotationCosting(quotationId: string, actor: RequestAct
             include: {
               costingCalculation: { include: { snapshots: true } },
             },
+            orderBy: { lineNumber: 'asc' },
           },
         },
       })

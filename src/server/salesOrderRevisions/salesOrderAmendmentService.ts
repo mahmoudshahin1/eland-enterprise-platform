@@ -164,7 +164,7 @@ async function approveInTx(
   // The order is locked first (the one-writer rule of every change to it), then the owner is checked through the transaction: a Change owner
   // that committed meanwhile is seen here, and one that comes later waits until this approval has committed.
   await tx.$queryRaw`SELECT id FROM "EpcSalesOrder" WHERE id = ${first.salesOrderId} FOR UPDATE`;
-  const order = await tx.epcSalesOrder.findUniqueOrThrow({ where: { id: first.salesOrderId }, include: { lines: true } });
+  const order = await tx.epcSalesOrder.findUniqueOrThrow({ where: { id: first.salesOrderId }, include: { lines: { orderBy: { lineNumber: 'asc' } } } });
   const amendment = await tx.salesOrderAmendment.findUniqueOrThrow({ where: { id: amendmentId } });
   const inquiry = order.inquiryId
     ? await tx.commercialInquiry.findUnique({ where: { id: order.inquiryId }, select: { id: true, inquiryNumber: true, inquiryGroupKey: true, customerId: true, commercialMetadata: true } })

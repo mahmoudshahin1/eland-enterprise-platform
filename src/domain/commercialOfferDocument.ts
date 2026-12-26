@@ -16,6 +16,7 @@ import {
   type CommercialOfferTemplate,
 } from './commercialOfferTemplate';
 import { resolveLineTolerance } from './drumScheduleSummary';
+import { canCalculateInquiry } from './inquiryProcessCommands';
 import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from './financialOfferCustomerProjection';
 import { DRAFT_OFFER_NOT_ISSUED_LABEL, DRAFT_OFFER_NUMBER_LABEL, issuedOfferNumber } from './quotationDraftNumber';
 
@@ -851,7 +852,7 @@ export function resolveCommercialOfferDisplayDocument(
     const descBase = text(l.cableDescription);
     const subParts = [
       matCode ? `Code: ${matCode}` : null,
-      drumsCount > 0 && cuttingM > 0 ? `${drumsCount} Drums x ${cuttingM} m` : null,
+      offerDrumsText(l.drumSchedule?.rows, { count: drumsCount, metres: cuttingM }, canCalculateInquiry(inquiry)),
     ].filter(Boolean);
     const itemDescription = withOfferLineTolerance(
       descBase && subParts.length > 0 ? `${descBase}\n${subParts.join(' · ')}` : descBase || NOT_SET,
@@ -1068,6 +1069,29 @@ export function offerToleranceClauseText(lines: OfferToleranceLine[]): string | 
   if (!lines.length) return null;
   if (offerTolerancesDiffer(lines)) return OFFER_TOLERANCE_PER_LINE_TEXT;
   return `${formatOfferTolerance(offerLineTolerance(lines[0]))}.`;
+}
+
+interface OfferDrumRow {
+  noOfDrums?: unknown;
+  cuttingLengthM?: unknown;
+}
+
+/**
+ * The drums of an offer line: each length with its own count ("8 Drums x 1465 m + 1 Drum x 280 m"), in the schedule's
+ * order. Used by the issued document and by the page's live one. `whole`: the line's own drums when it has no schedule.
+ * `vip`: a line whose drums are all one length reads exactly as before ("1 Drums x 500 m").
+ */
+export function offerDrumsText(rows: readonly OfferDrumRow[] | null | undefined, whole: { count: number; metres: number }, vip = false): string | null {
+  const counts = new Map<number, number>();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const count = Number(row?.noOfDrums) || 0;
+    const metres = Number(row?.cuttingLengthM) || 0;
+    if (count > 0 && metres > 0) counts.set(metres, (counts.get(metres) ?? 0) + count);
+  }
+  if (counts.size === 0 && whole.count > 0 && whole.metres > 0) counts.set(whole.metres, whole.count);
+  if (counts.size === 0) return null;
+  const asBefore = vip && counts.size === 1;
+  return Array.from(counts, ([metres, count]) => `${count} ${count === 1 && !asBefore ? 'Drum' : 'Drums'} x ${metres} m`).join(' + ');
 }
 
 /** The text a line shows in the offer table when the lines' tolerances differ. */

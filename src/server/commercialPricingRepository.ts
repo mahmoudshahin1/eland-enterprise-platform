@@ -639,7 +639,7 @@ export async function priceQuotation(
     ? await prisma.commercialQuotation.findUnique({
         where: { id: resolvedQuotationId },
         include: {
-          lines: { include: { inquiryLine: true } },
+          lines: { include: { inquiryLine: true }, orderBy: { lineNumber: 'asc' } },
           inquiry: true,
         },
       })
@@ -864,7 +864,7 @@ export async function priceQuotation(
         ...(pricedBySnapshot ? { commercialOfferSnapshot: pricedBySnapshot as Prisma.InputJsonValue } : {}),
       },
       include: {
-        lines: { include: { pricingSnapshot: true } },
+        lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } },
         inquiry: true,
       },
     });
@@ -964,7 +964,7 @@ export async function approveQuotationPricing(
   const current = resolvedApproveId
     ? await prisma.commercialQuotation.findUnique({
         where: { id: resolvedApproveId },
-        include: { lines: { include: { pricingSnapshot: true } } },
+        include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
       })
     : null;
   if (!current) throw Object.assign(new Error('Quotation not found'), { code: 'NOT_FOUND' });
@@ -1001,7 +1001,7 @@ export async function approveQuotationPricing(
     return tx.commercialQuotation.update({
       where: { id: locked.id },
       data: { commercialPricingStatus: 'PRICING_APPROVED' },
-      include: { lines: { include: { pricingSnapshot: true } } },
+      include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
     });
   }, { timeout: 20_000 });
 

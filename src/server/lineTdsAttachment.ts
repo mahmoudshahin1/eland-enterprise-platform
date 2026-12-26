@@ -33,6 +33,7 @@ export async function attachMissingLineTds(
       ...(opts.onlyCustomLines ? { technicalOfficeRequestId: { not: null } } : {}),
     },
     select: { id: true, materialNumber: true, cableVersionId: true, attachments: { where: { kind: 'TECHNICAL_OFFER' }, select: { id: true } } },
+    orderBy: { lineNumber: 'asc' },
   });
   const bare = lines.filter((l) => l.materialNumber && String(l.materialNumber).trim() && l.attachments.length === 0);
   const approved = (await takesApprovedTds(prisma, inquiryId)) ? await approvedTdsOfLines(prisma, bare) : null;

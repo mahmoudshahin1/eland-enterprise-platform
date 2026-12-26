@@ -46,7 +46,7 @@ export async function approvalWaitingInquiryIds(actor: RequestActor): Promise<st
       commercialPricingStatus: true,
       commercialOfferSnapshot: true,
       pricingAlarmApprovedCodes: true,
-      lines: { select: { id: true, alarmCodes: true } },
+      lines: { select: { id: true, alarmCodes: true }, orderBy: { lineNumber: 'asc' } },
     },
   });
   const waiting: string[] = [];

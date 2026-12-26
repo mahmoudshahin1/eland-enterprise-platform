@@ -197,7 +197,7 @@ export async function lockQuotationForApproval(tx: Prisma.TransactionClient, quo
   await tx.$queryRaw`SELECT id FROM "CommercialQuotation" WHERE id = ${quotationId} FOR UPDATE`;
   return tx.commercialQuotation.findUnique({
     where: { id: quotationId },
-    include: { lines: { include: { pricingSnapshot: true } } },
+    include: { lines: { include: { pricingSnapshot: true }, orderBy: { lineNumber: 'asc' } } },
   });
 }
 
