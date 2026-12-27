@@ -24,6 +24,7 @@ import {
   offerFreightInCablePrices,
   offerQuotationNumberText,
   presentText,
+  offerAddressLines,
   resolveCommercialOfferDisplayDocument,
 } from '../../domain/commercialOfferDocument';
 import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from '../../domain/financialOfferCustomerProjection';
@@ -139,9 +140,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
     resolvedOffer.source === 'LIVE_DRAFT' && freightIncludedInPrices
   );
   const resolvedGrandTotal = offerDoc.grandTotal ?? resolvedProductsTotal + freightCost;
-  const destinationDisplay = presentText(
-    [offerDoc.incoterms, offerDoc.destination].filter(Boolean).join(' ')
-  );
+  const destinationDisplay = offerAddressLines([offerDoc.incoterms, offerDoc.destination].filter(Boolean).join(' '));
 
   return (
     <div dir="ltr" className="space-y-4">
@@ -266,8 +265,8 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
             <div className="rounded-panel border border-slate-200 bg-slate-50/40 p-4 space-y-1">
               <p className="font-semibold text-[12px] text-muted">To</p>
               <p className="font-semibold text-sm text-brand-700">{presentText(offerDoc.customer.customerName)}</p>
-              <p className="font-semibold text-[13px] text-slate-700">{destinationDisplay}</p>
-              <p className="text-slate-600 font-medium">{presentText(offerDoc.customer.country)}</p>
+              {destinationDisplay && <p className="font-semibold text-[13px] text-slate-700">{destinationDisplay}</p>}
+              {offerAddressLines(offerDoc.customer.country) && <p className="text-slate-600 font-medium">{offerDoc.customer.country}</p>}
               <p className="text-slate-700 pt-1">
                 <span className="font-semibold">Attn:</span> {presentText(offerDoc.customer.contactPerson)}
               </p>

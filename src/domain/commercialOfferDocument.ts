@@ -10,6 +10,7 @@ import {
   firstNameFromContact,
   presentNumeric,
   presentText,
+  offerAddressLines,
   type OfferCompanyBlock,
   type OfferFooterTemplate,
   type OfferSalesContactBlock,
@@ -31,6 +32,7 @@ export {
   firstNameFromContact,
   presentNumeric,
   presentText,
+  offerAddressLines,
 } from './commercialOfferTemplate';
 
 export const COMMERCIAL_TERM_CODES = [

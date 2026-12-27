@@ -165,6 +165,11 @@ export function presentText(value: unknown): string {
   return t || NOT_SET;
 }
 
+/** The address lines of the offer's "To" box: what is known, and nothing at all in place of what is not. */
+export function offerAddressLines(...parts: Array<string | null | undefined>): string {
+  return parts.map((p) => String(p ?? '').trim()).filter((p) => p && p !== NOT_SET).join('\n');
+}
+
 export function commercialOfferDocumentActions(input: {
   issued: boolean;
   isCustomer: boolean;

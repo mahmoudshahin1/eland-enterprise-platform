@@ -16,6 +16,7 @@ import {
   hydrateCommercialOfferDocument,
   offerQuotationNumberText,
   presentText,
+  offerAddressLines,
   type IssuedCommercialOfferDocument,
 } from '../domain/commercialOfferDocument';
 import { FORMULA_DEFINITIONS } from '../domain/commercialOfferTemplate';
@@ -259,7 +260,7 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
 
     const colW = (WIDTH - 12) / 3;
     const metrics = pdfKitMetrics(doc);
-    const destLine = presentText([offer.destination, offer.customer.country].filter(Boolean).join('\n'));
+    const destLine = offerAddressLines(offer.destination, offer.customer.country);
     const attnLine = `Attn: ${presentText(offer.customer.contactPerson)}`;
     const refLine = `Your Ref.: ${presentText(offer.customer.customerReference)}`;
     const party = layoutPartyCards(metrics, {

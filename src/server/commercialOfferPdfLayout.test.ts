@@ -1,3 +1,4 @@
+import { offerAddressLines } from '../domain/commercialOfferTemplate';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import PDFDocument from 'pdfkit';
@@ -136,6 +137,13 @@ describe('Commercial offer PDF layout', () => {
       { x: 300, width: 267 }
     );
     rows.forEach((row) => assert.ok(row.labelBottom - row.labelTop < 12, `${row.label} stays on one line`));
+  });
+
+  it('an empty address prints nothing, never "Not Set"', () => {
+    assert.equal(offerAddressLines(null, ''), '');
+    assert.equal(offerAddressLines('Not Set', null), '');
+    assert.equal(offerAddressLines('Doncaster', null), 'Doncaster');
+    assert.equal(offerAddressLines('Doncaster', 'United Kingdom'), 'Doncaster\nUnited Kingdom');
   });
 
   it('partyCards_greetingSignature: the signature block ends inside the card', () => {

@@ -5,6 +5,7 @@
  * when; Close as lost writes the existing Sales outcome. Owner decision (26 Dec): an ordinary customer with a portal
  * account does not stop Sales, and the first answer counts; a VIP customer on the portal still answers there.
  */
+import { getQuotationFlow } from './quotationFlowService';
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
@@ -230,6 +231,7 @@ describe('B2 customer reply recorded by Sales', () => {
     const { inquiry, quotation } = await seedIssued('CLA');
     const state = await recordCustomerReplyOnBehalf(inquiry.id, { decision: 'CLARIFICATION', reason: 'Which drum sizes?' }, owner);
     assert.equal(state.canRecord, true, 'the final reply can still be recorded');
+    assert.match((await getQuotationFlow(inquiry.id, owner)).whereNow, /the customer asked for clarification/);
     assert.equal((await prisma.commercialQuotation.findUniqueOrThrow({ where: { id: quotation.id } })).customerDecision, 'CLARIFICATION');
     await assert.rejects(closeSalesQuotationAsLost(inquiry.id, { reason: 'x' }, owner), /customer rejected/);
   });
