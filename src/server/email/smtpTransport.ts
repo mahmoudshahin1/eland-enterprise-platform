@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import type { MailConfig } from './mailConfig';
 import type { Mailer } from './emailDelivery';
+import { inlineLogoOf } from './mailLogo';
 
 /** SMTP mailer (nodemailer) with the three connection modes of the legacy mail client: starttls, tls, none. */
 export function createSmtpMailer(config: MailConfig): Mailer | null {
@@ -24,15 +25,10 @@ export function createSmtpMailer(config: MailConfig): Mailer | null {
         subject: message.subject,
         text: message.text,
         ...(message.html ? { html: message.html } : {}),
-        ...(message.attachments?.length
-          ? {
-              attachments: message.attachments.map((a) => ({
-                filename: a.filename,
-                contentType: a.contentType,
-                content: Buffer.from(a.contentBase64, 'base64'),
-              })),
-            }
-          : {}),
+        attachments: [
+          ...inlineLogoOf(message.html),
+          ...(message.attachments ?? []).map((a) => ({ filename: a.filename, contentType: a.contentType, content: Buffer.from(a.contentBase64, 'base64') })),
+        ],
       });
     },
   };

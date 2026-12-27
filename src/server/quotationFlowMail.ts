@@ -87,6 +87,13 @@ function todoFor(n: QuotationFlowNotice, link: string): string {
   }
 }
 
+/** Sales, Technical Office, Costing, Sales, and where the quotation is; nothing for a closed one. */
+function pathOf(f: MailFacts): { steps: readonly string[]; now: number } | null {
+  const flow = f.quotationFlow;
+  const now = !flow || flow.stage === 'SALES' ? (flow?.toStatus === 'RELEASED' ? 3 : 0) : flow.stage === 'TECHNICAL_OFFICE' || flow.stage === 'PROCUREMENT' ? 1 : flow.stage.startsWith('COSTING') ? 2 : -1;
+  return now < 0 ? null : { steps: ['Sales', 'Technical Office', 'Costing', 'Sales'], now };
+}
+
 function factRows(n: QuotationFlowNotice, f: MailFacts, sentAt: Date): Array<[string, string | null]> {
   const flow = f.quotationFlow;
   return [
@@ -137,6 +144,7 @@ export function quotationStepMail(n: QuotationFlowNotice, entry: { title: string
     facts: factRows(n, facts, sentAt),
     cables: cablesOf(facts),
     cableCount: facts._count.lines,
+    path: pathOf(facts),
     actionUrl: url(entry.link),
   });
 }
@@ -172,6 +180,7 @@ export async function completionSummaryMail(n: QuotationFlowNotice, facts: MailF
     facts: factRows({ ...n, comment: '' }, facts, now).filter(([k]) => k !== 'Sent by' && k !== 'Sent at'),
     cables: cablesOf(facts),
     cableCount: facts._count.lines,
+    path: pathOf(facts),
     timeline,
     total: sent ? timeTaken(now.getTime() - sent.createdAt.getTime()) : null,
     actionUrl: url(notificationPaths.salesQuotation(n.inquiryId)),
