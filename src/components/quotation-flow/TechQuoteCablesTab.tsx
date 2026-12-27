@@ -36,6 +36,12 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
     reorderLines, saveTolerance, download, setCuttingUnsaved, confirmDiscard, cuttingResetKey,
   } = page;
   const secondary = pilot ? 'pilot-btn pilot-btn--secondary' : 'eq-btn2';
+  const onProposalBound = (next: Parameters<typeof setTechnical>[0], text: string) => {
+    setTechnical(next);
+    setNotice(text);
+    setOpError(null);
+    bumpActivity();
+  };
   const header = (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
@@ -87,6 +93,9 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
                 <RefreshCw className={`h-3.5 w-3.5 ${recalcBusy ? 'animate-spin' : ''}`} /> {recalcBusy ? 'Recalculating…' : 'Recalculate drums'}
               </button>
               <TechQuoteRematchAll inMenu token={token} inquiryId={detail.inquiryId} canEdit={canEdit} disabled={technical.lines.length === 0} onChanged={onCableChanged} />
+              {technical.canUseCableLibrary === true && (
+                <TechQuoteItemProposals inMenu token={token} inquiryId={detail.inquiryId} canEdit={canEdit} reloadKey={activityKey} onBound={onProposalBound} />
+              )}
             </RowMenu>
           )}
         </div>
@@ -179,18 +188,13 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
   );
   const proposals = (
     <>
-      {technical.canUseCableLibrary === true && (
+      {technical.canUseCableLibrary === true && !canEdit && (
         <TechQuoteItemProposals
           token={token}
           inquiryId={detail.inquiryId}
           canEdit={canEdit}
           reloadKey={activityKey}
-          onBound={(next, text) => {
-            setTechnical(next);
-            setNotice(text);
-            setOpError(null);
-            bumpActivity();
-          }}
+          onBound={onProposalBound}
         />
       )}
     </>
