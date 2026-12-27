@@ -77,7 +77,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState(false);
   // The panel's short layout is the popup's; the full one adds Auto / Manual selection and the list of suitable drums.
-  const [allChoices, setAllChoices] = useState(false);
+  const [allChoices, setAllChoices] = useState(true);
   const [mismatch, setMismatch] = useState<{ scheduledM: number; requiredM: number } | null>(null);
   const [choice, setChoice] = useState<'distribute' | 'total'>('distribute');
   const controlRef = useRef<DrumPlanControl | null>(null);
@@ -364,41 +364,6 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         </p>
       )}
 
-      <div className="flex flex-wrap items-end gap-4">
-        <label className="block w-48 text-xs">
-          <span className="text-[12px] font-medium text-slate-500">Required length (m)</span>
-          <input
-            type="number"
-            min={0}
-            inputMode="decimal"
-            value={required}
-            disabled={frozen}
-            onChange={(e) => {
-              setSavedNote(false);
-              changeRequired(e.target.value);
-            }}
-            onBlur={(e) => changeRequired(e.target.value, true)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') changeRequired((e.target as HTMLInputElement).value, true);
-            }}
-            className="mt-1 h-9 w-full border border-slate-300 bg-white px-3 text-[13px] font-semibold tabular-nums text-slate-900 disabled:bg-slate-50"
-            data-testid="techquote-cutting-required"
-            aria-label={`Required length (m) for the cutting of line ${line.lineNumber}`}
-          />
-        </label>
-        <p className="pb-2 text-[12px] text-slate-600">
-          Ø {engineering.diameterMm ? `${engineering.diameterMm} mm` : '—'} · {engineering.weightKgPerKm ? `${engineering.weightKgPerKm} kg/km` : '—'}
-          {line.productionLimitM != null && (
-            <span data-testid="techquote-cutting-production-limit"> · longest piece made: {formatMetres(line.productionLimitM)}</span>
-          )}
-        </p>
-        {engineering.note && (
-          <p className="pb-2 text-[12px] text-accent-700" role="note" data-testid="techquote-cutting-engineering-note">
-            {engineering.note}
-          </p>
-        )}
-      </div>
-
       {tooLong.length > 0 && (
         <p className="border border-accent-500 bg-white px-3 py-2 text-[12px] font-semibold text-accent-700" role="alert" data-testid="techquote-cutting-too-long">
           {tooLong.map(formatMetres).join(', ')}: longer than production makes of this cable in one piece ({formatMetres(line.productionLimitM)}). Split it on more drums before you release.
@@ -417,6 +382,29 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         </p>
       )}
 
+      {/* The panel fills this grid; the required length is the first field of its row and stays mounted when the panel starts again. */}
+      <div className="grid grid-cols-3 gap-4 [&>div.contents>*]:order-3 [&>div.contents>*]:col-span-3 [&>div.contents>*]:min-w-0">
+        <label className="!order-2 !col-span-1 !col-start-1 block text-[13px]">
+            <span className="font-semibold text-ink">Required length (m)</span>
+            <input
+              type="number"
+              min={0}
+              inputMode="decimal"
+              value={required}
+              disabled={frozen}
+              onChange={(e) => {
+                setSavedNote(false);
+                changeRequired(e.target.value);
+              }}
+              onBlur={(e) => changeRequired(e.target.value, true)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') changeRequired((e.target as HTMLInputElement).value, true);
+              }}
+              className="eq-input mt-1.5 w-full tabular-nums disabled:bg-slate-50"
+              data-testid="techquote-cutting-required"
+              aria-label={`Required length (m) for the cutting of line ${line.lineNumber}`}
+            />
+          </label>
       <DrumSelectionWorkflowPanel
         key={panelKey}
         cableCode={line.materialNumber || 'Custom cable'}
@@ -441,6 +429,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         error={null}
         readOnly={frozen}
         compact={!allChoices}
+        design={{ lineNumber: line.lineNumber }}
         controlRef={controlRef}
         initialTotalRequiredM={positive(committedRequired)}
         maxPieceM={line.productionLimitM ?? null}
@@ -448,6 +437,22 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         tolerance={tolerance}
         automaticTolerancePercent={tolerance.plusPercent}
       />
+      </div>
+
+      {(line.productionLimitM != null || engineering.note) && (
+        <div className="flex flex-wrap items-center gap-4">
+          {line.productionLimitM != null && (
+            <p className="text-[12px] text-muted" data-testid="techquote-cutting-production-limit">
+              The longest piece made: {formatMetres(line.productionLimitM)}
+            </p>
+          )}
+        {engineering.note && (
+          <p className="pb-2 text-[12px] text-accent-700" role="note" data-testid="techquote-cutting-engineering-note">
+            {engineering.note}
+          </p>
+        )}
+        </div>
+      )}
 
       <p className="text-[12px] text-slate-500" data-testid="techquote-cutting-help">
         The automatic choice picks drums that hold each length plus the line's + tolerance (+{tolerance.plusPercent} %), then applies the line tolerance (+{tolerance.plusPercent} % / −{tolerance.minusPercent} %) to them.
@@ -459,7 +464,8 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+      {/* The buttons stay in view while the drums scroll, as the design's window foot does. */}
+      <div className="sticky -bottom-5 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-white py-3">
         <span className="text-[12px] text-slate-500">Required {formatMetres(requiredM)} · tolerance +{tolerance.plusPercent} % / −{tolerance.minusPercent} %</span>
         <div className="flex flex-wrap items-center gap-2">
           {canEdit && (
