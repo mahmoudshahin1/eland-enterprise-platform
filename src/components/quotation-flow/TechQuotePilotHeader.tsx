@@ -63,8 +63,8 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
         </div>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
-        <button type="button" className="pilot-btn pilot-btn--secondary" onClick={onOpenFiles} title="Open the files" data-testid="techquote-attachment-count">
-          <Paperclip className="h-3.5 w-3.5" aria-hidden /> {files === null ? '…' : attachments} {attachments === 1 && files !== null ? 'file' : 'files'}
+        <button type="button" className="eq-btn2" onClick={onOpenFiles} title="Open the files" data-testid="techquote-attachment-count">
+          <Paperclip className="h-4 w-4" aria-hidden /> {files === null ? '…' : attachments} {attachments === 1 && files !== null ? 'file' : 'files'}
         </button>
         <WorkflowButton inquiryId={detail.inquiryId} />
       </div>
@@ -95,7 +95,7 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
     <aside className="min-w-0 space-y-4">
       <Card>
         <section aria-label="Quotation from Sales" data-testid="techquote-key-facts" className="space-y-3">
-          <h2 className="text-[14px] font-bold">Quotation from Sales</h2>
+          <h2 className="eq-h2">Quotation from Sales</h2>
           <dl className="space-y-2.5 text-[13px]">
             {rows.map((fact) => (
               <div key={fact.label} className={kv} data-testid={fact.testId}>
@@ -148,8 +148,8 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
             </button>{' '}
             / {detail.inquiryNumber}
           </p>
-          <h1 className="text-[24px] font-bold leading-tight" data-testid="techquote-pilot-title">
-            {detail.inquiryNumber} <span style={subtle}>· V{detail.versionNo}</span>
+          <h1 className="text-[30px] font-bold leading-tight" data-testid="techquote-pilot-title">
+            {detail.inquiryNumber} <span>· V{detail.versionNo}</span>
           </h1>
           <p className="text-[13px]" style={subtle}>
             <span data-testid="techquote-pilot-customer">{[facts.customer, facts.project].filter(Boolean).join(' · ') || 'No customer yet'}</span>
@@ -203,7 +203,7 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
       {banner}
 
       <Card className="space-y-3">
-        <h2 className="text-[14px] font-bold">Where the quotation is</h2>
+        <h2 className="eq-h2">Where the quotation is</h2>
         <TechQuoteStageStrip stage={detail.stage} toStatus={detail.toStatus} since={detail.stageEnteredAt} sent={facts.sent.at} wide />
         <p className="text-[13px] text-ink">
           Technical Office {detail.counters.technicalOfficeWorkingDays.toFixed(1)} of {detail.counters.technicalOfficeDueDays} working days.
@@ -217,7 +217,7 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
           <summary className="flex cursor-pointer list-none items-start gap-2 [&::-webkit-details-marker]:hidden">
             <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-brand-500 group-open:rotate-90" aria-hidden />
             <span>
-              <span className="block text-[14px] font-bold">Quotation from Sales</span>
+              <span className="eq-h2 block">Quotation from Sales</span>
               <span className="block text-[12px]" style={subtle}>
                 Who sent it, for whom and when it is needed
               </span>
@@ -225,7 +225,7 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
           </summary>
           <div className="mt-3 space-y-3">
             <section aria-label="Quotation from Sales" data-testid="techquote-key-facts" className="space-y-3 rounded-field border border-line p-4">
-              <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-6">
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4 min-[1700px]:!grid-cols-6">
                 {rows.map((fact) => (
                   <div key={fact.label} className="min-w-0" data-testid={fact.testId}>
                     <dt className="text-[12px] font-semibold" style={subtle}>

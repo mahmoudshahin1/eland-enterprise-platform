@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Modal } from '../ui/Modal';
-import { ChevronDown, HelpCircle, MoreHorizontal, Plus, RefreshCw, Search, Upload } from 'lucide-react';
+import { Check, ChevronDown, HelpCircle, MoreHorizontal, Plus, RefreshCw, Search, Upload } from 'lucide-react';
 import { quotationFlowApi, type RecalculateLineResult } from '../../services/quotationFlowApiService';
 import { cableLibraryApi } from '../../services/cableLibraryApiService';
 import { CombinedOfferPanel } from './CombinedOfferPanel';
@@ -37,7 +37,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
   } = page;
   // "Upload cable file" under More opens the add window on its upload.
   const [addCableView, setAddCableView] = useState<AddCableView>('all');
-  const secondary = pilot ? 'pilot-btn pilot-btn--secondary' : 'eq-btn2';
+  const secondary = 'eq-btn2';
   const onProposalBound = (next: Parameters<typeof setTechnical>[0], text: string) => {
     setTechnical(next);
     setNotice(text);
@@ -48,7 +48,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <div>
-            <h2 className="font-bold text-ink">Cables</h2>
+            <h2 className="eq-h2">Cables</h2>
             {pilot && <p className="text-[12px] text-muted">Every line needs a cable and saved Cutting &amp; Drums before Release. The TDS is optional.</p>}
           </div>
         </div>
@@ -131,18 +131,23 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
   const recalc = (
     <>
       {recalcResults && recalcResults.length > 0 && (
-        <div className="border border-line bg-white px-3 py-2 text-[12px]" role="status" data-testid="techquote-recalc-results">
+        <div className="eq-panel px-[18px] py-4 text-[13px]" role="status" data-testid="techquote-recalc-results">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-ink">Recalculate result</span>
-            <button type="button" className="text-brand-500 underline" onClick={() => setRecalcResults(null)}>
+            <h3 className="eq-h2">Recalculate result</h3>
+            <button type="button" className="eq-btn2" onClick={() => setRecalcResults(null)}>
               Hide
             </button>
           </div>
-          <ul className="mt-1 space-y-0.5">
+          <ul className="mt-2 divide-y divide-line">
             {recalcResults.map((r) => (
-              <li key={r.lineId}>
-                <span className="font-semibold">Line {r.lineNumber}: </span>
-                <span className={RESULT_TONE[r.status]}>{r.message}</span>
+              <li key={r.lineId} className="flex items-center gap-3 py-2.5">
+                <span className="grid h-9 w-9 flex-none place-items-center rounded-field bg-tint text-brand-500" aria-hidden>
+                  <Check className="h-4 w-4" />
+                </span>
+                <span>
+                  <span className="font-semibold">Line {r.lineNumber}: </span>
+                  <span className={RESULT_TONE[r.status]}>{r.message}</span>
+                </span>
               </li>
             ))}
           </ul>
@@ -324,14 +329,20 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           </p>
         )}
         {alarms}
-        <section className="eq-panel space-y-3 px-4 py-4" aria-label="Cables">
-          {header}
-          {adders}
+        {/* The table runs edge to edge in its card, as drawn. */}
+        <section className="eq-panel overflow-hidden" aria-label="Cables">
+          <div className="space-y-3 px-[18px] py-4 empty:hidden">
+            {header}
+            {adders}
+          </div>
           {grid}
         </section>
         <div className="grid grid-cols-1 items-start gap-4 empty:hidden xl:grid-cols-2 [&>*]:min-w-0">
           <div className="empty:hidden">{combined}</div>
           <div className="space-y-4 empty:hidden">
+            {technical.canUseCableLibrary === true && canEdit && (
+              <TechQuoteItemProposals card token={token} inquiryId={detail.inquiryId} canEdit={canEdit} reloadKey={activityKey} onBound={onProposalBound} />
+            )}
             {proposals}
             {recalc}
           </div>

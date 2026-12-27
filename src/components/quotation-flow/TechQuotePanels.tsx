@@ -30,21 +30,21 @@ export const TechQuoteStageStrip: React.FC<{ stage: string; toStatus: string; wi
   if (wide) {
     // The design's route: a line across the card, each step under its mark; the current one says since when.
     return (
-      <ol className="flex text-[12px]" aria-label="Where the quotation is" data-testid="techquote-stage-strip">
+      <ol className="flex text-[12px] max-sm:flex-col" aria-label="Where the quotation is" data-testid="techquote-stage-strip">
         {steps.map((s, i) => (
-          <li key={s.key} className={`min-w-0 ${i < steps.length - 1 ? 'flex-1' : ''}`} aria-current={s.state === 'current' ? 'step' : undefined} data-state={s.state}>
-            <div className="flex items-center">
+          <li key={s.key} className={`min-w-0 max-sm:grid max-sm:grid-cols-[16px_1fr_auto] max-sm:items-start max-sm:gap-x-3 ${i < steps.length - 1 ? 'sm:flex-1' : ''}`} aria-current={s.state === 'current' ? 'step' : undefined} data-state={s.state}>
+            <div className="flex items-center max-sm:row-span-2 max-sm:flex-col max-sm:self-stretch">
               <span className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border-2 ${STEP_CLASS[s.state].dot}`} aria-hidden>
                 {s.state === 'done' && <Check className="h-2.5 w-2.5 text-white" strokeWidth={4} />}
               </span>
-              {i < steps.length - 1 && <span className={`h-0.5 flex-1 ${steps[i + 1].state === 'todo' ? 'bg-line' : 'bg-brand-500'}`} aria-hidden />}
+              {i < steps.length - 1 && <span className={`h-0.5 flex-1 max-sm:h-auto max-sm:min-h-3 max-sm:w-0.5 ${steps[i + 1].state === 'todo' ? 'bg-line' : 'bg-brand-500'}`} aria-hidden />}
             </div>
-            <div className={`mt-1 whitespace-nowrap ${STEP_CLASS[s.state].text}`}>
+            <div className={`mt-1 whitespace-nowrap max-sm:mt-0 ${STEP_CLASS[s.state].text}`}>
               {s.label}
               {s.state === 'stopped' ? ' (rejected)' : ''}
             </div>
-            {i === 0 && s.state === 'done' && sent && <div className="text-muted">{shortDay(sent)}</div>}
-            {s.state === 'current' && since && <div className="text-muted">since {shortDay(since, true)}</div>}
+            {i === 0 && s.state === 'done' && sent && <div className="text-muted max-sm:col-start-3 max-sm:row-start-1">{shortDay(sent)}</div>}
+            {s.state === 'current' && since && <div className="text-muted max-sm:col-start-3 max-sm:row-start-1">since {shortDay(since, true)}</div>}
           </li>
         ))}
       </ol>

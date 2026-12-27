@@ -31,7 +31,9 @@ export const TechQuoteItemProposals: React.FC<{
   onBound: (technical: TechnicalQuotation, notice: string) => void;
   /** Drawn as a choice of the "More" menu that opens its own window (the design). */
   inMenu?: boolean;
-}> = ({ token, inquiryId, canEdit, reloadKey = 0, onBound, inMenu }) => {
+  /** Drawn as the small card under the cables, which opens the same window (the design). */
+  card?: boolean;
+}> = ({ token, inquiryId, canEdit, reloadKey = 0, onBound, inMenu, card }) => {
   const [windowOpen, setOpen] = useState(false);
   const [data, setData] = useState<ItemProposalList | null>(null);
   const [lengths, setLengths] = useState<Record<string, string>>({});
@@ -65,7 +67,7 @@ export const TechQuoteItemProposals: React.FC<{
     }
   };
 
-  if (!data || (data.itemLists.length === 0 && data.proposals.length === 0)) return error && !inMenu ? <p className="text-[12px] text-red-700" role="alert">{error}</p> : null;
+  if (!data || (data.itemLists.length === 0 && data.proposals.length === 0)) return error && !inMenu && !card ? <p className="text-[12px] text-red-700" role="alert">{error}</p> : null;
 
   // The list's own length counts only with a unit (km or m): a number with no unit is never read as one, the length is typed.
   const statesLength = (p: ItemProposal) => Boolean(p.quantity && p.quantity > 0 && (p.uom === 'KM' || p.uom === 'M'));
@@ -164,7 +166,7 @@ export const TechQuoteItemProposals: React.FC<{
       )}
 
       {data.proposals.length > 0 && (
-        <div className={`overflow-x-auto ${inMenu ? '-mx-[22px]' : ''}`}>
+        <div className={`overflow-x-auto ${inMenu || card ? '-mx-[22px]' : ''}`}>
           <table className="eq-table text-[13px]">
             <thead>
               <tr>
@@ -291,12 +293,34 @@ export const TechQuoteItemProposals: React.FC<{
     </div>
   );
 
-  if (inMenu) {
+  if (inMenu || card) {
+    const read = data.itemLists.find((l) => l.items > 0);
     return (
       <>
+        {card ? (
+          <div className="eq-panel px-[18px] py-4 text-[13px]" data-testid="techquote-proposals-card">
+            <h3 className="eq-h2">Proposals for the item list</h3>
+            <p className="text-muted">{listsFromWords(data.itemLists)}</p>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <span className={tile} aria-hidden><List className="h-4 w-4" /></span>
+              <div className="min-w-[180px] flex-1">
+                <p className="font-semibold text-ink">
+                  {changed.length > 0
+                    ? `${changed.length} item${changed.length === 1 ? ' has' : 's have'} new proposals after the library changed.`
+                    : `${open.length} item${open.length === 1 ? '' : 's'} waiting for a cable.`}
+                </p>
+                <p className="text-muted">{read ? `${read.items} item${read.items === 1 ? '' : 's'} read from ${read.fileName}` : unread.length ? `${unread[0].fileName} has not been read yet` : ''}</p>
+              </div>
+              <button type="button" className="eq-btn2 !border-transparent !bg-tint" onClick={() => setOpen(true)} data-testid="techquote-show-proposals">
+                Show proposals
+              </button>
+            </div>
+          </div>
+        ) : (
         <button type="button" className={ROW_MENU_ITEM} onClick={() => setOpen(true)} data-testid="techquote-open-proposals">
           <List className="h-3.5 w-3.5" aria-hidden /> Proposals for the item list
         </button>
+        )}
         <Modal
           open={windowOpen}
           onClose={() => setOpen(false)}

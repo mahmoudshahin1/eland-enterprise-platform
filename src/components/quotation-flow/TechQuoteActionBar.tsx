@@ -26,14 +26,14 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
       <button
         key={action}
         type="button"
-        className={inMenu ? `${ROW_MENU_ITEM}${kind === 'danger' ? ' !text-red-700' : ''}` : `pilot-btn pilot-btn--${kind}`}
+        className={inMenu ? `${ROW_MENU_ITEM}${kind === 'danger' ? ' !text-red-700' : ''}` : kind === 'primary' ? 'eq-btn max-sm:w-full' : 'eq-btn2'}
         role={inMenu ? 'menuitem' : undefined}
         disabled={running !== null || Boolean(blocked)}
         onClick={() => void run(action)}
         data-testid={`techquote-action-${action}`}
         data-kind={kind}
       >
-        {ICON[action] && React.createElement(ICON[action]!, { className: 'h-3.5 w-3.5', 'aria-hidden': true })}
+        {ICON[action] && React.createElement(ICON[action]!, { className: 'h-4 w-4', 'aria-hidden': true })}
         {running === action ? 'Working…' : ACTION_LABEL[action]}
         {action === 'release' && (
           <span className="text-[12px] font-normal opacity-90">
@@ -63,13 +63,13 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
   const releaseOpen = groups.primary === 'release' || groups.secondary.includes('release');
 
   return (
-    <div className="flex flex-col items-end gap-1 max-w-full" data-testid="techquote-decisions">
+    <div className="flex flex-col items-end gap-1 max-w-full max-sm:w-full max-sm:items-stretch" data-testid="techquote-decisions">
       {nothing ? (
         <p className="text-[12px]" style={{ color: 'var(--pilot-fg-subtle)' }} data-testid="techquote-no-action">
           No step is open to you on this quotation right now.
         </p>
       ) : (
-        <div className="flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Quotation actions" data-testid="techquote-action-bar">
+        <div className="flex flex-wrap items-center justify-end gap-2 max-sm:justify-start [&>span]:max-sm:w-full [&>span>button]:max-sm:w-full" role="group" aria-label="Quotation actions" data-testid="techquote-action-bar">
           {groups.primary && button(groups.primary, 'primary')}
           {shown.map((a) => button(a, kindOf(a)))}
           {menu.length > 0 && (

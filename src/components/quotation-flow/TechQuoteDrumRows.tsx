@@ -22,7 +22,8 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
   const diff = lengthDifference(total, line.requestedLengthMeters);
   const totalWeight = rows.every((r) => r.weightKg != null) ? rows.reduce((sum, r) => sum + (r.weightKg ?? 0), 0) : null;
   return (
-    <table className="eq-table w-full text-[12px]" data-testid="techquote-drum-rows">
+    <div className="overflow-hidden rounded-panel border border-line bg-white">
+    <table className="eq-table w-full text-[13px] max-md:!block max-md:[&_thead]:sr-only max-md:[&_tbody]:block max-md:[&_tr]:block max-md:[&_tr]:border-t max-md:[&_tr]:border-line max-md:[&_td]:!flex max-md:[&_td]:!h-auto max-md:[&_td]:justify-between max-md:[&_td]:gap-3 max-md:[&_td]:!border-0 max-md:[&_td]:!px-4 max-md:[&_td]:!py-1 max-md:[&_td:empty]:!hidden max-md:[&_td[data-label]]:before:text-muted max-md:[&_td[data-label]]:before:content-[attr(data-label)]" data-testid="techquote-drum-rows">
       <thead>
         <tr>
           <th className="text-left">Drum No.</th>
@@ -36,8 +37,8 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
       <tbody>
         {rows.map((r) => (
           <tr key={r.drumNo} data-testid="techquote-drum-row">
-            <td className="tabular-nums">{r.drumNo}</td>
-            <td className="font-semibold text-ink">
+            <td data-label="Drum No." className="tabular-nums">{r.drumNo}</td>
+            <td data-label="Drum code" className="font-semibold text-ink">
               {r.drumCode}
               {r.lagged && (
                 <span className="ml-1.5 rounded-chip bg-tint px-2 py-0.5 text-[12px] font-semibold text-brand-500" data-testid="techquote-drum-lagged" title="This drum is lagged">
@@ -45,10 +46,10 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
                 </span>
               )}
             </td>
-            <td title={`Size (mm): ${drumSizeText({ flange: drums?.[r.drumCode]?.flangeMm, barrel: drums?.[r.drumCode]?.barrelMm, width: drums?.[r.drumCode]?.widthMm })}`}>{packingTypeOf({ drumCode: r.drumCode, drumType: r.drumType, description: drums?.[r.drumCode]?.description }) ?? NOT_ENTERED}</td>
-            <td className="text-right tabular-nums">{formatMetres(r.lengthM)}</td>
-            <td className="text-right tabular-nums">{r.tolerancePercent == null ? '—' : `${r.tolerancePercent} %`}</td>
-            <td
+            <td data-label="Type" title={`Size (mm): ${drumSizeText({ flange: drums?.[r.drumCode]?.flangeMm, barrel: drums?.[r.drumCode]?.barrelMm, width: drums?.[r.drumCode]?.widthMm })}`}>{packingTypeOf({ drumCode: r.drumCode, drumType: r.drumType, description: drums?.[r.drumCode]?.description }) ?? NOT_ENTERED}</td>
+            <td data-label="Length" className="text-right tabular-nums">{formatMetres(r.lengthM)}</td>
+            <td data-label="Tolerance" className="text-right tabular-nums">{r.tolerancePercent == null ? '—' : `${r.tolerancePercent} %`}</td>
+            <td data-label="Weight"
               className="text-right tabular-nums"
               title={r.understatedBy?.length ? `Understated: ${r.understatedBy.join('; ')}` : r.weightPartial ? 'Drum or cable weight is missing in the master data' : undefined}
             >
@@ -62,8 +63,8 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
             <td colSpan={6} className="text-center text-slate-500">{drumTotal - rows.length} more drums not listed.</td>
           </tr>
         )}
-        <tr className="bg-brand-surface font-semibold">
-          <td colSpan={3} className="text-right">
+        <tr className="bg-brand-50 font-semibold">
+          <td colSpan={3}>
             {drumTotal} drum{drumTotal === 1 ? '' : 's'} {line.drumSchedule?.source === 'AUTO' ? '(suggested)' : '(set by hand)'}
           </td>
           <td className="text-right tabular-nums">
@@ -79,5 +80,10 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
         </tr>
       </tbody>
     </table>
+    <p className="border-t border-line px-[18px] py-2.5 text-[13px] text-muted">
+      Weight: empty drum (Drum Master) + cable weight × length.
+      {rows.some((r) => r.understatedBy?.length) ? ` * Understated: ${[...new Set(rows.flatMap((r) => r.understatedBy ?? []))].join('; ')}.` : rows.some((r) => r.weightPartial) ? ' * Drum or cable weight is missing in the master data.' : ''}
+    </p>
+    </div>
   );
 };

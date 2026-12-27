@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, FileText, Info } from 'lucide-react';
+import { FileText, Info } from 'lucide-react';
 import type { TechnicalDrumInfo, TechnicalLine, TechnicalQuotation } from '../../services/quotationFlowApiService';
 import type { DrumMasterRecord } from '../../types';
 import { Badge } from '../ui/Badge';
@@ -108,7 +108,7 @@ const DrumsNote: React.FC<{ line: TechnicalLine; onHide: () => void }> = ({ line
         {line.drumSchedule?.source === 'AUTO' ? 'chosen automatically' : 'set by hand'})
       </span>
       <button type="button" className="eq-btn2 ml-auto" onClick={onHide}>
-        <Eye className="h-4 w-4" aria-hidden /> Hide each drum
+        Hide each drum
       </button>
     </div>
   );
@@ -174,11 +174,11 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
     <>
     {/* The wrapper is the size container the open rows measure their width against (cqw); the discard question below sits outside it. */}
     <div className="[container-type:inline-size]">
-    <div className="overflow-x-auto border border-line">
+    <div className="overflow-x-auto">
       <p className="sr-only" aria-live="polite" data-testid="techquote-move-announcement">
         {mover.announcement}
       </p>
-      <table className="eq-table w-full text-[12px]" data-testid="techquote-cable-grid">
+      <table className="eq-table w-full text-[12px] max-[1700px]:[&>tbody>tr>td]:!px-2 max-[1700px]:[&>thead>tr>th]:!px-2 max-md:!block max-md:[&>tbody]:block max-md:[&>thead]:sr-only max-md:[&>tbody>tr]:block max-md:[&>tbody>tr]:border-t max-md:[&>tbody>tr]:border-line max-md:[&>tbody>tr>td]:!flex max-md:[&>tbody>tr>td]:!h-auto max-md:[&>tbody>tr>td]:!w-auto max-md:[&>tbody>tr>td]:!min-w-0 max-md:[&>tbody>tr>td]:flex-wrap max-md:[&>tbody>tr>td]:justify-between max-md:[&>tbody>tr>td]:gap-3 max-md:[&>tbody>tr>td]:!border-0 max-md:[&>tbody>tr>td]:!px-4 max-md:[&>tbody>tr>td]:!py-1.5 max-md:[&_td[data-label]]:before:text-muted max-md:[&_td[data-label]]:before:content-[attr(data-label)]" data-testid="techquote-cable-grid">
         <thead>
           <tr>
             {COLUMNS.map((c, i) => (
@@ -203,7 +203,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   data-line-id={line.id}
                   {...rowProps}
                 >
-                  <td className="relative min-w-[250px] !pl-4">
+                  <td className="relative min-w-[250px] !pl-4 max-[1700px]:min-w-[200px]">
                     {/* The design has no move column: the handle shows at the row's edge on hover and on keyboard focus. */}
                     {mover.active && (
                       <span className="absolute -left-1 top-1/2 -translate-y-1/2 opacity-0 focus-within:opacity-100 [tr:hover_&]:opacity-100">
@@ -255,7 +255,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                         .join(' · ')}
                     </div>
                   </td>
-                  <td className="w-[96px] tabular-nums [&_input]:text-right">
+                  <td data-label="Required length" className="w-[110px] tabular-nums max-[1700px]:w-[96px] [&_input]:text-right">
                     {canEdit ? (
                       <InlineEdit
                         type="number"
@@ -269,11 +269,11 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                     )}
                   </td>
                   {/* One box above the other, the sign inside its box, as drawn. */}
-                  <td className="whitespace-nowrap tabular-nums [&_label]:relative [&_label>span]:absolute [&_label>span]:left-[calc(100%-3.25rem)] [&_label>span]:z-10 [&_label_input]:!w-[64px] [&_label_input]:!pl-6 [&_label_input]:text-right [&>div>div]:flex-col [&>div>div]:items-start [&>div>div>span]:hidden [&>div]:!min-w-0" data-testid="techquote-tolerance">
+                  <td data-label="Tolerance" className="whitespace-nowrap tabular-nums [&_label]:flex [&_label]:h-[38px] [&_label]:w-[78px] [&_label]:items-center [&_label]:justify-end [&_label]:rounded-field [&_label]:border [&_label]:border-line-strong [&_label]:bg-white [&_label]:px-2.5 [&_label>span]:!text-[15px] [&_label>span]:!text-ink [&_label_input]:min-w-[1ch] [&_label_input]:max-w-[44px] [&_label_input]:!border-0 [&_label_input]:!bg-transparent [&_label_input]:!p-0 [&_label_input]:!text-[15px] [&_label_input]:[field-sizing:content] [&_label_input]:[appearance:textfield] [&>div>div]:flex-col [&>div>div]:items-start max-md:[&>div>div]:items-end [&>div>div>span]:hidden [&>div]:!min-w-0" data-testid="techquote-tolerance">
                     <TechQuoteToleranceCell line={line} editable={canEdit && Boolean(onSaveTolerance) && !busy} onSave={onSaveTolerance ?? (async () => undefined)} />
                   </td>
-                  <td>
-                    <div className="flex items-start gap-3">
+                  <td data-label="Drums & Cutting">
+                    <div className="flex items-start gap-3 max-[1700px]:flex-col max-[1700px]:gap-1">
                       <div className="whitespace-nowrap">
                         <div className="text-[13px] font-bold tabular-nums text-ink" data-testid="techquote-drum-count">
                           {rows.length ? `${lineDrumCount(line)} drum${lineDrumCount(line) === 1 ? '' : 's'}` : '—'}
@@ -299,7 +299,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       />
                     </div>
                   </td>
-                  <td className="min-w-[130px]">
+                  <td data-label="TDS & Tech Sheet" className="min-w-[130px] max-[1700px]:min-w-0">
                     <div className="space-y-1.5">
                       <TechQuoteTdsStatus line={line} onOpenApproved={onOpenApprovedTds} />
                       {line.technicalSheet && (

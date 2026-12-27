@@ -351,7 +351,7 @@ describe('TechQuote page helpers', () => {
     const html = renderToStaticMarkup(<TechQuoteAddCable token="t" inquiryId="q" adverseConnected={false} onClose={noop} onAdded={noop} />);
     assert.ok(html.includes('techquote-not-in-master'));
     assert.ok(html.includes('Build via Parameters'));
-    assert.ok(html.includes('Upload design file'));
+    assert.ok(html.includes('Upload cables and BOM file')); // owner's label
     assert.ok(!/price|cost/i.test(html));
   });
 
