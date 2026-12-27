@@ -893,6 +893,19 @@ export async function computeInquiryLineCosting(
   const overrides: CostingPreviewOverrides = {};
   if (options.persist && !request.previewOnly) {
     const mapping = await ensureEngineeringMappingApprovedForCosting(request.materialNumber.trim(), actor, { dryRun: hooks.dryRun });
+    // Every other gate is a warning on a saved cost; a mapping an engineer rejected or cancelled is not costed.
+    if (mapping.status === 'BLOCKED') {
+      const val = validateCostingRequestInputs(request);
+      const reason = `The engineering mapping of cable ${request.materialNumber.trim()} was rejected or cancelled, so it is not costed. Technical Office: correct it under Master Data > Engineering Mapping, submit it again and approve it.`;
+      return {
+        kind: 'result',
+        result: {
+          ...notReadyResult(previewRequest, val, [reason], 'ENGINEERING_NOT_APPROVED'),
+          persisted: false,
+          containerStudyResultId: csPin?.containerStudyResultId ?? null,
+        },
+      };
+    }
     if (hooks.dryRun && mapping.status === 'READY' && 'revision' in mapping) {
       overrides.engineeringMapping = { status: 'APPROVED', revision: mapping.revision };
     }

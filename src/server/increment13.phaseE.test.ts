@@ -338,17 +338,17 @@ describe('Increment 13 — Phase E inquiry costing integration', () => {
     assert.ok(mapping?.approvedAt);
   });
 
-  it('calculateInquiryLineCost still blocks REJECTED engineering mapping', async () => {
+  for (const status of ['REJECTED', 'CANCELLED'] as const) it(`calculateInquiryLineCost still blocks ${status} engineering mapping`, async () => {
     const prisma = getPrisma();
     assert.ok(prisma);
     await prisma.cableEngineeringMapping.updateMany({
       where: { materialNumber: cableMat, isCurrent: true },
-      data: { status: 'REJECTED' },
+      data: { status },
     });
     try {
       await assert.rejects(
         () => calculateInquiryLineCost(inquiryId, lineId, salesUser),
-        (err: Error & { code?: string }) => err.code === 'ENGINEERING_NOT_APPROVED'
+        (err: Error & { code?: string }) => err.code === 'ENGINEERING_NOT_APPROVED' && /submit it again and approve it/.test(err.message)
       );
     } finally {
       await prisma.cableEngineeringMapping.updateMany({
