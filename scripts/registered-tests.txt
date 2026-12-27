@@ -70,6 +70,7 @@ src/components/fulfillment/SalesOrdersTable.test.tsx
 src/components/fulfillment/salesOrderForm.dom.test.tsx
 src/components/home/HomePage.dom.test.tsx
 src/components/inquiry-quotation/ContainerStudyFreightHidden.dom.test.tsx
+src/components/inquiry-quotation/ContainerStudyViewSavesNothing.dom.test.tsx
 src/components/inquiry-quotation/GenerateQuotationHeaderButton.dom.test.tsx
 src/components/inquiry-quotation/SalesQuotationDetail.dom.test.tsx
 src/components/inquiry-quotation/VipCommercialOfferDocumentViewer.freight.dom.test.tsx

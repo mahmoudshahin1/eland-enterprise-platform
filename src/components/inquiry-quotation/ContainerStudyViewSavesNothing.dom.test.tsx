@@ -1,0 +1,73 @@
+/**
+ * Looking at the Container Study must not change the request. The planner chooses the best container by itself,
+ * and saving that choice on a calculated request dropped the calculated price (the server reads a new container
+ * as a change and asks for Calculate again). Real screen in jsdom with a mocked server.
+ */
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import { installDom, mount, skip, type FetchCall, type TestUser } from '../dashboard/domTestHarness';
+import { CommercialInquiryDetail } from './CommercialInquiryDetail';
+
+const buyer: TestUser = { id: 'c1', fullName: 'Buyer', roles: ['CUSTOMER_ADMIN'], permissions: {}, userType: 'customer' };
+
+const inquiry = (metadata: Record<string, unknown>) => ({
+  id: 'inq-1', inquiryNumber: 'INQ26-00902', customerId: 'c1', customerName: 'Company', inquiryDate: '2026-12-01', currency: 'USD', status: 'DRAFT', incoterms: 'CIF', versionNo: 1, isCurrent: true,
+  commercialMetadata: { inquiryProcessCode: 'STANDARD_WORKFLOW', destinationPortCode: 'ROTTERDAM', ...metadata },
+  commercialProductsTotal: 12500, commercialValueState: 'PRICED', quotations: [],
+  lines: [{
+    id: 'l-1', lineNumber: 1, materialNumber: 'MAT-01', cableDescription: 'Cable', requestedQuantity: 1, requestedLengthMeters: 1000, cuttingLengthMeters: 1000, commercialLineTotal: 12500,
+    drumSchedule: { rows: [{ drumCode: 'D16', noOfDrums: 1, cuttingLengthM: 1000 }] },
+  }],
+});
+
+const writes = (calls: FetchCall[]) => calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.url}`);
+
+describe('Container study of a VIP customer: opening it (jsdom)', { skip }, () => {
+  let restore: (() => void) | null = null;
+  afterEach(() => {
+    restore?.();
+    restore = null;
+  });
+
+  const open = async (metadata: Record<string, unknown>) => {
+    const dom = installDom(buyer, (call: FetchCall) => {
+      const path = call.url.split('?')[0];
+      if (path === '/api/inquiries/inq-1') return { body: { inquiry: inquiry(metadata) } };
+      return undefined;
+    });
+    restore = dom.restore;
+    const ui = await mount(<CommercialInquiryDetail inquiryId="inq-1" initialTab="container_study" onBack={() => undefined} portalMode="customer" />, '/');
+    await ui.waitFor(() => /Containers Needed:/.test(ui.text()), 'the container types');
+    // The automatic choice runs once the cable weights and drum sizes have been asked for.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const shown = ui.text();
+    await ui.unmount();
+    return { shown, calls: dom.calls };
+  };
+
+  it('with a calculated price and no container saved yet: nothing is written', async () => {
+    const { calls } = await open({ portalLifecycle: 'NOT_SUBMITTED' });
+    assert.deepEqual(writes(calls), []);
+  });
+
+  it('with a calculated price: the totals under the page name the container the study shows', async () => {
+    const { shown } = await open({ portalLifecycle: 'NOT_SUBMITTED' });
+    const studied = /Shipping Plan: [^(]*\((\w+)\)/.exec(shown)?.[1];
+    assert.ok(studied, 'the study names its container');
+    assert.match(shown, new RegExp(`Sea Freight \\(${studied}\\)`));
+    assert.doesNotMatch(shown, new RegExp(`Sea Freight \\((?!${studied}\\))\\w+\\)`));
+  });
+
+  it('with a calculated price and a saved container whose count is out of date: nothing is written', async () => {
+    const { calls } = await open({ portalLifecycle: 'NOT_SUBMITTED', preferredContainerType: '20STD', preferredContainerCount: 7 });
+    assert.deepEqual(writes(calls), []);
+  });
+
+  it('before Calculate the best container is still saved by itself', async () => {
+    const { calls } = await open({ portalLifecycle: 'OPEN' });
+    const saved = calls.find((c) => c.method === 'PATCH' && c.url.startsWith('/api/inquiries/inq-1'));
+    assert.ok(saved, `a save of the chosen container (writes: ${writes(calls).join(', ')})`);
+    assert.ok((saved.body as { commercialMetadata?: { preferredContainerType?: string } }).commercialMetadata?.preferredContainerType);
+  });
+});

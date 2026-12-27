@@ -32,6 +32,12 @@ interface VipContainerStudyPlannerProps {
   savedContainerCount?: number | null;
   /** Saves the selection right away (no separate confirm step). */
   onSelectContainerType: (type: ContainerType, containerCount: number) => void;
+  /**
+   * A calculated price is on screen: opening the study saves nothing, because a saved container change makes the
+   * server ask for Calculate again. The study's own choice is only shown (onShowContainerType); a click still saves.
+   */
+  holdAutomaticSave?: boolean;
+  onShowContainerType?: (type: ContainerType, containerCount: number) => void;
   isEditable?: boolean;
   lines?: any[];
   inquiry?: any;
@@ -58,6 +64,8 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   hasSavedSelection = false,
   savedContainerCount = null,
   onSelectContainerType,
+  holdAutomaticSave = false,
+  onShowContainerType,
   isEditable = true,
   lines,
   inquiry,
@@ -297,7 +305,8 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
     if (autoMode || !hasSavedSelection || !isEditable || drumInputs.length === 0) return;
     if (jwtToken && materialKey && !catalogLoaded) return;
     if (savedContainerCount != null && savedContainerCount === currentDetails.containersRequired) return;
-    onSelectContainerType(activeType, currentDetails.containersRequired);
+    if (holdAutomaticSave) onShowContainerType?.(activeType, currentDetails.containersRequired);
+    else onSelectContainerType(activeType, currentDetails.containersRequired);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSavedSelection, isEditable, catalogLoaded, activeType, currentDetails.containersRequired, savedContainerCount]);
 
@@ -324,6 +333,13 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
     if (jwtToken && materialKey && !catalogLoaded) return;
     const details = getContainerDetails(bestType);
     if (activeType === bestType && hasSavedSelection && savedContainerCount === details.containersRequired) return;
+    if (holdAutomaticSave) {
+      // A saved container stays as it was calculated; with none saved the best one is shown, not stored.
+      if (hasSavedSelection) return;
+      setActiveType(bestType);
+      onShowContainerType?.(bestType, details.containersRequired);
+      return;
+    }
     setActiveType(bestType);
     onSelectContainerType(bestType, details.containersRequired);
     // eslint-disable-next-line react-hooks/exhaustive-deps
