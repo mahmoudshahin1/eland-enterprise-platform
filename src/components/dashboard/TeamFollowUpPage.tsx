@@ -107,7 +107,7 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
               </nav>
             </div>
           )}
-          <div className="grid items-start gap-5 lg:grid-cols-2">
+          <div className="grid gap-5 lg:grid-cols-2">
             <div className="min-w-0 space-y-5">
               {mine && (
                 <LookPanel title="Needs attention" testId="needs-attention">
@@ -135,7 +135,7 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
               <OldestOpen page={data} onOpenQuotation={open} />
               {!mine && !ownRegions && <VipNow page={data} onPick={pick} />}
             </div>
-            <div className="min-w-0 space-y-5">
+            <div className="flex min-w-0 flex-col gap-5 [&>*:last-child]:flex-1">
               <OutputSection page={data} onOpenToday={() => pick('doneToday')} />
               <TrendSection page={data} />
             </div>
