@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { ArrowLeft, Check, Plus, SlidersHorizontal, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUp, Check, Filter, Plus, Upload } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { flowErrorMessage, type CableSearchResult, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { cableLibraryApi, filesToUpload, type BulkCableInput, type UploadedCableFile } from '../../services/cableLibraryApiService';
@@ -149,7 +149,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
       )}
       <div className="flex flex-wrap items-end gap-3 text-[13px]">
         <label>
-          <span className="block font-semibold text-ink">Required length (m)</span>
+          <span className="block font-semibold text-ink">Required length (m)<b className="text-late" aria-hidden> *</b></span>
           <input type="number" min={1} aria-label="Required length" className="eq-input mt-1.5 w-64 tabular-nums" value={length} onChange={(e) => setLength(e.target.value)} />
         </label>
         <label>
@@ -160,7 +160,9 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
 
       {tab === 'all' && (
         <>
-          <CableMasterBrowser token={token} inquiryId={inquiryId} chosen={picked?.materialNumber ?? null} onChoose={(c) => setPicked(c ? { materialNumber: c.materialNumber, description: c.description } : null)} />
+          <div className="eq-panel p-4">
+            <CableMasterBrowser token={token} inquiryId={inquiryId} chosen={picked?.materialNumber ?? null} onChoose={(c) => setPicked(c ? { materialNumber: c.materialNumber, description: c.description } : null)} />
+          </div>
           {picked && (
             <p className="flex items-center gap-3 rounded-panel bg-success-50 px-5 py-4 text-[13px] text-ink" role="status">
               <Check className="h-4 w-4 flex-none text-success-600" aria-hidden />
@@ -214,11 +216,11 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
           </button>
         )}
         <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setBuilderOpen(true)} disabled={adding}>
-          <SlidersHorizontal className="h-4 w-4" aria-hidden /> Build via Parameters
+          <Filter className="h-4 w-4" aria-hidden /> Build via Parameters
         </button>
         {tab === 'all' && (
           <button type="button" className="eq-btn2 inline-flex items-center gap-1.5 !border-brand-500 !bg-tint font-bold" onClick={() => setTab('upload')} disabled={adding} data-testid="techquote-upload-design">
-            <Upload className="h-4 w-4" aria-hidden /> Upload cables and BOM file
+            <ArrowUp className="h-4 w-4" aria-hidden /> Upload cables and BOM file
           </button>
         )}
         {inWindow && (

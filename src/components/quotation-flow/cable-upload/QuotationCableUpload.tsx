@@ -138,7 +138,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
   return (
     <div className="space-y-3 text-[12px]" data-testid="quotation-cable-upload">
       <div className="grid gap-3 md:grid-cols-2">
-        <div className="space-y-2 border border-dashed border-line-strong p-3" data-testid="quotation-cable-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!busy) readFiles(Array.from(e.dataTransfer.files)); }}>
+        <div className="space-y-2 rounded-panel border border-dashed border-line-strong p-3" data-testid="quotation-cable-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!busy) readFiles(Array.from(e.dataTransfer.files)); }}>
           <p className="font-semibold text-ink">BOM and TDS files from C2</p>
           <p className="text-slate-600">Drop them here all together. Name each TDS by its material number, or add one PDF with the TDS of all cables.</p>
           <label className="eq-btn2 inline-flex cursor-pointer items-center gap-1">
@@ -146,7 +146,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
             <input ref={input} type="file" multiple accept=".xlsx,.xlsm,.xls,.pdf" className="sr-only" aria-label="BOM and TDS files" disabled={busy !== null} onChange={(e) => readFiles(Array.from(e.target.files ?? []))} />
           </label>
         </div>
-        <div className="space-y-2 border border-line p-3">
+        <div className="space-y-2 rounded-panel border border-line p-3">
           <label className="block font-semibold text-ink" htmlFor="cable-numbers">Cables already in the master</label>
           <textarea id="cable-numbers" className="eq-input w-full" rows={2} placeholder="Paste the material numbers" value={numbers} disabled={busy !== null} onChange={(e) => setNumbers(e.target.value)} data-testid="quotation-cable-numbers" />
           <button type="button" className="eq-btn2" disabled={busy !== null || !numbers.trim()} onClick={find} data-testid="quotation-cable-find">Find</button>
