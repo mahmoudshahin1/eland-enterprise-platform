@@ -4,10 +4,11 @@ import { cableLibraryApi, type CableSearchQuery, type CableSearchRow } from '../
 import { flowErrorMessage, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { formatParamValue } from '../../domain/cableLibrary/cableRematch';
 
-const FIELDS: Array<{ key: keyof CableSearchQuery; label: string; placeholder?: string }> = [
-  { key: 'conductor', label: 'Conductor', placeholder: 'CU or AL' },
-  { key: 'cores', label: 'Cores' },
-  { key: 'sizeMm2', label: 'Size mm²' },
+// Widths on the design's grid of four.
+const FIELDS: Array<{ key: keyof CableSearchQuery; label: string; placeholder?: string; wide?: boolean }> = [
+  { key: 'conductor', label: 'Conductor', placeholder: 'CU or AL', wide: true },
+  { key: 'cores', label: 'Cores', wide: true },
+  { key: 'sizeMm2', label: 'Size mm²', wide: true },
   { key: 'voltage', label: 'Voltage', placeholder: '0.6/1' },
   { key: 'insulation', label: 'Insulation' },
   { key: 'armour', label: 'Armour' },
@@ -56,10 +57,10 @@ export const TechQuoteCableSearch: React.FC<{
   const lastPage = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
   return (
     <section className={inWindow ? 'space-y-3' : 'border border-line bg-white p-3 space-y-3'} aria-label="Search the cable library" data-testid="techquote-cable-search">
-      <div className="flex items-center justify-between gap-2">
+      <div className={inWindow ? 'hidden' : 'flex items-center justify-between gap-2'}>
         <div>
           {!inWindow && <h3 className="font-bold text-ink">Search the cable library</h3>}
-          <p className="text-[12px] text-slate-600">By material number, item code, customer code or description, and by parameters. Searching adds nothing: press Bind on the cable you want.</p>
+          {!inWindow && <p className="text-[12px] text-muted">By material number, item code, customer code or description, and by parameters. Searching adds nothing: press Bind on the cable you want.</p>}
         </div>
         {!inWindow && (
           <button type="button" className="eq-btn3" onClick={onClose}>
@@ -68,60 +69,62 @@ export const TechQuoteCableSearch: React.FC<{
         )}
       </div>
       <form
-        className="space-y-2"
+        className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
           void search(1);
         }}
       >
-        <label className="block text-[12px]">
-          <span className="font-semibold">Material no., item code, customer code or words</span>
-          <input className="eq-input mt-1 block w-full" aria-label="Search text" value={form.q ?? ''} onChange={(e) => setForm((f) => ({ ...f, q: e.target.value }))} />
+        <label className="eq-label">
+          <span>Material no., item code, customer code or words</span>
+          <input className="eq-input w-full" aria-label="Search text" value={form.q ?? ''} onChange={(e) => setForm((f) => ({ ...f, q: e.target.value }))} />
         </label>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
           {FIELDS.map((f) => (
-            <label key={f.key} className="block text-[12px]">
-              <span className="font-semibold">{f.label}</span>
-              <input className="eq-input mt-1 block w-full" aria-label={f.label} placeholder={f.placeholder} value={form[f.key] ?? ''} onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))} />
+            <label key={f.key} className={`eq-label ${f.wide ? 'sm:col-span-2' : ''}`}>
+              <span>{f.label}</span>
+              <input className="eq-input w-full" aria-label={f.label} placeholder={f.placeholder} value={form[f.key] ?? ''} onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))} />
             </label>
           ))}
         </div>
-        <button type="submit" className="eq-btn2 inline-flex items-center gap-1" disabled={busy} data-testid="cable-search-run">
-          <Search className="h-3.5 w-3.5" /> {busy ? 'Searching…' : 'Search'}
-        </button>
+        <div className="flex justify-end border-t border-line pt-3">
+          <button type="submit" className="eq-btn inline-flex items-center gap-1.5" disabled={busy} data-testid="cable-search-run">
+            <Search className="h-4 w-4" aria-hidden /> {busy ? 'Searching…' : 'Search'}
+          </button>
+        </div>
       </form>
       {error && <p className="text-[12px] text-red-700" role="alert">{error}</p>}
       {result && (
         <div className="space-y-2" data-testid="cable-search-results">
-          <p className="text-[12px] text-slate-600">
+          <p className="text-[15px] font-semibold text-ink">
             {result.total === 0 ? 'No cable matches.' : `${result.total} cable${result.total === 1 ? '' : 's'}, page ${page} of ${lastPage}.`}
           </p>
           {result.hits.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-[12px]">
+            <div className="-mx-[22px] overflow-x-auto">
+              <table className="eq-table text-[13px]">
                 <thead>
-                  <tr className="bg-brand-50 text-left text-brand-700">
-                    <th className="p-2">Material no.</th>
-                    <th className="p-2">Description</th>
-                    <th className="p-2">Cores × size</th>
-                    <th className="p-2">Parameters</th>
-                    <th className="p-2">Text</th>
-                    {canEdit && <th className="p-2">Bind</th>}
+                  <tr>
+                    <th>Material no.</th>
+                    <th>Description</th>
+                    <th>Cores × size</th>
+                    <th className="!text-right">Parameters</th>
+                    <th className="!text-right">Text</th>
+                    {canEdit && <th>Bind</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {result.hits.map((h) => (
-                    <tr key={h.materialNumber} className="border-t border-line align-top" data-testid="cable-search-hit" data-material={h.materialNumber}>
-                      <td className="p-2 font-semibold">{h.materialNumber}<div className="font-normal text-slate-500">{h.itemCode}</div></td>
-                      <td className="p-2">{h.description}</td>
-                      <td className="p-2">{h.params.cores && h.params.sizeMm2 ? `${h.params.cores} × ${formatParamValue('sizeMm2', h.params.sizeMm2)}` : '—'}</td>
-                      <td className="p-2 tabular-nums">{h.parameterScore === null ? '—' : `${h.parameterScore}%`}</td>
-                      <td className="p-2 tabular-nums">{h.textSimilarity === null ? '—' : `${h.textSimilarity}%`}</td>
+                    <tr key={h.materialNumber} data-testid="cable-search-hit" data-material={h.materialNumber}>
+                      <td className="font-semibold">{h.materialNumber}<div className="text-[12px] font-normal text-muted">{h.itemCode}</div></td>
+                      <td>{h.description}</td>
+                      <td>{h.params.cores && h.params.sizeMm2 ? `${h.params.cores} × ${formatParamValue('sizeMm2', h.params.sizeMm2)}` : '—'}</td>
+                      <td className="eq-num">{h.parameterScore === null ? '—' : `${h.parameterScore}%`}</td>
+                      <td className="eq-num">{h.textSimilarity === null ? '—' : `${h.textSimilarity}%`}</td>
                       {canEdit && (
-                        <td className="p-2">
+                        <td>
                           <div className="flex items-center gap-1">
                             <input
-                              className="w-20 border border-line-strong px-2 py-1"
+                              className="eq-input !h-9 w-20 text-right"
                               inputMode="decimal"
                               placeholder="metres"
                               aria-label={`Length in metres for ${h.materialNumber}`}
@@ -130,7 +133,7 @@ export const TechQuoteCableSearch: React.FC<{
                             />
                             <button
                               type="button"
-                              className="eq-btn3"
+                              className="eq-btn2 !border-transparent !bg-tint"
                               disabled={busy || !(Number(lengths[h.materialNumber]) > 0)}
                               aria-label={`Bind ${h.materialNumber}`}
                               onClick={async () => {
@@ -158,11 +161,13 @@ export const TechQuoteCableSearch: React.FC<{
             </div>
           )}
           {result.total > result.pageSize && (
-            <div className="flex items-center gap-2 text-[12px]">
-              <button type="button" className="eq-btn3" disabled={busy || page <= 1} onClick={() => void search(page - 1)}>
+            <div className="flex items-center justify-end gap-2 text-[13px] text-muted">
+              <span className="mr-auto">{result.total} cables</span>
+              <button type="button" className="eq-btn2" disabled={busy || page <= 1} onClick={() => void search(page - 1)}>
                 Previous
               </button>
-              <button type="button" className="eq-btn3" disabled={busy || page >= lastPage} onClick={() => void search(page + 1)}>
+              <span>Page {page} of {lastPage}</span>
+              <button type="button" className="eq-btn2" disabled={busy || page >= lastPage} onClick={() => void search(page + 1)}>
                 Next
               </button>
             </div>

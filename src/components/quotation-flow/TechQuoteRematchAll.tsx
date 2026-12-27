@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { GitCompare } from 'lucide-react';
+import { ArrowUp, ChevronDown, GitCompare } from 'lucide-react';
+import { TechQuoteCableSection } from './TechQuoteCableSection';
 import { Modal } from '../ui/Modal';
 import { ROW_MENU_ITEM } from '../ui/RowMenu';
 import { Badge } from '../ui/Badge';
 import { cableLibraryApi, type QuotationLineMatch } from '../../services/cableLibraryApiService';
 import { flowErrorMessage, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { RematchResults } from '../cable-build/RematchResults';
-import { CableHistoryPanel } from '../cable-build/CableHistoryPanel';
 import { matchTone } from '../cable-build/cableBuildFormat';
 
 export interface TechQuoteRematchAllProps {
@@ -19,7 +19,7 @@ export interface TechQuoteRematchAllProps {
   onChanged: (next: TechnicalQuotation, message: string) => void;
 }
 
-/** Toolbar button: rematch every cable of the quotation and show, per cable, its best matches and its history. */
+/** Toolbar button: rematch every cable of the quotation and show, per cable, its best matches and how often it was seen. */
 export const TechQuoteRematchAll: React.FC<TechQuoteRematchAllProps> = ({ token, inquiryId, canEdit, disabled, inMenu, onChanged }) => {
   const [lines, setLines] = useState<QuotationLineMatch[] | null>(null);
   const [openLine, setOpenLine] = useState<string | null>(null);
@@ -61,34 +61,74 @@ export const TechQuoteRematchAll: React.FC<TechQuoteRematchAllProps> = ({ token,
         <GitCompare className="h-3.5 w-3.5" aria-hidden /> {busy && !lines ? 'Rematching…' : 'Rematch all'}
       </button>
       {lines && (
-        <Modal open onClose={() => setLines(null)} title="Rematch all cables" widthClassName="max-w-5xl">
+        <Modal
+          open
+          onClose={() => setLines(null)}
+          title="Rematch all cables"
+          widthClassName="max-w-[1180px]"
+          footer={<button type="button" className="eq-btn2" onClick={() => setLines(null)}>Close</button>}
+        >
           <div className="space-y-2" data-testid="techquote-rematch-all-results">
             {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">{error}</p>}
-            {lines.length === 0 && !error && <p className="text-[12px] text-slate-500">The quotation has no cables.</p>}
-            {lines.map((l) => {
-              const best = l.candidates[0];
-              const isOpen = openLine === l.lineId;
-              return (
-                <div key={l.lineId} className="border border-line">
-                  <button type="button" className="flex w-full flex-wrap items-center gap-2 px-3 py-2 text-left text-[12px]" onClick={() => setOpenLine(isOpen ? null : l.lineId)} aria-expanded={isOpen}>
-                    <span className="font-semibold text-ink">Line {l.lineNumber}</span>
-                    <span className="flex-1 text-slate-700">{l.description}</span>
-                    {best ? <Badge tone={matchTone(best.matchPercent)}>Best {best.matchPercent}%</Badge> : <Badge>No match</Badge>}
-                    <span className="text-slate-500">Seen {l.history.timesSeen} time{l.history.timesSeen === 1 ? '' : 's'} before</span>
-                  </button>
-                  {isOpen && (
-                    <div className="space-y-3 border-t border-line p-3">
-                      <RematchResults
-                        candidates={l.candidates}
-                        busy={busy}
-                        onUse={canEdit ? (c) => void use(l, { source: c.source, id: c.id }) : undefined}
-                      />
-                      <CableHistoryPanel history={l.history} />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            {lines.length === 0 && !error && <p className="text-[13px] text-muted">The quotation has no cables.</p>}
+            {lines.length > 0 && (
+              <div className="-mx-[22px] overflow-x-auto">
+                <table className="eq-table text-[13px]">
+                  <thead>
+                    <tr>
+                      <th>Line</th>
+                      <th>Cable</th>
+                      <th>Best match</th>
+                      <th>Seen</th>
+                      <th aria-label="Show" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((l) => {
+                      const best = l.candidates[0];
+                      const isOpen = openLine === l.lineId;
+                      const Arrow = isOpen ? ArrowUp : ChevronDown;
+                      return (
+                        <React.Fragment key={l.lineId}>
+                          <tr className="cursor-pointer" onClick={() => setOpenLine(isOpen ? null : l.lineId)}>
+                            <td className="whitespace-nowrap">Line {l.lineNumber}</td>
+                            <td>
+                              <div className="flex items-center gap-3">
+                                <TechQuoteCableSection size={36} line={{ description: l.description, cores: l.params.cores ?? null, conductorMaterial: l.params.conductor ?? null, voltage: l.params.voltage ?? null }} />
+                                <div>
+                                  <p className="font-semibold text-ink">{l.materialNumber || 'Custom'}</p>
+                                  <p className="text-muted">{l.description}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td>{best ? <Badge tone={matchTone(best.matchPercent)}>Best {best.matchPercent}%</Badge> : <Badge>No match</Badge>}</td>
+                            <td className="whitespace-nowrap">Seen {l.history.timesSeen} time{l.history.timesSeen === 1 ? '' : 's'} before</td>
+                            <td className="text-right">
+                              <button type="button" className="p-1 text-muted" aria-expanded={isOpen} aria-label={`${isOpen ? 'Hide' : 'Show'} matches of line ${l.lineNumber}`}>
+                                <Arrow className="h-4 w-4" aria-hidden />
+                              </button>
+                            </td>
+                          </tr>
+                          {isOpen && (
+                            <tr>
+                              <td colSpan={5} className="!bg-brand-50">
+                                <div className="rounded-panel bg-white p-4">
+                                  <RematchResults
+                                    candidates={l.candidates}
+                                    busy={busy}
+                                    onUse={canEdit ? (c) => void use(l, { source: c.source, id: c.id }) : undefined}
+                                  />
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </Modal>
       )}

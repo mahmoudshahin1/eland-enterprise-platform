@@ -148,7 +148,18 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
       )}
 
       {canEdit && searching && (
-        <Modal open onClose={() => setSearching(false)} title="Search the cable library" widthClassName="max-w-5xl">
+        <Modal
+          open
+          onClose={() => setSearching(false)}
+          title={
+            <>
+              Search the cable library
+              <span className="block text-[13px] font-normal text-muted">By material number, item code, customer code or description, and by parameters. Searching adds nothing: press Bind on the cable you want.</span>
+            </>
+          }
+          footer={<button type="button" className="eq-btn2" onClick={() => setSearching(false)}>Close</button>}
+          widthClassName="max-w-[1180px]"
+        >
         <TechQuoteCableSearch
           inWindow
           token={token}
