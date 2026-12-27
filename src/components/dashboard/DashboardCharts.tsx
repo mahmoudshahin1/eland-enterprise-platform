@@ -6,6 +6,7 @@
  * opens the list it counts (item 31).
  */
 import React, { useState } from 'react';
+import { Picture, type PictureName } from '../ui/Picture';
 import { Badge } from '../ui/Badge';
 
 /** The colour of a department, the same on every chart: Sales, Technical Office, Procurement, Costing. */
@@ -296,11 +297,24 @@ export const Ring: React.FC<{ parts: ChartDatum[]; total: React.ReactNode; capti
 };
 
 /** Where the work waits, one tile per stage, joined by the order they stand in. A tile opens its list. */
-export const StageTiles: React.FC<{ stages: Array<ChartDatum & { late?: number }>; testId?: string }> = ({ stages, testId }) => (
+export const StageTiles: React.FC<{ stages: Array<ChartDatum & { late?: number; returned?: number; picture?: PictureName; share?: string }>; testId?: string }> = ({ stages, testId }) => (
   <ol className="grid grid-cols-[repeat(auto-fit,minmax(138px,1fr))] gap-3" data-testid={testId}>
     {stages.map((s, i) => {
       const style = { '--tile-colour': s.color ?? SERIES_COLORS[i] ?? OTHER_COLOR } as React.CSSProperties;
-      const body = (
+      const body = s.picture ? (
+        // With a picture, as the design draws the company's tiles: picture, the part's colour and name, its number,
+        // its share of the open work, and what needs someone there.
+        <>
+          <Picture name={s.picture} size={38} />
+          <span className="flex items-center gap-1.5 text-[15px] font-semibold text-ink">
+            <span className="h-2 w-2" style={{ background: 'var(--tile-colour)' }} aria-hidden />
+            {s.label}
+          </span>{' '}
+          <b className="text-[28px] font-bold leading-tight tabular-nums text-ink">{s.value}</b>{' '}
+          <span className="text-[13px] text-muted">{s.share}</span>{' '}
+          {s.returned ? <Badge tone="returned">{s.returned} returned</Badge> : s.late ? <Badge tone="late">{s.late} late</Badge> : <Badge tone="done">{s.hint ?? 'None late'}</Badge>}
+        </>
+      ) : (
         <>
           <span className="text-[15px] font-medium text-muted">{s.label}</span>{' '}
           <b className="text-[28px] font-bold leading-tight tabular-nums text-ink">{s.value}</b>{' '}

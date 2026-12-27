@@ -49,7 +49,7 @@ export const HomePage: React.FC = () => {
   return (
     <div className="space-y-4" data-testid="home-page" data-work={plan.work ?? 'overview'}>
       {/* A department's home draws its own head, with Refresh beside the way to its box. */}
-      {!(ownHead && pilot.loading) && !newLook && !department && (
+      {!(ownHead && pilot.loading) && !newLook && !department && (work || !canSeeOverview) && (
       <PageHeader
         className="mb-0"
         title={sales ? 'Sales dashboard' : homeGreeting(currentUser?.fullName)}
@@ -98,19 +98,18 @@ export const HomePage: React.FC = () => {
       ) : (
         work
       )}
+      {/* With no work of its own the company overview is the page, and the administrator's Sales fold closes it. */}
+      {!work && canSeeOverview && <InternalDashboard head={{ title: homeGreeting(currentUser?.fullName), description: plan.intro }} />}
       {plan.salesFold && hasPermission('salesQuotations') && (
-        <HomeFold title="Sales" summary="Every Sales quotation and where each one is now." testId="home-sales">
+        <HomeFold title="Sales" summary="Every Sales quotation and where each one is now." testId="home-sales" card>
           <SalesDashboard />
         </HomeFold>
       )}
-      {canSeeOverview &&
-        (work ? (
-          <HomeFold title="Across the company" summary="Where the work stands in every department today. Read-only." testId="home-company-overview">
-            <InternalDashboard />
-          </HomeFold>
-        ) : (
+      {canSeeOverview && work && (
+        <HomeFold title="Across the company" summary="Where the work stands in every department today. Read-only." testId="home-company-overview">
           <InternalDashboard />
-        ))}
+        </HomeFold>
+      )}
     </div>
   );
 };
@@ -138,15 +137,15 @@ function workPanel(plan: HomePlan, workPath: string | null, has: (key: 'technica
  * A section of the home page folded until opened; its content mounts (and loads) only then: the company overview under
  * the role's own work, and the administrator's Sales dashboard.
  */
-const HomeFold: React.FC<{ title: string; summary: string; testId: string; children: React.ReactNode }> = ({ title, summary, testId, children }) => {
+const HomeFold: React.FC<{ title: string; summary: string; testId: string; children: React.ReactNode; card?: boolean }> = ({ title, summary, testId, children, card }) => {
   const [open, setOpen] = useState(false);
   const Icon = open ? ChevronDown : ChevronRight;
   return (
-    <section className="space-y-3 border-t border-line pt-4" aria-label={title} data-testid={testId}>
+    <section className={`space-y-3 ${card ? 'eq-panel px-5 py-3.5' : 'border-t border-line pt-4'}`} aria-label={title} data-testid={testId}>
       <button type="button" className="inline-flex items-center gap-1.5 text-[15px] font-semibold text-ink hover:text-brand-500" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <Icon className="h-4 w-4" aria-hidden /> {title}
       </button>
-      {open ? children : <p className="text-[13px] text-slate-700">{summary}</p>}
+      {open ? children : <p className={`text-[13px] text-slate-700 ${card ? '!mt-0 pl-[22px]' : ''}`}>{summary}</p>}
     </section>
   );
 };
