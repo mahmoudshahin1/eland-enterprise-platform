@@ -35,6 +35,7 @@ export const HomePage: React.FC = () => {
   const work = workPanel(plan, workPath, hasPermission);
   // The Sales home is the Sales dashboard: one title for the page, the greeting beside what it shows.
   const sales = plan.work === 'sales' && Boolean(work);
+  const department = Boolean(work) && ['costing', 'procurement', 'planning', 'finance'].includes(plan.work ?? '');
 
   const pilot = useUiPilotR13();
   // In the new look these three homes draw their own head (title, line and buttons), as in the design.
@@ -47,7 +48,8 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="space-y-4" data-testid="home-page" data-work={plan.work ?? 'overview'}>
-      {!(ownHead && pilot.loading) && !newLook && (
+      {/* A department's home draws its own head, with Refresh beside the way to its box. */}
+      {!(ownHead && pilot.loading) && !newLook && !department && (
       <PageHeader
         className="mb-0"
         title={sales ? 'Sales dashboard' : homeGreeting(currentUser?.fullName)}
