@@ -6,6 +6,7 @@
  * the transition has been committed.
  */
 
+import { peopleOfOtherRegions } from './regionalMail';
 import { getPrisma } from './db';
 import { createUserNotification } from './userNotificationService';
 import { enqueueEmail } from './emailOutboxService';
@@ -50,7 +51,7 @@ const defaultDeps: WorkflowNotificationDeps = {
   teamEmails: (extra) => resolveNotificationEmailRecipients(process.env, extra),
 };
 
-async function resolveRecipients(plan: Pick<WorkflowNotificationPlan, 'audience'>, deps: WorkflowNotificationDeps): Promise<ResolvedRecipients> {
+async function resolveRecipients(plan: Pick<WorkflowNotificationPlan, 'audience'>, deps: WorkflowNotificationDeps, regionOf?: string | null): Promise<ResolvedRecipients> {
   const prisma = deps.getPrisma();
   if (!prisma) return { userIds: [], emails: [] };
 
@@ -60,9 +61,13 @@ async function resolveRecipients(plan: Pick<WorkflowNotificationPlan, 'audience'
       where: { role: { code: { in: [...plan.audience.roleCodes] } }, user: { isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
       select: { userId: true, user: { select: { email: true } } },
     });
+    // Won or lost: a Sales manager of another region cannot open the quotation, so it is not told.
+    const quotation = regionOf ? await prisma.commercialInquiry.findUnique({ where: { id: regionOf }, select: { marketRegion: true } }) : null;
+    const elsewhere = await peopleOfOtherRegions(rows.map((row) => row.userId), quotation?.marketRegion);
+    const here = rows.filter((row) => !elsewhere.has(row.userId));
     return {
-      userIds: [...new Set(rows.map((row) => row.userId))],
-      emails: distinctEmailAddresses(rows.map((row) => row.user?.email)),
+      userIds: [...new Set(here.map((row) => row.userId))],
+      emails: distinctEmailAddresses(here.map((row) => row.user?.email)),
     };
   }
 
@@ -211,7 +216,7 @@ async function deliverPlan(
 
   let recipients: ResolvedRecipients = { userIds: [], emails: [] };
   try {
-    recipients = await resolveRecipients(plan, deps);
+    recipients = await resolveRecipients(plan, deps, event === 'SALES_WON' || event === 'SALES_LOST' ? context.inquiryId : null);
   } catch (err) {
     result.warnings.push(`recipient lookup failed: ${err instanceof Error ? err.message : String(err)}`);
     console.warn('[workflow-notification] recipient lookup failed (business not rolled back)', event, err);

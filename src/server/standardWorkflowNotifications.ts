@@ -28,7 +28,7 @@ async function findCustomerContacts(customerMasterId: string | null | undefined)
 }
 
 /** rc7: the role's own members (the people who get the bell). */
-async function findRoleMemberEmails(roleCode: string | undefined, inquiryId?: string): Promise<string[]> {
+async function findRoleMembers(roleCode: string | undefined, inquiryId?: string): Promise<Array<{ id: string; email: string }>> {
   if (!roleCode) return [];
   const prisma = getPrisma();
   if (!prisma) return [];
@@ -38,7 +38,7 @@ async function findRoleMemberEmails(roleCode: string | undefined, inquiryId?: st
   });
   const quotation = inquiryId ? await prisma.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { marketRegion: true } }) : null;
   const elsewhere = await peopleOfOtherRegions(rows.map((r) => r.userId), quotation?.marketRegion);
-  return rows.filter((r) => !elsewhere.has(r.userId)).map((r) => r.user?.email ?? '').filter(Boolean);
+  return rows.filter((r) => !elsewhere.has(r.userId)).map((r) => ({ id: r.userId, email: r.user?.email ?? '' }));
 }
 
 /** rc7: addressed recipients only (role members and/or the customer's users) plus the optional monitoring copy. */
@@ -111,17 +111,22 @@ function mailBody(input: StandardWorkflowNotificationInput, link: string | undef
 
 export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotificationInput) {
   try {
+    const members = await findRoleMembers(input.notifyRole, input.inquiryId);
     if (input.notifyRole) {
       const target = await internalRecordTarget(input);
-      await createUserNotification({
-        roleCode: input.notifyRole,
-        title: input.title,
-        message: input.message,
-        eventCode: input.eventCode,
-        entityType: target.entityType,
-        entityId: target.entityId,
-        link: target.link,
-      });
+      // One bell each for the members who may open it; with nobody in the role yet, it waits for the role.
+      const to = members.length ? [...new Set(members.map((m) => m.id))].map((userAccountId) => ({ userAccountId })) : [{ roleCode: input.notifyRole }];
+      for (const who of to) {
+        await createUserNotification({
+          ...who,
+          title: input.title,
+          message: input.message,
+          eventCode: input.eventCode,
+          entityType: target.entityType,
+          entityId: target.entityId,
+          link: target.link,
+        });
+      }
     }
     const customer = input.notifyCustomer ? await findCustomerContacts(input.customerMasterId) : { userIds: [], emails: [] };
     if (input.notifyCustomer) {
@@ -140,7 +145,7 @@ export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotific
     const customers = new Set(customer.emails.map((e) => e.toLowerCase()));
     const staffLink = input.notifyRole ? (await internalRecordTarget(input)).link : undefined;
     const customerLink = input.inquiryId ? notificationPaths.customerInquiry(input.inquiryId) : undefined;
-    const addresses = resolveNotificationEmailRecipients(process.env, [...(await findRoleMemberEmails(input.notifyRole, input.inquiryId)), ...customer.emails]);
+    const addresses = resolveNotificationEmailRecipients(process.env, [...members.map((m) => m.email).filter(Boolean), ...customer.emails]);
     const isCustomer = (address: string) => customers.has(address.toLowerCase());
     await enqueueWorkflowEmails(addresses.filter((a) => !isCustomer(a)), input.title, mailBody(input, staffLink), input.eventCode, input.inquiryId);
     await enqueueWorkflowEmails(addresses.filter(isCustomer), input.title, mailBody(input, customerLink), input.eventCode, input.inquiryId);

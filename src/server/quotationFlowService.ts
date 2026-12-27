@@ -497,13 +497,14 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
   for (const line of lines) {
     // R13-14.3: an approved TDS already on the line gives way to the engineer's file of the version before only when that line used the
     // same cable version (a missing version counts as different).
-    if (line.attachments.some((a) => a.source !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS)) continue;
+    // The sheet the system makes for a line without a file (pricing the new version does that) always gives way.
+    if (line.attachments.some((a) => a.source !== ATTACHMENT_SOURCE_APPROVED_CABLE_TDS && a.source !== 'SYSTEM_TDS')) continue;
     const match = pairs.get(line.id);
     // 3F question 2: the file of another version of the cable is not the TDS of this line.
     if (match?.cableVersionId && line.cableVersionId && match.cableVersionId !== line.cableVersionId) continue;
     const fileId = match?.attachments[0]?.id;
     if (!fileId) continue;
-    if (line.attachments.length > 0 && !(line.cableVersionId && match.cableVersionId === line.cableVersionId)) continue;
+    if (line.attachments.some((a) => a.source === ATTACHMENT_SOURCE_APPROVED_CABLE_TDS) && !(line.cableVersionId && match.cableVersionId === line.cableVersionId)) continue;
     const file = await tx.commercialInquiryLineAttachment.findUnique({ where: { id: fileId } });
     if (!file) continue;
     if (line.attachments.length > 0) await tx.commercialInquiryLineAttachment.deleteMany({ where: { id: { in: line.attachments.map((a) => a.id) } } });
@@ -518,6 +519,8 @@ async function carryTechnicalOffersFromPreviousVersion(tx: Prisma.TransactionCli
         storedFileId: file.storedFileId,
         source: 'MANUAL_UPLOAD',
         uploadedBy: file.uploadedBy || actorId,
+        pageFrom: file.pageFrom,
+        pageTo: file.pageTo,
       },
     });
   }

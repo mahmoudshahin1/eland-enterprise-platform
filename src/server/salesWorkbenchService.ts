@@ -182,8 +182,10 @@ export async function performSalesAction(
   const salesContext = { ...base, requestId: row.id };
   if (action === 'assign' && assigneeId !== sales.userId) await notify('SALES_ASSIGNED', { ...salesContext, recipientUserIds: [assigneeId] });
   if (action === 'release') await notify('SALES_RELEASED', salesContext);
-  if (action === 'mark_won') await notify('SALES_WON', salesContext);
-  if (action === 'mark_lost') await notify('SALES_LOST', salesContext);
+  // The other departments open the cable request, so it is named only when there is one.
+  const outcome = { ...base, requestId: tcr?.id ?? null, requestNumber: tcr?.requestNumber ?? null };
+  if (action === 'mark_won') await notify('SALES_WON', outcome);
+  if (action === 'mark_lost') await notify('SALES_LOST', outcome);
   if (action === 'return_to_costing') await notify('SALES_RETURNED_TO_COSTING', { ...base, requestId: tcr?.id ?? null, requestNumber: tcr?.requestNumber ?? null });
   if (action === 'return_to_technical_office') {
     await notify('SALES_RETURNED_TO_TO', { ...base, requestId: tcr?.id ?? null, requestNumber: tcr?.requestNumber ?? null });

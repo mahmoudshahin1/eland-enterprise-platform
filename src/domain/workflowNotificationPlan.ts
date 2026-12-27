@@ -119,6 +119,8 @@ export interface WorkflowNotificationContext {
    * page (the Sales quotation page is not in the Technical Office's or Costing's menu). Default: the Sales managers.
    */
   outcomeDepartment?: 'sales' | 'technical_office' | 'costing' | null;
+  /** SALES_WON / SALES_LOST of a Sales quotation on the Technical Office path: each department opens its own page of the quotation. */
+  ordinaryQuotation?: boolean;
   /** C2_BATCH_PROMOTED: Import Center batch number and promoted row count. */
   batchNumber?: string | null;
   promotedRowCount?: number | null;
@@ -592,7 +594,8 @@ export function planWorkflowNotification(
       const won = event === 'SALES_WON';
       const department = ctx.outcomeDepartment ?? 'sales';
       const audience: Record<typeof department, string> = { sales: 'SALES_MANAGER', technical_office: 'TECHNICAL_OFFICE_MANAGER', costing: 'COSTING_MANAGER' };
-      const target = department === 'technical_office' ? technicalOfficeTarget() : department === 'costing' ? costingTarget() : salesTarget();
+      const own = ctx.ordinaryQuotation && inquiryId ? { technical_office: notificationPaths.toQuotation(inquiryId), costing: notificationPaths.costingQuotation(inquiryId), sales: notificationPaths.salesQuotation(inquiryId) }[department] : null;
+      const target = own ? inquiryTarget(own) : department === 'technical_office' ? technicalOfficeTarget() : department === 'costing' ? costingTarget() : salesTarget();
       return build(
         { kind: 'roles', roleCodes: [audience[department]] },
         `Inquiry ${won ? 'won' : 'lost'}: ${ref(ctx)}`,

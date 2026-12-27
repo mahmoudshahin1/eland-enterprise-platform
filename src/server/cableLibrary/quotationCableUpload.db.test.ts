@@ -213,6 +213,9 @@ describe('cables uploaded on a quotation', { skip: !hasDb && 'DATABASE_URL not s
     await prisma.commercialInquiryLineAttachment.updateMany({ where: { inquiryLineId: added[0].lineId }, data: { pageFrom: 2, pageTo: 3 } });
     await prisma.commercialInquiryLineAttachment.create({ data: { inquiryLineId: added[1].lineId, kind: 'TECHNICAL_OFFER', fileName: 'made.pdf', mimeType: 'application/pdf', byteSize: 1, content: Buffer.from('x'), source: 'SYSTEM_TDS' } });
     const next = await copyInquiryToNewVersion(id, people.sales, { mode: 'STAFF', reason: 'Again' });
+    // Pricing the copy makes a system sheet for its lines before the Technical Office has it.
+    await prisma.commercialInquiryLineAttachment.create({ data: { inquiryLineId: next.lines[0].id, kind: 'TECHNICAL_OFFER', fileName: 'made.pdf', mimeType: 'application/pdf', byteSize: 1, content: Buffer.from('x'), source: 'SYSTEM_TDS' } });
+    await runQuotationFlowAction(next.id, { action: 'send_to_technical_office', marketRegion: 'LOCAL', priority: 'NORMAL' }, people.sales);
     const files = async (inquiryId: string) => (await prisma.commercialInquiryLineAttachment.findMany({ where: { inquiryLine: { inquiryId } }, orderBy: { inquiryLine: { lineNumber: 'asc' } } })).map((f) => [f.fileName, f.pageFrom, f.pageTo]);
     assert.deepEqual(await files(next.id), [['own.pdf', 2, 3]]);
     assert.deepEqual(await files(id), [['own.pdf', 2, 3], ['made.pdf', null, null]]);

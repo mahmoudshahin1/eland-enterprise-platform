@@ -54,7 +54,8 @@ async function tellResolution(
   kind: 'ACCEPTED' | 'DECLINED',
   request: { requestedByUserId: string; requestedByDepartment: string; toDepartment: string; inquiryId: string; versionNo: number },
   actor: RequestActor,
-  inquiry: { inquiryNumber: string }
+  inquiry: { inquiryNumber: string },
+  reason = ''
 ) {
   const who = actor.name || actor.email || 'Someone';
   const tm = request.requestedByDepartment === 'TECHNICAL_OFFICE' || request.toDepartment === 'TECHNICAL_OFFICE';
@@ -66,7 +67,7 @@ async function tellResolution(
     actorUserId: actor.id as string,
     actorName: who,
     title: `Return request ${kind === 'ACCEPTED' ? 'accepted' : 'declined'}: ${quotationLabel(inquiry.inquiryNumber, request.versionNo)}`,
-    message: `${who} (${DEPARTMENT_LABEL[request.toDepartment as FlowDepartment]}) ${kind === 'ACCEPTED' ? 'accepted' : 'declined'} the return request.`,
+    message: `${who} (${DEPARTMENT_LABEL[request.toDepartment as FlowDepartment]}) ${kind === 'ACCEPTED' ? 'accepted' : 'declined'} the return request.${reason ? ` Reason: ${reason}` : ''}`,
     audiences: [
       { department: request.requestedByDepartment as FlowDepartment, salesUserId: null, holderUserId: null, onlyUsers: [request.requestedByUserId] },
       ...(tm ? [{ department: 'TECHNICAL_OFFICE' as FlowDepartment, salesUserId: null, holderUserId: null, onlyUsers: [], extraRoles: ['TECHNICAL_OFFICE_MANAGER'] }] : []),
@@ -134,6 +135,6 @@ export async function declineReturnRequest(inquiryId: string, requestId: string,
   });
   if (done.count !== 1) throw new QuotationFlowError('This request was just resolved by someone else.', 'INVALID_STATE');
   await recordTechnicalActivity(request.inquiryId, actor, 'RETURN_REQUEST_DECLINED', `${actor.name || actor.email || 'Someone'} declined the return request: ${reason}`);
-  await tellResolution('DECLINED', request, actor, inquiry);
+  await tellResolution('DECLINED', request, actor, inquiry, reason);
   return prisma.quotationReturnRequest.findUniqueOrThrow({ where: { id: request.id } });
 }

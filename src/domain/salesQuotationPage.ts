@@ -45,6 +45,8 @@ export interface SalesFlowState {
   stage: string;
   toStatus: string;
   availableActions: readonly string[];
+  /** The last step of the path, when it is known. */
+  lastAction?: string | null;
 }
 
 /** The Technical Office released it and Costing finished (Costing done): the offer can be made. */

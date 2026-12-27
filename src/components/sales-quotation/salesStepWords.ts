@@ -26,6 +26,7 @@ export function salesNowSentence(flow: SalesFlowState, steps: SalesSteps, state:
     return next.disabledReason ? null : 'The price is ready. Issue the offer.';
   }
   if (next.kind === 'flow' && next.action === 'send_to_technical_office') {
+    if (flow.lastAction === 'costing_reply') return 'Costing answered your question. Read the answer, then send it to the Technical Office.';
     return flow.toStatus === 'RETURNED_TO_SALES' ? 'Returned to Sales. Answer the question, then send it again.' : 'With Sales now. Send it to the Technical Office when the details are complete.';
   }
   return null;

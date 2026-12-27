@@ -69,7 +69,8 @@ export const RawMaterialPricesPanel: React.FC<CostingPanelProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [currency, setCurrency] = useState('');
-  const [approval, setApproval] = useState('');
+  // The mail about waiting prices opens the page on them (notificationPaths.costingMaterialPrices).
+  const [approval, setApproval] = useState(() => (new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search).get('approval') === 'SUBMITTED' ? 'SUBMITTED' : ''));
   const [status, setStatus] = useState('');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);

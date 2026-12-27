@@ -250,7 +250,7 @@ export async function closeSalesQuotationAsLost(inquiryId: string, body: unknown
       customerName: ctx.inquiry.customerName,
       customerMasterId: ctx.inquiry.customerMasterId,
       reason,
-      requestId: ctx.inquiry.id,
+      ordinaryQuotation: true,
     });
   } catch {
     // a notice that fails never undoes the close
