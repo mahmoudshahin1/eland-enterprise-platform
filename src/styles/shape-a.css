@@ -443,3 +443,15 @@ main .eq-panel:not(.eq-panel .eq-panel) { border-color: transparent; }
   [data-ui-pilot] .eq-edge-table .dl-table:not(.eq-stack-plain) :is(th, td):first-child { padding-left: 12px; }
   [data-ui-pilot] .eq-edge-table .dl-table:not(.eq-stack-plain) :is(th, td):last-child { padding-right: 12px; }
 }
+/* "Needs you now" in a narrow card: the engineer goes under the customer, so that nothing is drawn over the number. */
+.eq-need { container-type: inline-size; }
+li.eq-row.eq-need-row .eq-row-no { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+@media (min-width: 640px) {
+  @container (max-width: 599px) {
+    li.eq-row.eq-need-row { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 2px; }
+    li.eq-row.eq-need-row > div { grid-area: 1 / 1; }
+    li.eq-row.eq-need-row > div + span { grid-area: 2 / 1; }
+    li.eq-row.eq-need-row > .eq-need-age { grid-area: 1 / 2 / span 2; }
+    [data-ui-pilot] .dash-look li.eq-row.eq-need-row > .eq-need-btn { grid-area: 1 / 3 / span 2; }
+  }
+}
