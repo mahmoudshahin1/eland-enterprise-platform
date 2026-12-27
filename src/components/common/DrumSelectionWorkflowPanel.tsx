@@ -27,6 +27,7 @@ import {
   type ManualCandidateFetchFailureKind,
   computeCuttingLengthToleranceBand,
 } from '../../domain/drumOptimizationPresentation';
+import { calculateDrumCapacity } from '../../domain/drumCapacityCalculator';
 import type { DrumMasterRecord } from '../../types';
 import { NOT_SUITABLE_SUFFIX } from './DrumMasterSelect';
 import {
@@ -639,6 +640,24 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
           if (row.drumCode || !(cuttingM > 0) || !pack || pack.suitable.some((c) => holdsWithTolerance(c, cuttingM))) return [];
           const neededM = computeCuttingLengthToleranceBand(cuttingM, autoTol).maximumAllowedLengthM;
           return [{ id: row.id, line: index + 1, cuttingM, neededM, holdsLengthOnly: pack.suitable.length > 0 }];
+        })
+      : [];
+
+  // A drum on a line that holds the length but not the length with the tolerance (picked by hand, or saved before):
+  // warned, never changed. Worked out from the drum itself, so it also shows after the automatic choice.
+  const drumsShortOfTolerance =
+    autoTol > 0 && cableDiameterMm > 0 && approxWeightKgKm > 0
+      ? rows.flatMap((row, index) => {
+          const cuttingM = Number(row.cuttingLengthM);
+          const drum = drums.find((d) => d.drumCode === row.drumCode);
+          if (!drum || !(cuttingM > 0)) return [];
+          const usableM = calculateDrumCapacity(
+            { drumCode: drum.drumCode, flange: drum.flange, barrel: drum.barrel, innerWidth: drum.innerWidth, clearanceMm: drum.clearanceMm ?? null, maxLoadKg: drum.maxWeight ?? null, emptyDrumNetWeightKg: drum.emptyDrumNetWeightKg ?? null },
+            { cableDiameterMm, approxWeightKgKm }
+          ).maximumUsableLengthMeters;
+          const neededM = computeCuttingLengthToleranceBand(cuttingM, autoTol).maximumAllowedLengthM;
+          if (usableM == null || usableM < cuttingM || usableM >= neededM) return [];
+          return [{ id: row.id, line: index + 1, drumCode: drum.drumCode, usableM, neededM }];
         })
       : [];
 
@@ -1358,6 +1377,11 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
           );
         }}
       />
+      {drumsShortOfTolerance.map((n) => (
+        <p key={n.id} className="border border-accent-500 bg-white px-3 py-2 text-[12px] font-semibold text-accent-700" role="alert" data-testid="drum-short-of-tolerance">
+          Drum line {n.line}: {n.drumCode} holds {n.usableM.toLocaleString('en-US')} m, but with the + {autoTol} % it must hold {n.neededM.toLocaleString('en-US')} m. Costing will not accept it.
+        </p>
+      ))}
       {noDrumForTolerance.map((n) => (
         <p key={n.id} className="border border-accent-500 bg-white px-3 py-2 text-[12px] font-semibold text-accent-700" role="alert" data-testid="drum-none-holds-tolerance">
           Drum line {n.line}: no drum holds {n.neededM.toLocaleString('en-US')} m ({n.cuttingM.toLocaleString('en-US')} m + {autoTol} %), so none was chosen. Split the length on more drums.

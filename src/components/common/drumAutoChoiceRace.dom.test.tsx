@@ -9,6 +9,9 @@ import React from 'react';
 import { installDom, mount, skip } from '../dashboard/domTestHarness';
 import { DrumSelectionWorkflowPanel } from './DrumSelectionWorkflowPanel';
 import type { DrumScheduleRow } from './DrumCuttingScheduleTable';
+import type { DrumMasterRecord } from '../../types';
+import { calculateDrumCapacity } from '../../domain/drumCapacityCalculator';
+import { toDrumGeometry } from '../../domain/drumOptimizationService';
 
 const user = { id: 'u', fullName: 'U', roles: ['TECHNICAL_OFFICE'], permissions: {} };
 const drum = { id: 'd1', drumCode: 'D1', description: 'Drum 1', flange: 800, barrel: 400, innerWidth: 600, outerWidth: 760, capacity: 1000, maxWeight: 1000, clearanceMm: 50 };
@@ -34,20 +37,20 @@ describe('cutting window: a hand-typed length and the line tolerance', { skip },
     ui = null;
   });
 
-  const run = async (opts: { drums: ReturnType<typeof holding>[]; tolerance?: number; drumCode?: string }) => {
+  const run = async (opts: { drums: ReturnType<typeof holding>[]; tolerance?: number; drumCode?: string; length?: string; master?: DrumMasterRecord[] }) => {
     env = installDom(user, (call) =>
       call.url.includes('/drums/candidates') ? { body: { suitable: opts.drums, incomplete: [], unsuitable: [] } } : { body: {} }
     );
     const writes: DrumScheduleRow[][] = [];
     const Host: React.FC = () => {
-      const [rows, setRows] = React.useState<DrumScheduleRow[]>([{ id: 'r1', drumCode: opts.drumCode ?? '', noOfDrums: 1, cuttingLengthM: '1800', drumTolerancePercent: '0' }]);
+      const [rows, setRows] = React.useState<DrumScheduleRow[]>([{ id: 'r1', drumCode: opts.drumCode ?? '', noOfDrums: 1, cuttingLengthM: opts.length ?? '1800', drumTolerancePercent: '0' }]);
       return (
         <DrumSelectionWorkflowPanel
           cableCode="C"
           cableDescription="Cable"
           cableDiameterMm={30}
           approxWeightKgKm={1000}
-          drums={[]}
+          drums={opts.master ?? []}
           jwtToken="tok"
           rows={rows}
           cableTolerancePercent="2"
@@ -89,6 +92,30 @@ describe('cutting window: a hand-typed length and the line tolerance', { skip },
     assert.equal(notes().length, 1);
     assert.match(notes()[0].textContent ?? '', /Drum line 1: no drum holds 1,836 m \(1,800 m \+ 2 %\), so none was chosen/);
     assert.match(notes()[0].textContent ?? '', /Costing will not accept them/);
+  });
+
+  it('warns about a drum on the line that holds the length only, and keeps it; no warning without a tolerance or with room', async () => {
+    const master = drum as unknown as DrumMasterRecord;
+    const usableM = calculateDrumCapacity(toDrumGeometry(master), { cableDiameterMm: 30, approxWeightKgKm: 1000 }).maximumUsableLengthMeters!;
+    assert.ok(usableM > 100, String(usableM));
+    const warning = () => ui!.all('[data-testid="drum-short-of-tolerance"]');
+    const again = async () => {
+      await ui?.unmount();
+      env?.restore();
+    };
+
+    const writes = await run({ drums: [], tolerance: 2, drumCode: 'D1', master: [master], length: String(usableM) });
+    assert.equal(warning().length, 1);
+    assert.match(warning()[0].textContent ?? '', /Drum line 1: D1 holds [\d,]+ m, but with the \+ 2 % it must hold [\d,]+ m\. Costing will not accept it\./);
+    assert.ok(writes.every((w) => w[0].drumCode === 'D1'), 'the drum is not changed');
+    await again();
+
+    await run({ drums: [], drumCode: 'D1', master: [master], length: String(usableM) });
+    assert.equal(warning().length, 0, 'the customer\'s window');
+    await again();
+
+    await run({ drums: [], tolerance: 2, drumCode: 'D1', master: [master], length: String(Math.floor(usableM / 1.02) - 1) });
+    assert.equal(warning().length, 0, 'the drum holds the length with the tolerance');
   });
 
   it('keeps a drum already on the line, though it holds the length only', async () => {
