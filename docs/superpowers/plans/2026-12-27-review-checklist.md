@@ -112,3 +112,13 @@ Already on `main` before this rule, not yet approved screen by screen: the Shape
 | 13 | Final report | not started | - |
 | trial | Multi-drum price and quantity fix | on main, reviewed by reading, not tried by clicks | - |
 | trial | Price missing after a container change until Calculate runs twice; customer cable request shows the drum count as quantity | open | - |
+
+## Review result, 27 December (at 28942902)
+
+- Reviewer approved, opened in a browser beside the design (13): t_incoming, t_assign, t_quote, t_release, c_box, s_new, s_offer_approve, s_offer_ready, s_issued, s_reply, o_release (list only), v_inquiries, i_inquiry. Card icons, key fact icons and cable drawings are still missing on some.
+- The reviewer's must-fix on c_cost / c_done layout is done (b0d7137a), not yet re-checked by the reviewer.
+- Not approved: t_cutting (Esc does nothing just after Save), c_cost, c_done, o_po, o_finance, o_production (not opened). The other screens of the table above were not reviewed.
+- Open questions for the owner: the design requires a PO on "Approve offer" and ours is optional.
+- Ordinary path by clicks passed from New Quotation to Sales Order.
+- Standard flow video: recorded without sound (voice service unreachable); narration still to be added.
+- Nothing of the design pass is on `main`; it waits for the owner's word.
