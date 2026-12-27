@@ -138,6 +138,8 @@ export const LOCAL_OFFER_WORDING = {
   contactName: 'Sales Coordination',
   contactTitle: 'Sales Coordinator',
   packing: 'Standard packing on wooden drums.',
+  deliveryPeriod:
+    'Expected dispatch 8-10 weeks, subject to confirmation at the time of placing the order. Please add 3-4 weeks for delivery under the stated incoterm.',
 } as const;
 
 export function commercialOfferTemplateFor(marketRegion: string | null | undefined): CommercialOfferTemplate {
@@ -147,6 +149,7 @@ export function commercialOfferTemplateFor(marketRegion: string | null | undefin
     ...template,
     defaultSalesContact: { ...template.defaultSalesContact, name: LOCAL_OFFER_WORDING.contactName, title: LOCAL_OFFER_WORDING.contactTitle },
     packingDefault: LOCAL_OFFER_WORDING.packing,
+    deliveryPeriodDefault: LOCAL_OFFER_WORDING.deliveryPeriod,
   };
 }
 

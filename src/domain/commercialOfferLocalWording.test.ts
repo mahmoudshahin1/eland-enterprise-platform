@@ -23,10 +23,12 @@ const wording = (doc: ReturnType<typeof offer>) => ({
   title: doc.from!.title,
   signer: doc.greeting!.signerTitle,
   packing: doc.terms.find((t) => t.code === 'PACKING')!.text,
+  shippingLine: /shipping line/.test(doc.terms.find((t) => t.code === 'DELIVERY_PERIOD')!.text),
+  weeks: /add 3-4 weeks/.test(doc.terms.find((t) => t.code === 'DELIVERY_PERIOD')!.text),
 });
 
-const EXPORT = { name: 'Export Coordination', title: 'Export Coordinator', signer: 'Export Coordinator', packing: 'Seaworthy export packing on wooden drums.' };
-const LOCAL = { name: 'Sales Coordination', title: 'Sales Coordinator', signer: 'Sales Coordinator', packing: 'Standard packing on wooden drums.' };
+const EXPORT = { name: 'Export Coordination', title: 'Export Coordinator', signer: 'Export Coordinator', packing: 'Seaworthy export packing on wooden drums.', shippingLine: true, weeks: true };
+const LOCAL = { name: 'Sales Coordination', title: 'Sales Coordinator', signer: 'Sales Coordinator', packing: 'Standard packing on wooden drums.', shippingLine: false, weeks: true };
 
 describe('commercial offer wording by market region', () => {
   it('uses the local wording on a Local offer only', () => {
