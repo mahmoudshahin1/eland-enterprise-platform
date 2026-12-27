@@ -78,7 +78,8 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
     prisma.quotationFlow.findMany({
       where: {
         ...flowOwner,
-        inquiry: LIVE_INQUIRY,
+        // Both conditions: naming `inquiry` here alone would replace a manager's region filter.
+        inquiry: team && !isHeadOfSales ? { AND: [LIVE_INQUIRY, regionFilter] } : LIVE_INQUIRY,
         OR: [{ stage: { in: ['TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION'] } }, { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }],
         sentToTechnicalOfficeAt: { not: null },
       },

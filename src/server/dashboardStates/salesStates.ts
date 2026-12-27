@@ -3,11 +3,13 @@
  * reader's own Sales list (own quotations, own regions, or all: salesListWhere with salesRegionScope), so no scope is decided here.
  *
  *  - Finished: the current offer was issued to the customer this month.
+ *  - Open: not yet priced and not rejected (SALES_OPEN_WHERE_NOW), so Pending plus Late is the "Open quotations" card.
  *  - Late: open, and past the limit in the department that has it now (lateState), not on hold.
  *  - Pending: open and not late; drafts are pending and never late.
  */
 import type { Prisma } from '@prisma/client';
 import type { RequestActor } from '../auth';
+import { SALES_OPEN_WHERE_NOW } from '../../domain/salesDashboard';
 import { dashboardStateOf, stateOf, type DashboardState } from '../../domain/dashboardStates';
 import { cairoMonthStartYmd } from '../../domain/technicalOfficeMetrics';
 import { LATE_CANDIDATE_WHERE, readLateStates, stayWallPrefilter } from '../quotationLate/lateReader';
@@ -16,8 +18,8 @@ import { salesRegionScopeOf } from '../salesRegionScope';
 
 type Where = Prisma.CommercialInquiryWhereInput;
 
-/** Every group of the Sales list that is neither rejected nor issued. */
-const OPEN_GROUPS = 'DRAFT,TECHNICAL_OFFICE,PROCUREMENT,COSTING,RETURNED,PRICED';
+/** Open as everywhere in Sales: not yet priced and not rejected (the "Open quotations" card and its list). */
+const OPEN_GROUPS = SALES_OPEN_WHERE_NOW.join(',');
 const ISSUED: Where = { quotations: { some: { isCurrent: true, issuedAt: { not: null } } } };
 
 function openWhere(list: Where): Where {
