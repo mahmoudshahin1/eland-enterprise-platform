@@ -55,7 +55,7 @@ export const DayAttention: React.FC<{ items: Array<AttentionItem & { onPick?: ()
               <span className="block text-[15px] text-muted">{a.detail}</span>
             </span>
             <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : undefined}>
-              {a.tone === 'warning' ? '• ' : ''}{a.count}
+              {a.tone === 'warning' ? '● ' : ''}{a.count}
             </span>
           </button>
         </li>
@@ -109,7 +109,7 @@ export const DayWork: React.FC<{
                   <p className="break-words text-[15px] text-muted">{row.customerName} · {row.holderName ?? 'Nobody yet'}{row.urgent ? ' · Urgent' : ''}</p>
                 </div>
                 <span className="eq-chip tabular-nums" data-tone={tone ?? 'ok'} title={workingDaysOfLimit(row.workingDays, row.dueWorkingDays)}>
-                  {tone === 'near' ? '• ' : ''}{formatElapsed(row.ageMs)}
+                  {tone === 'near' ? '● ' : ''}{formatElapsed(row.ageMs)}
                 </span>
                 <button type="button" className={`eq-btn2 ${row.holderUserId ? '' : '!border-transparent !bg-tint'}`} onClick={() => onAssign(row)} aria-label={`${row.holderUserId ? 'Reassign' : 'Assign'} ${row.number}`}>
                   <NavIcon name="user" className="h-[18px] w-[18px]" /> {row.holderUserId ? 'Reassign' : 'Assign'}

@@ -184,7 +184,7 @@
   }
 
   /* ── Engineer's home: tinted icon tiles, own rows, what needs them, the week ─────────────────────────────── */
-  .eq-icotile { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--color-brand-50); color: var(--color-brand-500); }
+  .eq-icotile { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--color-tint); color: var(--color-brand-500); }
   .eq-icotile[data-tone="done"] { background: #e3f4ec; color: var(--color-success-500); }
   .eq-icotile[data-tone="info"] { background: var(--color-near-tint); color: var(--color-near); }
   .eq-icotile[data-tone="late"] { background: var(--color-late-tint); color: var(--color-late); }

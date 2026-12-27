@@ -69,7 +69,7 @@ export const OldestOpen: React.FC<{ page: FollowUpPage; onOpenQuotation: (inquir
                 </p>
               </div>
               <span className="eq-chip tabular-nums" data-tone={tone} title={`${o.days} of ${TECHNICAL_OFFICE_DUE_WORKING_DAYS} working days`}>
-                {tone === 'near' ? '• ' : ''}{o.days.toFixed(1)} d
+                {tone === 'near' ? '● ' : ''}{o.days.toFixed(1)} d
               </span>
             </li>
           );

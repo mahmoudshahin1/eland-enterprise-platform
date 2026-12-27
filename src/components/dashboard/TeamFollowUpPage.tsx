@@ -124,7 +124,7 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
                             <span className="block text-[15px] text-muted">{a.detail}</span>
                           </span>
                           <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : undefined}>
-                            {a.tone === 'warning' ? '• ' : ''}{a.count}
+                            {a.tone === 'warning' ? '● ' : ''}{a.count}
                           </span>
                         </button>
                       </li>

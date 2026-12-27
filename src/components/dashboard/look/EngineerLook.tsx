@@ -40,7 +40,7 @@ const MineRow: React.FC<{ row: DashboardWorkRow; onOpen: (inquiryId: string) => 
       </div>
       {row.late && <span className="sr-only"><LateBadge late lateDepartment="TECHNICAL_OFFICE" /></span>}
       <span className="eq-chip tabular-nums" data-tone={tone} title={workingDaysOfLimit(row.workingDays, row.dueWorkingDays)}>
-        {row.late ? 'Late · ' : tone === 'near' ? '• ' : ''}
+        {row.late ? 'Late · ' : tone === 'near' ? '● ' : ''}
         {formatElapsed(row.ageMs)}
       </span>
     </li>
@@ -195,7 +195,7 @@ export const EngineerLook: React.FC<{ stats: ReturnType<typeof useEngineerDashbo
                         <span className="block text-[15px] text-muted">{a.detail}</span>
                       </span>
                       <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : undefined}>
-                        {a.tone === 'warning' ? '• ' : ''}{a.count}
+                        {a.tone === 'warning' ? '● ' : ''}{a.count}
                       </span>
                     </button>
                   </li>
