@@ -156,5 +156,14 @@ export function useCostPreview(token: string, inquiryId: string, reloadKey?: num
     [token, inquiryId, savePrice]
   );
 
-  return { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice, askForPrices, saveFreight };
+  const saveTerms = useCallback(
+    (input: { insurance?: string; vatRatePercent?: string }) =>
+      savePrice(async () => {
+        await quotationFlowApi.setCostingTerms(token, inquiryId, input);
+        return null;
+      }),
+    [token, inquiryId, savePrice]
+  );
+
+  return { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice, askForPrices, saveFreight, saveTerms };
 }

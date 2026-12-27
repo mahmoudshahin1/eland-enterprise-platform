@@ -6,6 +6,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
 import { SALES_SECTIONS, defaultSalesSection, salesOfferPriced, salesSectionFromSearch, type SalesSection, type SalesStep } from '../../domain/salesQuotationPage';
+import { SalesTermsCard } from './SalesTermsCard';
 import { moneyLabel, offerTotalWithFreight } from '../cable-configurator/v2/components/quotationSectionSteps';
 import type { FlowAction } from '../../services/quotationFlowApiService';
 import type { SystemNotification } from '../../types';
@@ -242,6 +243,14 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
             </div>
           )}
           {section === 'offer' && <CustomerReplyPanel reply={customerReply.state} loadError={page.customerReplyLoadError} />}
+          {section === 'offer' && (
+            <SalesTermsCard
+              token={page.token}
+              inquiryId={flow.inquiryId}
+              reloadKey={`${page.detailReload}|${offer.quotation?.sellingPrice ?? ''}`}
+              onSaved={() => void page.refreshAll()}
+            />
+          )}
           {section === 'technical' && (
             <SalesTechnicalCostingSection token={page.token} flow={flow} files={page.files} filesError={page.filesError} onOpenVersion={onOpenVersion} />
           )}

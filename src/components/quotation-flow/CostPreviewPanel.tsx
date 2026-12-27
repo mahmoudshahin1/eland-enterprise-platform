@@ -8,6 +8,7 @@ import { COST_PREVIEW_LABEL, COST_PREVIEW_NOT_RUN, COST_PREVIEW_STALE, blockerIt
 import { CostPreviewRateStrip } from './CostPreviewRateStrip';
 import { CostPreviewTable, type CostPreviewScrapEditing } from './CostPreviewTable';
 import { CostPreviewFreightLine } from './CostPreviewFreightLine';
+import { CostPreviewTermsLine, type CostingTermsInput } from './CostPreviewTermsLine';
 import { MissingPricesPanel, type CostPreviewPricing } from './CostPreviewPriceEntry';
 import { useCostPreview } from './useCostPreview';
 
@@ -26,6 +27,7 @@ export interface CostPreviewPanelProps {
   pricing?: CostPreviewPricing;
   /** Saves the freight of the quotation; it is read only without it. */
   onFreight?: (input: FreightInput) => Promise<boolean>;
+  onTerms?: (input: CostingTermsInput) => Promise<boolean>;
   /** Why the last price was not saved, or what was saved but not approved. */
   priceMessage?: string | null;
   /** The page header: Calculate is drawn there instead of on the panel. */
@@ -54,7 +56,7 @@ const ProblemList: React.FC<{ testId: string; title: string; tone: 'block' | 'wa
  * on top, what would stop Costing done (with what to fix) and, apart, what the costing only warns about, then each
  * cable's cost with its BOM and the quotation total. Calculate works it out again.
  */
-export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, stale, onRun, scrap, scrapError, pricing, priceMessage, onFreight, headerSlot }) => {
+export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loading, error, stale, onRun, scrap, scrapError, pricing, priceMessage, onFreight, onTerms, headerSlot }) => {
   const calculate = (
     <button type="button" className="eq-btn2" onClick={onRun} disabled={loading} data-testid="cost-preview-run">
       <Calculator className="h-3.5 w-3.5" aria-hidden /> Calculate
@@ -112,6 +114,7 @@ export const CostPreviewPanel: React.FC<CostPreviewPanelProps> = ({ preview, loa
       {preview && pricing && <MissingPricesPanel preview={preview} pricing={pricing} />}
       {preview && preview.lines.length > 0 && <CostPreviewTable preview={preview} scrap={scrap} pricing={pricing} />}
       {preview?.freight && preview.lines.length > 0 && <CostPreviewFreightLine key={`${preview.freight.entered?.enteredAt ?? ''}|${preview.freight.containers.map((c) => `${c.type}${c.count}`).join()}`} preview={preview} freight={preview.freight} saving={Boolean(pricing?.saving || loading)} onSave={onFreight} />}
+      {preview?.freight?.terms && preview.lines.length > 0 && <CostPreviewTermsLine key={JSON.stringify(preview.freight.terms)} currency={preview.freight.currency} terms={preview.freight.terms} saving={Boolean(pricing?.saving || loading)} onSave={onTerms} />}
     </section>
   );
 };
@@ -163,7 +166,7 @@ export const CostPreviewAndFinish: React.FC<{
   headerSlot?: HTMLElement | null;
   noteSlot?: HTMLElement | null;
 }> = ({ token, inquiryId, reloadKey, changeKey, actions, onAction, headerSlot, noteSlot }) => {
-  const { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice, askForPrices, saveFreight } = useCostPreview(token, inquiryId, reloadKey, changeKey);
+  const { preview, loading, error, stale, run, savingScrap, scrapError, saveScrap, saveDrumLength, savingPrice, priceMessage, typePrices, decidePrice, typeDrumPrice, askForPrices, saveFreight, saveTerms } = useCostPreview(token, inquiryId, reloadKey, changeKey);
   return (
     <>
       <CostPreviewPanel
@@ -181,6 +184,7 @@ export const CostPreviewAndFinish: React.FC<{
         pricing={preview?.priceEntry ? { entry: preview.priceEntry, saving: savingPrice || loading, onType: typePrices, onDecide: decidePrice, onDrum: typeDrumPrice, onAsk: askForPrices } : undefined}
         priceMessage={priceMessage}
         onFreight={saveFreight}
+        onTerms={saveTerms}
         headerSlot={headerSlot}
       />
       <CostingDoneBar preview={preview} actions={actions} onAction={onAction} headerSlot={headerSlot} noteSlot={noteSlot} />

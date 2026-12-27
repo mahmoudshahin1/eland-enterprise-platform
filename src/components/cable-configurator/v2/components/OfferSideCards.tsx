@@ -5,6 +5,7 @@ import { Card } from '../../../ui/Card';
 import { freightAtCostLabel, moneyLabel, offerFreight, offerTotalWithFreight } from './quotationSectionSteps';
 import type { ChecklistItem } from './offerChecklist';
 import type { V2QuotationOffer } from './useV2QuotationOffer';
+import { hasSalesTerms, quotationTermsResult, readSalesTerms } from '../../../../domain/salesTerms';
 
 /** The amount without its currency: the grand total under the lines names it once. */
 const figure = (value: number) => value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -25,6 +26,9 @@ export const PriceSummaryCard: React.FC<{ quotation: NonNullable<V2QuotationOffe
   const discount = discountOf(lines);
   const cables = Number(quotation.sellingPrice);
   const freightInPrices = !freight && lines.some((l) => Number(l.freightAtCost) > 0);
+  // Sales' delivery and VAT choices: the cable prices, transport, insurance and VAT as the offer shows them.
+  const metadata = quotation.inquiry?.commercialMetadata;
+  const chosen = hasSalesTerms(readSalesTerms(metadata)) ? quotationTermsResult(lines.map((l) => Number(l.sellingPrice ?? 0)), metadata, currency) : null;
   return (
     <Card title="Price summary">
       <dl className="text-[14px]" data-testid="v2-quotation-totals">
@@ -42,7 +46,7 @@ export const PriceSummaryCard: React.FC<{ quotation: NonNullable<V2QuotationOffe
                   </span>
                 )}
               </dt>
-              <dd className="shrink-0 font-semibold tabular-nums text-ink">{moneyLabel(line.sellingPrice, currency) ?? '—'}</dd>
+              <dd className="shrink-0 font-semibold tabular-nums text-ink">{moneyLabel(chosen && line.sellingPrice != null ? chosen.lineTotals[lines.indexOf(line)] : line.sellingPrice, currency) ?? '—'}</dd>
             </div>
           );
         })}
@@ -58,13 +62,20 @@ export const PriceSummaryCard: React.FC<{ quotation: NonNullable<V2QuotationOffe
             </div>
           </>
         )}
-        {freight && (
+        {chosen && (
+          <>
+            {chosen.transportLine !== null && <div className={row}><dt className="text-muted">Transport</dt><dd className="tabular-nums text-ink">{moneyLabel(chosen.transportLine, currency)}</dd></div>}
+            {chosen.insuranceLine !== null && <div className={row}><dt className="text-muted">Insurance</dt><dd className="tabular-nums text-ink">{moneyLabel(chosen.insuranceLine, currency)}</dd></div>}
+            {chosen.vat && <div className={row}><dt className="text-muted">VAT {chosen.vat.ratePercent}%{chosen.vat.mode === 'INCLUDED' ? ' (included)' : ''}</dt><dd className="tabular-nums text-ink">{moneyLabel(chosen.vat.amount, currency)}</dd></div>}
+          </>
+        )}
+        {!chosen && freight && (
           <div className={row} data-testid="v2-quotation-freight">
             <dt className="text-muted">Freight</dt>
             <dd className="tabular-nums text-ink">{freight}</dd>
           </div>
         )}
-        {freightInPrices && (
+        {!chosen && freightInPrices && (
           <div className={row}>
             <dt className="text-muted">Freight in the offer</dt>
             <dd className="text-end text-ink">Included in cable prices</dd>

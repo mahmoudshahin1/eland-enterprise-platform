@@ -1006,7 +1006,29 @@ export interface TechnicalOfficeManagerPilot {
   owners: Array<PilotCount & { key: string; label: string }>;
 }
 
+/** Sales' delivery and VAT choices with the figures they go with. */
+export interface SalesTermsState {
+  applies: boolean;
+  local: boolean;
+  editable: boolean;
+  currency: string;
+  terms: { delivery: 'COLLECT' | 'SITE_INSIDE' | 'SITE_SEPARATE' | null; vatMode: 'INCLUDED' | 'ADDED' | null; incoterm: string | null };
+  incoterms: string | null;
+  incotermOptions: string[];
+  place: string;
+  transport: number | null;
+  insurance: number | null;
+  vatRatePercent: number | null;
+  result: { reminders: string[]; grandTotal: number } | null;
+}
+
 export const quotationFlowApi = {
+  salesTerms: (token: string, inquiryId: string) => httpClient.get<SalesTermsState>(`${BASE}/quotations/${id(inquiryId)}/sales-terms`, { token }),
+  setSalesTerms: (token: string, inquiryId: string, input: SalesTermsState['terms'] & { place: string }) =>
+    httpClient.put<SalesTermsState>(`${BASE}/quotations/${id(inquiryId)}/sales-terms`, input, { token }),
+  /** Costing: the insurance and the VAT rate of this quotation. */
+  setCostingTerms: (token: string, inquiryId: string, input: { insurance?: string; vatRatePercent?: string }) =>
+    httpClient.put<unknown>(`${BASE}/quotations/${id(inquiryId)}/costing-terms`, input, { token }),
   managerPilot: (token: string) => httpClient.get<TechnicalOfficeManagerPilot>(`${BASE}/technical-office/manager-pilot`, { token }),
   /** R13-3: the listed reasons for Reject (manager or administrator). */
   rejectReasons: (token: string) => httpClient.get<{ reasons: RejectReasonOption[] }>(`${BASE}/reject-reasons`, { token }).then((r) => r.reasons),

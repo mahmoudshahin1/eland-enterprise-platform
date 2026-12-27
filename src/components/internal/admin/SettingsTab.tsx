@@ -4,6 +4,7 @@ import { BusinessRulesPanel } from '../BusinessRulesPanel';
 import { Card, Field, Input } from '../../ui';
 import type { AdminSettingRow } from './adminTypes';
 import type { AdministrationData } from './useAdministrationData';
+import { VatRatesPanel } from './VatRatesPanel';
 
 /** The subjects, by the first word of a setting's key, in the order they show. A key with a new first word shows under "Other". */
 const SUBJECTS: Array<[string, string]> = [
@@ -93,6 +94,7 @@ export const SettingsTab: React.FC<{ admin: AdministrationData }> = ({ admin }) 
   return (
     <div className="space-y-4">
       <BusinessRulesPanel api={api} rules={settings.rows.filter((s) => s.rule)} onRulesChanged={settings.reload} />
+      <VatRatesPanel api={api} />
       <Card title="Technical settings" subtitle="Every setting is checked before it is stored, and every change is in the audit trail.">
         <div className="divide-y divide-line">
           {groups.map((group) => (
