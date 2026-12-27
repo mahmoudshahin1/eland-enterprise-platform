@@ -10,7 +10,7 @@ import { DayPage } from '../DashboardCharts';
 import { LookPanel } from './LookParts';
 
 /** The colour and the picture of each group, the same as in the design. */
-const GROUP: Record<string, { tone: string; picture: PictureName }> = {
+export const GROUP: Record<string, { tone: string; picture: PictureName }> = {
   late: { tone: 'late', picture: 'late' },
   in_box: { tone: 'info', picture: 'box' },
   return_requests: { tone: 'returned', picture: 'back' },

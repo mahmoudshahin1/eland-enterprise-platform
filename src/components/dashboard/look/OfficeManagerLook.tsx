@@ -17,10 +17,11 @@ import { ManagerTodayPanel } from '../../quotation-flow/ManagerTodayPanel';
 import { ManagerPilotFigures } from '../../quotation-flow/TechnicalOfficeManagerPilot';
 import { attentionLink, managerFollowLink, officeListLink, overviewLinkAccess } from '../dashboardLinks';
 import { useOfficeManagerFigures, useTechnicalOfficeManagerHome } from '../useDashboardData';
-import { LookPage, LookPanel, MoreOnThisPage } from './LookParts';
+import { HomeHead, LookPage, LookPanel, MoreOnThisPage } from './LookParts';
 import { EngineersToday, LeftOfficeLine, ThreeParts, TimeInOffice } from './OfficeFlow';
 import { DaysGrid, NeedsYouNow } from './OfficeWork';
 import { StateCards } from './StateCards';
+import { DayAttention, DayTabs, DayWork, PeriodMenu, todayWords } from './TodayLook';
 
 /**
  * The Technical Office manager's dashboard in the new look (R13-15): the office's Finished, Pending and Late, what needs the manager on
@@ -33,6 +34,8 @@ export const OfficeManagerLook: React.FC = () => {
   const [period, setPeriod] = useState<OverviewPeriod>('week');
   const [assigning, setAssigning] = useState<DashboardWorkRow | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const home = React.useContext(HomeHead);
+  const isDay = period === 'today';
   const dash = useTechnicalOfficeManagerHome(period);
   const look = useOfficeManagerFigures(period);
   const data = dash.data;
@@ -54,11 +57,35 @@ export const OfficeManagerLook: React.FC = () => {
 
   const inOffice = data?.insights.bottleneck.departments.find((d) => d.department === 'TECHNICAL_OFFICE')?.avgDaysPerQuotation ?? null;
 
+  const moreFigures = (
+    <>
+        <ManagerPilotFigures dash={dash} period={period} />
+        <ManagerCards summary={data?.summary ?? null} onOpen={navigate} />
+        {data && (
+          <>
+            <ManagerTodayPanel today={data.today} forecast={data.insights.forecast} onOpen={navigate} />
+            <ManagerEngineersPanel
+              engineers={data.overview.engineers}
+              teams={data.overview.teams}
+              total={data.overview.total}
+              period={data.overview.period}
+              onEngineer={(id) => navigate(engineerIncomingLink(id))}
+              onFollow={(scope, id) => navigate(managerFollowLink(scope, id))}
+              onQuotation={openQuotation}
+            />
+            <RegionProgressPanel part="meters" regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />
+            <BottleneckPanel insights={data.insights} />
+          </>
+        )}
+    </>
+  );
+
   return (
+    <HomeHead.Provider value={isDay && home ? { title: 'Technical Office dashboard' } : home}>
     <LookPage
-      managerHead
+      managerHead={!isDay}
       title="Technical Office dashboard"
-      note="Days count Sunday to Thursday only"
+      note={isDay ? `${todayWords(new Date(dash.nowMs))}. Days count Sunday to Thursday only` : 'Days count Sunday to Thursday only'}
       testId="to-manager-pilot"
       generatedAt={data?.overview.generatedAt ?? f?.generatedAt}
       nowMs={dash.nowMs}
@@ -67,22 +94,25 @@ export const OfficeManagerLook: React.FC = () => {
       onRefresh={refresh}
       actions={
         <>
+          {isDay && <PeriodMenu period={period} onPeriod={setPeriod} />}
           <button type="button" className="eq-btn2" onClick={() => navigate(managerFollowLink('office'))} data-testid="pilot-whole-office">
             <NavIcon name="team" className="h-[18px] w-[18px]" /> Whole office
           </button>
-          <div className="eq-seg" role="group" aria-label="Period">
-            {OVERVIEW_PERIODS.map((p) => (
-              <button key={p.value} type="button" aria-pressed={period === p.value} onClick={() => setPeriod(p.value)}>
-                {p.label}
-              </button>
-            ))}
-          </div>
+          {!isDay && (
+            <div className="eq-seg" role="group" aria-label="Period">
+              {OVERVIEW_PERIODS.map((p) => (
+                <button key={p.value} type="button" aria-pressed={period === p.value} onClick={() => setPeriod(p.value)}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
         </>
       }
     >
       {notice && <p role="status" className="dl-panel px-4 py-2 text-[13px]">{notice}</p>}
       <StateCards
-        order={['late', 'pending', 'finished']}
+        order={isDay ? ['finished', 'pending', 'late'] : ['late', 'pending', 'finished']}
         counts={f?.states ?? null}
         how={{
           finished: `Released, returned, rejected or replaced ${PERIOD_WORDS[period]}`,
@@ -91,6 +121,38 @@ export const OfficeManagerLook: React.FC = () => {
         }}
         onOpen={openList}
       />
+      {isDay ? (
+        <>
+          {attention && <DayAttention items={attention} />}
+          <DayTabs
+            work={
+              f && (
+                <>
+                  <div className="dl-panel px-5 py-4"><LeftOfficeLine left={f.left} period={period} onList={openList} labelLast /></div>
+                  <DayWork groups={f.needs} onList={openList} onOpen={openQuotation} onAssign={setAssigning} />
+                  <LookPanel title="Days with the office" sub="Working days, the limit is 3. The number is how many quotations.">
+                    <DaysGrid columns={f.days} onOpen={openQuotation} onList={openList} />
+                  </LookPanel>
+                  <ThreeParts figures={f} onList={openList} />
+                </>
+              )
+            }
+            engineers={
+              <>
+                {f && <EngineersToday figures={f} onEngineer={(id) => navigate(managerFollowLink('engineer', id))} />}
+                {data && <RegionProgressPanel part="table" title={`By region ${PERIOD_WORDS[period]}`} regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />}
+              </>
+            }
+            performance={
+              <>
+                {data && <TimeInOffice days={inOffice} range={data.insights.bottleneck.days} split={data.insights.bottleneck.officeTime} />}
+                {moreFigures}
+              </>
+            }
+          />
+        </>
+      ) : (
+        <>
       {f && (
         <>
           <LeftOfficeLine left={f.left} period={period} onList={openList} />
@@ -112,25 +174,10 @@ export const OfficeManagerLook: React.FC = () => {
       </div>
       <MoreOnThisPage title="Engineers’ performance and today’s forecast" sub="Counts by state, what will finish by 17:00, and each engineer’s open work, average days and on-time share">
         {attention && attention.length > 0 && <NeedsAttentionStrip items={attention} />}
-        <ManagerPilotFigures dash={dash} period={period} />
-        <ManagerCards summary={data?.summary ?? null} onOpen={navigate} />
-        {data && (
-          <>
-            <ManagerTodayPanel today={data.today} forecast={data.insights.forecast} onOpen={navigate} />
-            <ManagerEngineersPanel
-              engineers={data.overview.engineers}
-              teams={data.overview.teams}
-              total={data.overview.total}
-              period={data.overview.period}
-              onEngineer={(id) => navigate(engineerIncomingLink(id))}
-              onFollow={(scope, id) => navigate(managerFollowLink(scope, id))}
-              onQuotation={openQuotation}
-            />
-            <RegionProgressPanel part="meters" regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />
-            <BottleneckPanel insights={data.insights} />
-          </>
-        )}
+        {moreFigures}
       </MoreOnThisPage>
+        </>
+      )}
       {assigning && (
         <FlowActionDialog
           token={jwtToken || ''}
@@ -147,5 +194,6 @@ export const OfficeManagerLook: React.FC = () => {
         />
       )}
     </LookPage>
+    </HomeHead.Provider>
   );
 };

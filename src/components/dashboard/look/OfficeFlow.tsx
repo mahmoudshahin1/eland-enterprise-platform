@@ -8,7 +8,7 @@ import { CAME_IN, DayTable } from '../DashboardCharts';
 import { LookPanel } from './LookParts';
 
 /** Left the Technical Office: at Procurement now, and released or returned in the period. Each opens its list. */
-export const LeftOfficeLine: React.FC<{ left: OfficeManagerFigures['left']; period: StatePeriod; onList: (list: OfficeListKey) => void }> = ({ left, period, onList }) => {
+export const LeftOfficeLine: React.FC<{ left: OfficeManagerFigures['left']; period: StatePeriod; onList: (list: OfficeListKey) => void; labelLast?: boolean }> = ({ left, period, onList, labelLast }) => {
   const items: Array<{ key: OfficeListKey; text: string; count: number }> = [
     { key: 'at_procurement', text: 'at Procurement now', count: left.atProcurement },
     { key: 'released', text: `released to Costing ${STATE_PERIOD_WORDS[period]}`, count: left.released },
@@ -16,12 +16,13 @@ export const LeftOfficeLine: React.FC<{ left: OfficeManagerFigures['left']; peri
   ];
   return (
     <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]" data-testid="left-the-office">
-      <span className="font-semibold">Left the Technical Office:</span>
+      {!labelLast && <span className="font-semibold">Left the Technical Office:</span>}
       {items.map((i) => (
         <button key={i.key} type="button" className="dl-link" onClick={() => onList(i.key)} data-testid={`left-${i.key}`}>
           <span className="tabular-nums">{i.count}</span> {i.text}
         </button>
       ))}
+      {labelLast && <span>Left the Technical Office:</span>}
     </p>
   );
 };
