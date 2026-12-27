@@ -84,7 +84,7 @@ export const HomePage: React.FC = () => {
                 )}
                 {!sales && workPath && plan.workPage && (
                   <button type="button" className="eq-btn" onClick={() => navigate(workPath)} data-testid="home-open-work">
-                    <NavIcon name="inbox" className="h-[18px] w-[18px]" /> {plan.workPage.label}
+                    <NavIcon name="inbox" className="h-[18px] w-[18px]" /> {plan.work === 'technical_office_engineer' ? 'Open the box' : plan.workPage.label}
                   </button>
                 )}
               </>

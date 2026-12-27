@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, BarChart3, Boxes, Check, Clock, FileText, Inbox, User, Users, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, BarChart3, Check, Clock, FileText, User, Users, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import type { OfficeListKey } from '../../../domain/dashboardStates';
 import { formatElapsed, workingDaysOfLimit } from '../../../domain/elapsedFormat';
@@ -9,16 +9,19 @@ import { VIP_CABLES_PATH } from '../../../domain/technicalOfficeTabs';
 import type { DashboardWorkRow } from '../../../services/dashboardStatesApiService';
 import { quotationFlowLinks, type EngineerDashboard } from '../../../services/quotationFlowApiService';
 import { LateBadge } from '../../quotation-flow/LateBadge';
-import { workingDays, type EngineerCard } from '../../quotation-flow/ToFlowModel';
+import type { EngineerCard } from '../../quotation-flow/ToFlowModel';
 import { engineerBoxAttention } from '../attentionModels';
 import { engineerAttentionLink, engineerBoxLink, officeListLink } from '../dashboardLinks';
 import { useOfficeEngineerFigures, type useEngineerDashboard } from '../useDashboardData';
 import { LookPage, LookPanel } from './LookParts';
+import { NavIcon } from '../../layout/navIcons';
 import { DaysGrid } from './OfficeWork';
 import { StateCards } from './StateCards';
 
 const MY_FOLLOW_UP = '/internal/technical-office?tab=quotations&follow=me';
-const ATTENTION: Record<string, LucideIcon> = { mineLate: AlertTriangle, mineNearLimit: Clock, myVip: Boxes, cables: Boxes };
+const ATTENTION: Record<string, LucideIcon> = { mineLate: AlertTriangle, mineNearLimit: Clock };
+/** VIP requests and cables to approve carry the cable of the menu, as drawn. */
+const CABLE_ITEMS = new Set(['myVip', 'cables']);
 
 /** One of the engineer's own quotations: a raised row whose colour and chip say how long it has been here. */
 const MineRow: React.FC<{ row: DashboardWorkRow; onOpen: (inquiryId: string) => void }> = ({ row, onOpen }) => {
@@ -44,10 +47,13 @@ const MineRow: React.FC<{ row: DashboardWorkRow; onOpen: (inquiryId: string) => 
   );
 };
 
+/** The inbox of the menu, as drawn on the box's card. */
+const BoxIcon = ((props: { className?: string }) => <NavIcon name="inbox" {...props} />) as unknown as LucideIcon;
+
 /** The box's cards, each opening the box on its card. A Section Head has one more: the own team. */
 const WorkCards: React.FC<{ stats: EngineerDashboard | null; onOpen: (card: EngineerCard) => void }> = ({ stats: s, onOpen }) => {
   const cards: Array<{ card: EngineerCard; icon: LucideIcon; label: string; value: React.ReactNode; note?: React.ReactNode }> = [
-    { card: 'inBox', icon: Inbox, label: 'In the box', value: s?.inBox, note: s && s.urgentInBox > 0 ? `${s.urgentInBox} urgent` : undefined },
+    { card: 'inBox', icon: BoxIcon, label: 'In the box', value: s?.inBox, note: s && s.urgentInBox > 0 ? `${s.urgentInBox} urgent` : undefined },
     { card: 'myWork', icon: User, label: 'My work', value: s?.myWork, note: s ? `${s.mineInProgress} in progress · ${s.mineAtProcurement} at Procurement` : undefined },
     { card: 'onHold', icon: Clock, label: 'On hold', value: s?.onHold, note: s ? `Mine: ${s.mineOnHold}` : undefined },
     { card: 'nearLimit', icon: Clock, label: 'Mine close to the limit', value: s?.mineNearLimit, note: `Within a day of ${TECHNICAL_OFFICE_DUE_WORKING_DAYS} days` },
@@ -158,7 +164,7 @@ export const EngineerLook: React.FC<{ stats: ReturnType<typeof useEngineerDashbo
                   <dd>
                     {s.myOldest ? (
                       <button type="button" className="dl-link" onClick={() => openQuotation(s.myOldest!.inquiryId)}>
-                        {s.myOldest.number} · {oldest ? `${formatElapsed(oldest.ageMs)} · ` : ''}{workingDays(s.myOldest.days)}
+                        {s.myOldest.number} · {oldest ? `${formatElapsed(oldest.ageMs)} · ` : ''}{s.myOldest.days.toFixed(1)} working days
                       </button>
                     ) : (
                       'none'
@@ -183,12 +189,14 @@ export const EngineerLook: React.FC<{ stats: ReturnType<typeof useEngineerDashbo
                 return (
                   <li key={a.key}>
                     <button type="button" className="eq-attn" data-tone={a.tone} onClick={() => navigate(engineerAttentionLink(a.target, currentUser?.id))} data-testid={`attention-${a.key}`}>
-                      <span className="eq-icotile" aria-hidden><Icon className="h-[18px] w-[18px]" /></span>
+                      <span className="eq-icotile" aria-hidden>{CABLE_ITEMS.has(a.key) ? <NavIcon name="cable" className="h-[18px] w-[18px]" /> : <Icon className="h-[18px] w-[18px]" />}</span>
                       <span className="min-w-0 flex-1">
                         <span className="eq-attn-title">{a.label}</span>
                         <span className="block text-[14px] text-muted">{a.detail}</span>
                       </span>
-                      <span className="eq-chip tabular-nums">{a.count}</span>
+                      <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : undefined}>
+                        {a.tone === 'warning' ? '• ' : ''}{a.count}
+                      </span>
                     </button>
                   </li>
                 );
