@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, RotateCw } from 'lucide-react';
+import { RotateCw } from 'lucide-react';
 import type { DrumMasterRecord } from '../../types';
 import { DrumSelectionWorkflowPanel, type DrumPlanControl } from '../common/DrumSelectionWorkflowPanel';
 import type { DrumScheduleRow } from '../common/DrumCuttingScheduleTable';
-import { NoticeDialog } from '../ui/NoticeDialog';
+import { CuttingDrumFooter, DrumMismatchDialog, DrumPlanHeader } from '../common/CuttingDrumWindow';
 import { flowErrorMessage, quotationFlowApi, type TechnicalLine, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { formatMetres, lineTolerance } from './TechQuoteHelpers';
+import { formatLineTolerance } from '../../domain/drumScheduleSummary';
 import { piecesOverProductionLimit } from '../../domain/linesReadyForCosting';
 import { APPROVED_DRUM_SOURCE_WORDS, approvedDrumMisfit } from '../../domain/approvedCableDrum';
 import {
@@ -52,7 +53,7 @@ export const savedCuttingKey = (line: TechnicalLine): string => `${drumRowsSigna
  * Cutting lengths and drums of ONE cable, edited in a row under the cable on the Technical Office page (R13-6). It is the
  * old "Cutting & Drums" popup moved onto the screen: the same drum panel (lengths × drums, Auto / Manual, suggested drums with
  * fill, the Drum Master warnings), the required length, "Choose drums automatically", the check against the required length,
- * and Save / Cancel for this cable only. Nothing is saved until Save, and saving one cable leaves every other row alone.
+ * and Done / Cancel for this cable only. It looks and works as the customer's cutting window does. Nothing is saved until Done, and saving one cable leaves every other row alone.
  * The server decides what may be saved; a read-only holder sees the same row without the buttons.
  */
 export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
@@ -76,8 +77,6 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState(false);
-  // The panel's short layout is the popup's; the full one adds Auto / Manual selection and the list of suitable drums.
-  const [allChoices, setAllChoices] = useState(true);
   const [mismatch, setMismatch] = useState<{ scheduledM: number; requiredM: number } | null>(null);
   const [choice, setChoice] = useState<'distribute' | 'total'>('distribute');
   const controlRef = useRef<DrumPlanControl | null>(null);
@@ -299,6 +298,9 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       changeRequired(String(length), true);
       setSavedNote(true);
       onUpdated(next);
+      // Done closes the window once it is saved. The grid is told first, so it does not ask about unsaved changes.
+      reportRef.current.report(reportRef.current.lineId, false);
+      onRequestClose();
     } catch (e) {
       setError(flowErrorMessage(e, 'The drums were not saved.'));
     } finally {
@@ -306,12 +308,22 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
     }
   };
 
-  /** Save checks the drums against the required length first, as Done does in Eland. */
-  const onSave = () => {
+  /**
+   * Done: the drums are checked against the required length first, as in the customer's window. Saved drums left as they are
+   * close without a write; anything else on screen (an edit, or a proposal nobody saved yet) is saved.
+   */
+  const onDone = () => {
     const st = controlRef.current?.state();
     if (st && st.requiredM != null && st.scheduledM > 0 && st.mismatch) {
       setChoice('distribute');
       setMismatch({ scheduledM: st.scheduledM, requiredM: st.requiredM });
+      return;
+    }
+    const nothingNew =
+      `${drumRowsSignature(rowsRef.current)}#${positive(requiredRef.current) ?? ''}` === appliedKey.current ||
+      (!dirtyRef.current && !awaitingAutomatic.current && !hasCompleteRow(rowsRef.current));
+    if (nothingNew) {
+      onRequestClose();
       return;
     }
     void save();
@@ -329,8 +341,6 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
     void save();
   };
 
-  const diff = mismatch ? mismatch.requiredM - mismatch.scheduledM : 0;
-  const short = diff > 0;
   const frozen = !canEdit || busy || lineBusy;
 
   return (
@@ -339,8 +349,8 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         // Escape leaves as Cancel does: the grid asks first when something is unsaved.
         if (e.key === 'Escape' && !e.defaultPrevented) onRequestClose();
       }}
-      className="space-y-3 bg-white text-xs" data-testid="techquote-cutting-row" data-line-id={line.id} aria-label={`Cutting and drums of line ${line.lineNumber}`}>
-      {/* The window's header shows the title; screen readers and this section keep it too. */}
+      className="space-y-4" data-testid="techquote-cutting-row" data-line-id={line.id} aria-label={`Cutting and drums of line ${line.lineNumber}`}>
+      {/* The window's header shows the title; this section keeps it too, with the line it belongs to. */}
       <h4 className="sr-only">Cutting Length and Drum Selection · line {line.lineNumber}</h4>
 
       {(dirty || savedNote) && (
@@ -382,10 +392,12 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         </p>
       )}
 
-      {/* The panel fills this grid; the required length is the first field of its row and stays mounted when the panel starts again. */}
-      <div className="grid grid-cols-3 gap-4 md:grid-cols-[repeat(3,minmax(0,272px))_1fr] [&>div.contents>*]:order-3 [&>div.contents>*]:col-span-3 md:[&>div.contents>*]:col-span-4 [&>div.contents>*]:min-w-0">
-        <label className="!order-2 !col-span-1 !col-start-1 block text-[13px]">
-            <span className="font-semibold text-ink">Required length (m)</span>
+      <DrumPlanHeader
+        cableCode={line.materialNumber || 'Custom cable'}
+        cableDescription={line.description || ''}
+        required={
+          <label className="inline-flex items-center gap-1.5 border border-blue-200 bg-white px-2.5 py-px text-[12px] text-slate-600">
+            Required
             <input
               type="number"
               min={0}
@@ -400,11 +412,18 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') changeRequired((e.target as HTMLInputElement).value, true);
               }}
-              className="eq-input mt-1.5 w-full tabular-nums disabled:bg-slate-50"
+              className="!h-6 !min-h-0 w-20 rounded-field border border-slate-300 bg-white !px-1.5 !py-0 text-[12px] font-semibold tabular-nums text-blue-700 disabled:border-transparent disabled:bg-transparent"
               data-testid="techquote-cutting-required"
               aria-label={`Required length (m) for the cutting of line ${line.lineNumber}`}
             />
+            m
           </label>
+        }
+        tolerance={formatLineTolerance(tolerance)}
+        onAddDrumLine={() => controlRef.current?.addDrumLine()}
+        addDisabled={frozen}
+      />
+
       <DrumSelectionWorkflowPanel
         key={panelKey}
         cableCode={line.materialNumber || 'Custom cable'}
@@ -428,8 +447,10 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         }}
         error={null}
         readOnly={frozen}
-        compact={!allChoices}
-        design={{ lineNumber: line.lineNumber }}
+        compact
+        headerless
+        // Saved drum lines are shown as saved: opening never re-writes their tolerance (the panel offers to apply the line's).
+        initialLifecycleStatus={line.drumSchedule?.rows?.length ? 'CONFIRMED' : null}
         controlRef={controlRef}
         initialTotalRequiredM={positive(committedRequired)}
         maxPieceM={line.productionLimitM ?? null}
@@ -437,7 +458,6 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         tolerance={tolerance}
         automaticTolerancePercent={tolerance.plusPercent}
       />
-      </div>
 
       {(line.productionLimitM != null || engineering.note) && (
         <div className="flex flex-wrap items-center gap-4">
@@ -455,7 +475,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       )}
 
       <p className="text-[12px] text-slate-500" data-testid="techquote-cutting-help">
-        The automatic choice picks drums that hold each length plus the line's + tolerance (+{tolerance.plusPercent} %), then applies the line tolerance (+{tolerance.plusPercent} % / −{tolerance.minusPercent} %) to them.
+        Line tolerance +{tolerance.plusPercent} % / −{tolerance.minusPercent} %. The automatic choice picks drums that hold each length plus the line's + tolerance (+{tolerance.plusPercent} %), then applies the line tolerance (+{tolerance.plusPercent} % / −{tolerance.minusPercent} %) to them.
       </p>
 
       {error && (
@@ -464,71 +484,40 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         </p>
       )}
 
-      {/* The buttons stay in view while the drums scroll, as the design's window foot does. */}
-      <div className="sticky -bottom-5 z-10 flex flex-wrap items-center justify-between gap-2 border-t border-line bg-white py-3">
-        <span className="text-[12px] text-slate-500">Required {formatMetres(requiredM)} · tolerance +{tolerance.plusPercent} % / −{tolerance.minusPercent} %</span>
-        <div className="flex flex-wrap items-center gap-2">
-          {canEdit && (
-            <>
-              <button type="button" className="eq-btn inline-flex items-center gap-1" onClick={onSave} disabled={frozen} data-testid="techquote-save-cutting">
-                <Check className="h-4 w-4" aria-hidden /> {busy ? 'Saving…' : 'Save'}
-              </button>
-              <button
-                type="button"
-                className="eq-btn2 inline-flex items-center gap-1"
-                onClick={chooseAutomatically}
-                disabled={frozen || !engineering.diameterMm || !engineering.weightKgPerKm}
-                title="Choose the drums from the Drum Master for the required length (replaces the drum lines)"
-                data-testid="techquote-suggest"
-              >
-                <RotateCw className="h-4 w-4" aria-hidden /> Choose drums automatically
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="eq-btn2"
-            aria-pressed={allChoices}
-            onClick={() => setAllChoices((v) => !v)}
-            title="Show Automatic and Manual drum selection and the list of suitable drums"
-            data-testid="techquote-cutting-choices"
-          >
-            {allChoices ? 'Hide drum choices' : 'Show all drum choices'}
+      <CuttingDrumFooter>
+        {canEdit ? (
+          <>
+            <button
+              type="button"
+              className="mr-auto inline-flex items-center gap-1 text-[13px] font-semibold text-brand-500 hover:underline disabled:opacity-50"
+              onClick={chooseAutomatically}
+              disabled={frozen || !engineering.diameterMm || !engineering.weightKgPerKm}
+              title="Choose the drums from the Drum Master for the required length (replaces the drum lines)"
+              data-testid="techquote-suggest"
+            >
+              <RotateCw className="h-3.5 w-3.5" aria-hidden /> Choose drums automatically
+            </button>
+            <button type="button" className="eq-btn2" onClick={onRequestClose} disabled={busy} data-testid="techquote-cutting-cancel">
+              Cancel
+            </button>
+            <button type="button" className="eq-btn" onClick={onDone} disabled={frozen} data-testid="techquote-save-cutting">
+              {busy ? 'Saving…' : 'Done'}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="eq-btn" onClick={onRequestClose} data-testid="techquote-cutting-cancel">
+            Close
           </button>
-          <button type="button" className="eq-btn2" onClick={onRequestClose} disabled={busy} data-testid="techquote-cutting-cancel">
-            {canEdit ? 'Cancel' : 'Close'}
-          </button>
-        </div>
-      </div>
+        )}
+      </CuttingDrumFooter>
 
       {mismatch && (
-        <NoticeDialog
-          open
-          tone="warning"
-          plain
-          testId="drum-mismatch"
-          title={short ? `${formatMetres(diff)} of cable is not on a drum yet` : `The drums hold ${formatMetres(-diff)} more than the required length`}
-          message={
-            <>
-              The cable needs <b>{formatMetres(mismatch.requiredM)}</b>, but the drums carry <b>{formatMetres(mismatch.scheduledM)}</b>. Choose how to fix it:
-            </>
-          }
-          choices={[
-            {
-              id: 'distribute',
-              label: short ? `Put the remaining ${formatMetres(diff)} on drums` : `Take ${formatMetres(-diff)} off the drums`,
-              hint: short
-                ? 'Adds drums with the same drum and cutting length as the last line (a shorter drum for any remainder).'
-                : 'Removes or shortens drums from the end. The required length stays as it is.',
-            },
-            { id: 'total', label: `Change the required length to ${formatMetres(mismatch.scheduledM)}`, hint: 'Keeps the drums as they are.' },
-          ]}
-          selectedChoice={choice}
-          onChoiceChange={(id) => setChoice(id as 'distribute' | 'total')}
-          actions={[
-            { id: 'ok', label: 'OK, fix it and save', variant: 'primary' },
-            { id: 'back', label: 'Keep editing', variant: 'secondary' },
-          ]}
+        <DrumMismatchDialog
+          wording="required"
+          requiredM={mismatch.requiredM}
+          scheduledM={mismatch.scheduledM}
+          choice={choice}
+          onChoiceChange={setChoice}
           onAction={(id) => void resolveMismatch(id)}
           onClose={() => setMismatch(null)}
         />

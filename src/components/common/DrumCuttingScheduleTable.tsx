@@ -60,17 +60,11 @@ interface DrumCuttingScheduleTableProps {
   /** The longest piece production makes of the cable: 'Max usable' never reads longer than it. */
   maxPieceM?: number | null;
   compact?: boolean;
-  /** The Technical Office cutting window: one header row, the drum as one sentence, tolerances one above the other. */
-  design?: boolean;
   disabled?: boolean;
   onUpdateRow: (id: string, patch: Partial<DrumScheduleRow>) => void;
   onAddRow: () => void;
   onRemoveRow: (id: string) => void;
 }
-
-const StackedCell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <td className="p-3 [&>div+div]:pt-0 [&>div]:p-1">{children}</td>
-);
 
 export function DrumCuttingScheduleTable({
   rows,
@@ -92,7 +86,6 @@ export function DrumCuttingScheduleTable({
   addRowDisabled = false,
   compact = false,
   maxPieceM = null,
-  design = false,
   disabled = false,
   onUpdateRow,
   onAddRow,
@@ -118,11 +111,6 @@ export function DrumCuttingScheduleTable({
     () => maxFeasibleSingleDrumLength(drums, { cableDiameterMm, approxWeightKgKm }),
     [cableDiameterMm, approxWeightKgKm, drums]
   );
-
-  const twoHeadRows = asymmetricDrumTolerance && !design;
-  // The design stacks + over − in one cell; elsewhere they are two columns.
-  const Both = design ? StackedCell : React.Fragment;
-  const Cell = design ? ('div' as const) : ('td' as const);
 
   return (
     <div className="space-y-3">
@@ -150,7 +138,7 @@ export function DrumCuttingScheduleTable({
       </div>
       )}
 
-      {maxFeasibleAcrossAllDrums && !design && (
+      {maxFeasibleAcrossAllDrums && (
         <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-field border border-blue-200 bg-blue-50/70 text-[13px] text-blue-900">
           <div className="flex items-center gap-2">
             <Info className="h-4 w-4 text-blue-600 shrink-0" />
@@ -204,34 +192,34 @@ export function DrumCuttingScheduleTable({
         )}
       </div>}
 
-      <div className={design ? '-mx-[22px] overflow-x-auto' : 'overflow-x-auto border border-slate-200 rounded-panel shadow-sm'}>
-        <table className={`${compact ? 'min-w-0 [&_th]:px-2! [&_th]:py-1.5! [&_td]:px-2! [&_td]:py-1.5! tabular-nums' : asymmetricDrumTolerance ? 'min-w-[1370px]' : 'min-w-[1134px]'} w-full text-left text-[13px] border-collapse ${design ? '[&_thead_tr]:!border-0 [&_thead_th]:!bg-brand-50 [&_thead_th]:!text-muted [&_thead_th]:!align-middle [&_th:first-child]:pl-[18px]! [&_td:first-child]:pl-[18px]!' : ''}`}>
+      <div className="overflow-x-auto border border-slate-200 rounded-panel shadow-sm">
+        <table className={`${compact ? 'min-w-0 [&_th]:px-2! [&_th]:py-1.5! [&_td]:px-2! [&_td]:py-1.5! tabular-nums' : asymmetricDrumTolerance ? 'min-w-[1370px]' : 'min-w-[1134px]'} w-full text-left text-[13px] border-collapse`}>
           <thead>
             <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
-              <th rowSpan={twoHeadRows ? 2 : undefined} className="p-3 w-10 text-center align-bottom">#</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 w-10 text-center align-bottom">#</th>
               {showCableDescription && (
-                <th rowSpan={twoHeadRows ? 2 : undefined} className="p-3 min-w-[180px] align-bottom">Cable Description</th>
+                <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 min-w-[180px] align-bottom">Cable Description</th>
               )}
-              <th rowSpan={twoHeadRows ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'min-w-[300px]' : 'min-w-[440px]'}`}>Drum Type &amp; Specs</th>
-              <th rowSpan={twoHeadRows ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-24 min-w-[88px]' : 'w-36 min-w-[140px]'}`}>No. of Drums</th>
-              <th rowSpan={twoHeadRows ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-28 min-w-[104px]' : 'w-56 min-w-[200px]'}`}>Cutting Length / Drum</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'min-w-[300px]' : 'min-w-[440px]'}`}>Drum Type &amp; Specs</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-24 min-w-[88px]' : 'w-36 min-w-[140px]'}`}>No. of Drums</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-28 min-w-[104px]' : 'w-56 min-w-[200px]'}`}>Cutting Length / Drum</th>
               {asymmetricDrumTolerance ? (
-                <th colSpan={design ? 1 : 2} className="px-3 pt-3 pb-1 text-center">
-                  Drum Tolerance (%) {design ? '+ / −' : <span className="text-red-500">*</span>}
+                <th colSpan={2} className="px-3 pt-3 pb-1 text-center">
+                  Drum Tolerance (%) <span className="text-red-500">*</span>
                 </th>
               ) : (
                 <th className="p-3 w-36 min-w-[130px]">
                   Drum Tolerance <span className="text-red-500">*</span>
                 </th>
               )}
-              <th rowSpan={twoHeadRows ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-20 min-w-[72px]' : 'w-28 min-w-[100px]'}`}>Max usable (m)</th>
-              <th rowSpan={twoHeadRows ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-20 min-w-[64px]' : 'w-28 min-w-[95px]'}`}>Length util %</th>
-              <th rowSpan={twoHeadRows ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-20 min-w-[64px]' : 'w-28 min-w-[95px]'}`}>Load util %</th>
-              <th rowSpan={twoHeadRows ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-24 min-w-[84px]' : 'w-36 min-w-[130px]'}`}>Nominal Line (m)</th>
-              <th rowSpan={twoHeadRows ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-24 min-w-[84px]' : 'w-36 min-w-[130px]'}`}>Total Line Wt (kg)</th>
-              <th rowSpan={twoHeadRows ? 2 : undefined} className="p-3 text-center w-16 align-bottom">Actions</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-20 min-w-[72px]' : 'w-28 min-w-[100px]'}`}>Max usable (m)</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-20 min-w-[64px]' : 'w-28 min-w-[95px]'}`}>Length util %</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-20 min-w-[64px]' : 'w-28 min-w-[95px]'}`}>Load util %</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-24 min-w-[84px]' : 'w-36 min-w-[130px]'}`}>Nominal Line (m)</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className={`p-3 align-bottom ${compact ? 'w-24 min-w-[84px]' : 'w-36 min-w-[130px]'}`}>Total Line Wt (kg)</th>
+              <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 text-center w-16 align-bottom">Actions</th>
             </tr>
-            {twoHeadRows && (
+            {asymmetricDrumTolerance && (
               <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
                 <th className={`px-3 pb-2 pt-0 text-center ${compact ? 'w-16 min-w-[64px]' : 'w-28 min-w-[108px]'}`}>+</th>
                 <th className={`px-3 pb-2 pt-0 text-center ${compact ? 'w-16 min-w-[64px]' : 'w-28 min-w-[108px]'}`}>−</th>
@@ -347,18 +335,12 @@ export function DrumCuttingScheduleTable({
                     />
                     {master && (
                       <div className={compact ? 'mt-1.5 space-y-1' : 'mt-2 overflow-x-auto space-y-1'}>
-                        {!compact && !design && (
+                        {!compact && (
                           <p className="text-[12px] font-semibold text-slate-600">
                             Material: {drumMaterialLabel(master)}
                           </p>
                         )}
-                        {design ? (
-                          <p className="max-w-[280px] text-[12px] text-muted">
-                            Material: {drumMaterialLabel(master)} · Flange Ø {master.flange.toLocaleString()} · Barrel Ø {master.barrel.toLocaleString()} · Inner W {master.innerWidth.toLocaleString()} · Outer W {master.outerWidth.toLocaleString()} mm
-                          </p>
-                        ) : (
-                          <DrumDimensionTable drum={master} />
-                        )}
+                        <DrumDimensionTable drum={master} />
                       </div>
                     )}
                   </td>
@@ -459,8 +441,8 @@ export function DrumCuttingScheduleTable({
                     </td>
                   )}
                   {asymmetricDrumTolerance && (
-                    <Both>
-                      <Cell className="p-3">
+                    <>
+                      <td className="p-3">
                         <div className={`relative ${compact ? 'w-16' : 'min-w-[88px]'}`}>
                           {!compact && (
                             <span className="absolute left-2.5 top-2.5 text-[13px] font-semibold text-amber-600 pointer-events-none">+</span>
@@ -489,8 +471,8 @@ export function DrumCuttingScheduleTable({
                             <span className="absolute right-2.5 top-2.5 text-[13px] font-semibold text-amber-500 pointer-events-none">%</span>
                           )}
                         </div>
-                      </Cell>
-                      <Cell className="p-3">
+                      </td>
+                      <td className="p-3">
                         <div className={`relative ${compact ? 'w-16' : 'min-w-[88px]'}`}>
                           {!compact && (
                             <span className="absolute left-2.5 top-2.5 text-[13px] font-semibold text-orange-600 pointer-events-none">−</span>
@@ -514,8 +496,8 @@ export function DrumCuttingScheduleTable({
                             <span className="absolute right-2.5 top-2.5 text-[13px] font-semibold text-orange-500 pointer-events-none">%</span>
                           )}
                         </div>
-                      </Cell>
-                    </Both>
+                      </td>
+                    </>
                   )}
                   <td className="p-3 font-semibold text-slate-900">
                     {capacity?.maximumUsableLengthMeters != null

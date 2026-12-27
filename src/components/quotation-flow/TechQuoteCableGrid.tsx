@@ -25,7 +25,7 @@ import { choiceAfterToggle } from '../../domain/lagging/laggingChoice';
 import { TechQuoteLaggingToggle } from './TechQuoteLaggingToggle';
 import { TechQuoteDiscardDialog } from './TechQuoteDiscardDialog';
 import { TechQuoteCuttingRow } from './TechQuoteCuttingRow';
-import { Modal } from '../ui/Modal';
+import { CuttingDrumWindow } from '../common/CuttingDrumWindow';
 import { TechQuoteCableSection } from './TechQuoteCableSection';
 import { useCuttingRows } from './useCuttingRows';
 
@@ -396,20 +396,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
         </p>
       )}
       {cutting && cuttingLine && (
-        <Modal
-          open
-          onClose={closeCutting}
-          title={
-            <>
-              Cutting Length and Drum Selection
-              <span className="block text-[13px] font-normal text-muted">
-                {[`Line ${cuttingLine.lineNumber}`, cuttingLine.description, cuttingLine.diameterMm != null ? `Ø ${cuttingLine.diameterMm} mm` : null, cuttingLine.weightKgPerKm != null ? `${cuttingLine.weightKgPerKm.toLocaleString('en-US')} kg/km` : null].filter(Boolean).join(' · ')}
-              </span>
-            </>
-          }
-          widthClassName="max-w-[1180px]"
-          keepOnOutsidePress
-        >
+        <CuttingDrumWindow onClose={closeCutting} layerClassName="z-50">
           <TechQuoteCuttingRow
             key={cuttingLine.id}
             token={cutting.token}
@@ -423,7 +410,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
             onDirtyChange={setLineUnsaved}
             onRequestClose={closeCutting}
           />
-        </Modal>
+        </CuttingDrumWindow>
       )}
       {discardId && (
         <TechQuoteDiscardDialog lineNumber={lines.find((l) => l.id === discardId)?.lineNumber ?? ''} onKeep={rowsState.keepEditing} onDiscard={rowsState.discardRow} />

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CableGlyph } from '../ui/CableGlyph';
-import { Activity, AlertTriangle, Calculator, CheckCircle2, ChevronDown, ChevronRight, Hand, Layers, Plus, Ruler, Scale, Weight, BarChart3, Cable, Check, Package, Truck } from 'lucide-react';
-import { DashboardStatCard } from './DashboardStatCard';
+import { Activity, AlertTriangle, Calculator, CheckCircle2, ChevronDown, ChevronRight, Hand, Layers, Plus, Ruler, Scale, Weight } from 'lucide-react';
+import { DrumPlanHeader } from './CuttingDrumWindow';
 import { Button } from '../ui/Button';
 import {
   listDrumCandidatesViaApi,
@@ -50,17 +49,6 @@ import {
   type LineTolerance,
 } from '../../domain/drumScheduleSummary';
 
-/** In the design's cutting window the drum finder sits folded under the drum lines; elsewhere it is simply there. */
-const Fold: React.FC<{ on: boolean; summary: string; children: React.ReactNode }> = ({ on, summary, children }) =>
-  on ? (
-    <details className="text-[13px]">
-      <summary className="cursor-pointer py-1 font-semibold text-brand-500">{summary}</summary>
-      <div className="mt-2">{children}</div>
-    </details>
-  ) : (
-    <>{children}</>
-  );
-
 export type DrumSelectionMode = 'MANUAL' | 'AUTOMATIC';
 
 /** Panel automatic path — HTTP only. Never runs the local optimization engine. */
@@ -100,6 +88,8 @@ export interface DrumPlanControl {
   setTotalToScheduled(): Promise<void>;
   /** Add (or trim) drums so the schedule covers exactly the required total, reusing the last drum and cutting. */
   distributeRest(): void;
+  /** What the band's Add Drum Line does, for a host that draws the band itself. */
+  addDrumLine(): void;
 }
 
 interface DrumSelectionWorkflowPanelProps {
@@ -123,13 +113,8 @@ interface DrumSelectionWorkflowPanelProps {
   readOnly?: boolean;
   /** Last saved schedule. Used so a confirmed plan can be saved again after the rows change. */
   savedRows?: DrumScheduleRow[] | null;
-  /**
-   * The Technical Office window as the approved design draws it: five number cards, the fields in one row (the host
-   * keeps the required length, first in that row), then the drum lines of this cable. `compact` still says whether the
-   * drum choices show. The panel lays itself into the host's three-column grid, so the host's field stays mounted when
-   * the panel starts again.
-   */
-  design?: { lineNumber: number };
+  /** The host draws the cable's band (DrumPlanHeader) itself, above the panel. */
+  headerless?: boolean;
   /** Inquiry modal layout: one total row, no suitable-drum cards, narrower inputs. */
   compact?: boolean;
   /** Pre-fills Total Required Length (m), e.g. with the current inquiry line length. */
@@ -187,7 +172,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   readOnly = false,
   savedRows = null,
   compact = false,
-  design,
+  headerless = false,
   initialTotalRequiredM = null,
   maxPieceM = null,
   onTotalRequiredCommit,
@@ -350,6 +335,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         }
         onRowsChange(next);
       },
+      addDrumLine: () => addDrumLine(),
     };
   }
   const capacityEvaluated =
@@ -1142,7 +1128,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
 
   const totalCheckMessage =
     totalCheck.status === 'MATCH' ? (
-      <p className={design ? 'text-[13px] text-muted' : 'text-[12px] font-semibold text-emerald-700'}>
+      <p className="text-[12px] font-semibold text-emerald-700">
         Drum schedule matches the required {totalCheck.targetM.toLocaleString()} m.
       </p>
     ) : totalCheck.status === 'SHORT' || totalCheck.status === 'OVER' ? (
@@ -1152,125 +1138,24 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
       </p>
     ) : null;
 
-  const selectionButtons = (
-    [
-      ['MANUAL', 'Manual Selection', selectManualMode],
-      ['AUTOMATIC', 'Automatic Optimization', () => startAutomatic()],
-    ] as const
-  ).map(([key, label, pick]) => (
-    <button
-      key={key}
-      type="button"
-      aria-pressed={mode === key}
-      disabled={readOnly || (key === 'AUTOMATIC' && busy && mode === 'AUTOMATIC')}
-      onClick={pick}
-      className={`rounded-btn px-3.5 py-1.5 text-[13px] font-semibold disabled:opacity-50 ${mode === key ? 'bg-white text-brand-500 shadow-sm' : 'text-muted hover:text-brand-500'}`}
-    >
-      {label}
-    </button>
-  ));
-
-  const variance = scheduleSummary.varianceM;
-  const designHeader = design && (
-    <>
-      <div className="!order-1 grid grid-cols-2 gap-4 sm:grid-cols-5 [&>*]:!border-transparent [&_.eq-stat-icon]:!h-9 [&_.eq-stat-icon]:!w-9" data-testid="drum-schedule-summary-strip">
-        <DashboardStatCard size="compact" icon={CableGlyph} tone="done" label="Scheduled Length" value={scheduleSummary.scheduledM > 0 ? `${fmt(scheduleSummary.scheduledM, 0)} m` : '—'} subtitle={targetTotalM != null ? <span>Required {targetTotalM.toLocaleString()} m</span> : undefined} />
-        <DashboardStatCard size="compact" icon={Package} tone="done" label="Total Drums" value={scheduleSummary.totalDrums > 0 ? String(scheduleSummary.totalDrums) : '—'} />
-        <DashboardStatCard
-          size="compact"
-          icon={Truck}
-          tone="honey"
-          label="Gross Wt"
-          value={scheduleSummary.grossWeightKg != null ? `${scheduleSummary.grossWeightEstimated ? '≈ ' : ''}${fmt(scheduleSummary.grossWeightKg, 0)} kg` : '—'}
-          subtitle={scheduleSummary.grossWeightKg == null ? <span>Cable weight per km is missing in Cable Master</span> : scheduleSummary.grossWeightEstimated ? <span>Empty drum weight estimated from the drum size</span> : undefined}
-        />
-        <DashboardStatCard size="compact" icon={BarChart3} tone="copper" label="Net Wt" value={scheduleSummary.netWeightKg != null && scheduleSummary.scheduledM > 0 ? `${fmt(scheduleSummary.netWeightKg, 0)} kg` : '—'} />
-        <DashboardStatCard
-          size="compact"
-          icon={Check}
-          tone={scheduleSummary.withinTolerance === false ? 'near' : 'done'}
-          label="Qty Variance"
-          value={variance == null ? '—' : `${variance > 0 ? '+' : ''}${fmt(variance, 0)} m (${scheduleSummary.variancePercent! > 0 ? '+' : ''}${fmt(scheduleSummary.variancePercent, 2)}%)`}
-          subtitle={variance == null ? undefined : <span>{scheduleSummary.withinTolerance === false ? 'Outside the line tolerance' : 'Within the line tolerance'}</span>}
-        />
-      </div>
-        <div className="!order-2 !col-span-1 !col-start-2 text-[13px]">
-          <div className="font-semibold text-ink">Allocated on Drums (m)</div>
-          <div className="mt-2 text-ink">{totalLengthM > 0 ? `${totalLengthM.toLocaleString()} m` : '—'}</div>
-          <div className="mt-2 text-[12px] text-muted">Sum of drums × cutting length across all schedule lines</div>
-        </div>
-        <label className="!order-2 !col-span-1 block text-[13px]">
-          <span className="font-semibold text-ink">No. of Drums to Split</span>
-          <input
-            type="number"
-            min={1}
-            step={1}
-            inputMode="numeric"
-            value={equalDrumsInput}
-            disabled={readOnly}
-            placeholder="e.g. 4"
-            onChange={(e) => setEqualDrumsInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && equalDrumsCanGenerate) handleGenerateEqualDrums();
-            }}
-            className="eq-input mt-1.5 w-full"
-          />
-        </label>
-      {!compact && (
-        <div>
-          <div className="mb-1.5 text-[13px] font-semibold text-ink">Drum Selection</div>
-          <div className="inline-flex gap-1 rounded-btn bg-tint p-1">{selectionButtons}</div>
-        </div>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-        <div>{totalCheckMessage}</div>
-        <button type="button" className="eq-btn2" disabled={!equalDrumsCanGenerate} onClick={handleGenerateEqualDrums}>
-          Generate Equal Drums
-        </button>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h4 className="text-[14px] font-bold text-ink">Drums of line {design.lineNumber}</h4>
-          <p className="text-[12px] text-muted">Multi-Drum Cutting Schedule Lines</p>
-        </div>
-        <button type="button" className="eq-btn2 inline-flex items-center gap-1 !border-transparent !bg-tint" onClick={addDrumLine} disabled={readOnly}>
-          <Plus className="h-4 w-4" aria-hidden /> Add Drum Line
-        </button>
-      </div>
-    </>
-  );
-
   return (
-    <div className={design ? 'contents' : 'space-y-4'}>
-      {designHeader ? (
-        designHeader
-      ) : compact ? (
+    <div className="space-y-4">
+      {compact ? (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-field border border-blue-100 bg-blue-50 to-white px-3.5 py-2.5">
-            <div className="flex min-w-0 flex-1 items-center gap-2.5">
-              <span className="shrink-0 rounded-chip bg-blue-600 px-2 py-1 tabular-nums text-[12px] font-semibold text-white shadow-sm">{cableCode || '—'}</span>
-              <span className="min-w-0 truncate text-[13px] font-medium text-slate-700" title={cableDescription || undefined}>
-                {cableDescription || ''}
-              </span>
-            </div>
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 border border-blue-200 bg-white px-2.5 py-1 text-[12px] text-slate-600">
-                Required <span className="font-semibold tabular-nums text-blue-700">{targetTotalM != null ? `${targetTotalM.toLocaleString()} m` : '—'}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 border border-brand-200 bg-brand-50 px-2.5 py-1 text-[12px] text-brand-700">
-                Tolerance <span className="font-semibold tabular-nums">{tolerance ? formatLineTolerance(tolerance) : '—'}</span>
-              </span>
-              <button
-                type="button"
-                onClick={addDrumLine}
-                disabled={readOnly}
-                className="eq-btn min-h-[34px] px-3 text-[13px]"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Drum Line
-              </button>
-            </div>
-          </div>
+          {!headerless && (
+            <DrumPlanHeader
+              cableCode={cableCode}
+              cableDescription={cableDescription}
+              required={
+                <span className="inline-flex items-center gap-1.5 border border-blue-200 bg-white px-2.5 py-1 text-[12px] text-slate-600">
+                  Required <span className="font-semibold tabular-nums text-blue-700">{targetTotalM != null ? `${targetTotalM.toLocaleString()} m` : '—'}</span>
+                </span>
+              }
+              tolerance={tolerance ? formatLineTolerance(tolerance) : '—'}
+              onAddDrumLine={addDrumLine}
+              addDisabled={readOnly}
+            />
+          )}
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5" data-testid="drum-schedule-summary-strip">
             {(
               [
@@ -1348,7 +1233,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         </div>
       )}
 
-      {!compact && !design && (
+      {!compact && (
         <div>
           <div className="text-[12px] font-semibold text-muted mb-2">Drum Selection</div>
           <div className="flex flex-wrap gap-2">
@@ -1395,7 +1280,6 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         </div>
       )}
       <DrumCuttingScheduleTable
-        design={Boolean(design)}
         maxPieceM={maxPieceM}
         rows={rows}
         drums={drums}
@@ -1403,7 +1287,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         cableTolerancePercent={0}
         onCableToleranceChange={() => undefined}
         showCableTolerance={false}
-        compact={compact || Boolean(design)}
+        compact={compact}
         asymmetricDrumTolerance
         drumToleranceLocked={drumToleranceLocked}
         cableDiameterMm={cableDiameterMm}
@@ -1442,7 +1326,6 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
       />
 
       {mode === 'MANUAL' && !compact && (
-        <Fold on={Boolean(design)} summary="Suitable drums and filters">
         <div className="space-y-2">
           <div className="rounded-panel border border-slate-200 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -1787,7 +1670,6 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
             </div>
           )}
         </div>
-        </Fold>
       )}
 
       {mode === 'AUTOMATIC' && (
