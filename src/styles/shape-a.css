@@ -422,7 +422,7 @@ main .eq-panel:not(.eq-panel .eq-panel) { border-color: transparent; }
 .eq-icotile > svg { width: 20px; height: 20px; }
 .eq-chip[data-tone="returned"] { background: var(--color-returned-tint); color: var(--color-returned); }
 @media (max-width: 767px) {
-  :root { --panel-padding: 15px; }
+  main .eq-panel-pad { padding: 15px; }
   .eq-h1:not([class*="text-["]), .eq-dash-title { font-size: 22.5px; }
   [data-ui-pilot] .dl-panel.p-5, .eq-panel.p-5 { padding: 15px; }
   main .space-y-5 > :not(:last-child) { margin-block-end: 12px; }
