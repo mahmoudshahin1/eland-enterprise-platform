@@ -12,6 +12,7 @@ export function startRowMotion(doc: Document = document): () => void {
   const rest = () => {
     row?.style.removeProperty('--rx');
     row?.style.removeProperty('--ry');
+    row?.style.removeProperty('--mx');
     row = null;
   };
   const move = (event: PointerEvent) => {
@@ -28,6 +29,7 @@ export function startRowMotion(doc: Document = document): () => void {
     const y = ((event.clientY - box.top) / box.height) * 2 - 1;
     // A wide row turns less, so its far end does not travel.
     const reach = Math.min(1, 420 / box.width);
+    row.style.setProperty('--mx', `${((x + 1) * 50).toFixed(1)}%`);
     row.style.setProperty('--rx', `${(-y * 2.2 * reach).toFixed(2)}deg`);
     row.style.setProperty('--ry', `${(x * 2.6 * reach).toFixed(2)}deg`);
   };

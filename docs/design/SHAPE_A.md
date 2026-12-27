@@ -73,6 +73,17 @@ the bottom bar. Screens draw nothing of this themselves.
 Rows of a `RowList` and of a raised `Table` lean slightly after the pointer. `startRowMotion()` runs once in the staff and customer shell (`App.tsx`), not yet in the V2 shells;
 a screen only uses the shared row. A dialog opened from a row belongs outside the list. It is off for people who asked their device for less motion.
 
+## 3D and hover effects
+
+| What the design does under the pointer | Use |
+|---|---|
+| A quotation, order or case row lifts, leans and takes the light | `eq-row` with `data-tone` (or `RowList`, a raised `Table`) |
+| A day calendar leans | `DayPage` inside a `button` |
+| A key figure card lifts | `eq-panel eq-lift eq-stat` (or `FigureCard`) |
+| A 3D drawing in a page head: cable (cart), containers, drums master | `<Art3D kind="cable" />`, `"ship"`, `"drums"` from `components/ui/art3d/Art3D` |
+
+Pages use the whole window: no `max-w-*` with `mx-auto` around a page. `.eq-main` gives the margins.
+
 ## Words
 
 Screen text is English and in sentence case. Write what the person can do or must know. No internal codes, no API or

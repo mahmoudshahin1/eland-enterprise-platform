@@ -156,6 +156,18 @@
     box-shadow: inset 3px 0 0 var(--row-colour), 0 2px 3px rgba(0, 47, 96, 0.08), 0 14px 24px -12px color-mix(in srgb, var(--row-colour) 55%, transparent);
   }
 
+  /* A raised row takes the light where the pointer is, and its buttons' icons grow a little (the design's "rowlift"). */
+  :is(li, div, article).eq-row { isolation: isolate; }
+  :is(li, div, article).eq-row::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; opacity: 0; background: radial-gradient(260px 120px at var(--mx, 50%) 0, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 72%); }
+  :is(li, div, article).eq-row:hover::after { opacity: 1; }
+  @media (prefers-reduced-motion: no-preference) {
+    .eq-row button svg { transition: transform 0.22s; }
+    .eq-row:hover button svg { transform: scale(1.18); }
+  }
+  /* A 3D drawing of a page head (ui/art3d/Art3D.tsx). */
+  .eq-art { display: block; width: 92px; flex: none; margin-block: -10px; }
+  .eq-art svg { display: block; width: 100%; height: auto; overflow: visible; }
+
   .eq-table-rows { border-collapse: separate; border-spacing: 0 7px; }
   .eq-table-rows > thead > tr > th:first-child { border-radius: 10px 0 0 10px; }
   .eq-table-rows > thead > tr > th:last-child { border-radius: 0 10px 10px 0; }
