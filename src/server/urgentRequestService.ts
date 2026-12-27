@@ -9,7 +9,11 @@ import { QuotationFlowError, loadVersion, prismaOrThrow, requireActor } from './
 import { assertChatScope, requireChatReader } from './quotationChatAccess';
 import { salesManagersInRegion } from './salesPricingApproval';
 import { recordTechnicalActivity } from './quotationFlowTechnicalRepository';
-import { createUserNotification } from './userNotificationService';
+import type { QuotationMarketRegion } from '@prisma/client';
+import { deliverQuotationNotice, type QuotationNoticeToSend } from './quotationNoticeDelivery';
+import { disabledChannelsFor } from './notificationEventChannels';
+import { peopleOfOtherRegions } from './regionalMail';
+import { quotationLabel } from '../domain/quotationLabel';
 import { recipientsFor, TECHNICAL_OFFICE_ROLES } from './quotationFlowNotifications';
 import { salesOwnerId } from './quotationChatService';
 import { validateEnglishOnlyText } from '../domain/englishOnlyValidation';
@@ -173,21 +177,25 @@ export async function requestUrgent(inquiryId: string, reasonInput: unknown, act
   return getUrgentState(inquiry.id, actor);
 }
 
-async function notifyManagers(inquiry: { id: string; inquiryNumber: string; versionNo: number; marketRegion: string | null }, region: string | null, actorId: string, actorName: string, reason: string) {
+/** Bell and mail, as the switches of the event allow. A whole office is mailed in the quotation's region only. */
+async function tell(users: string[], roles: string[], exceptUserId: string, notice: QuotationNoticeToSend, region: QuotationMarketRegion | null = null) {
+  const people = await recipientsFor(users, roles, exceptUserId);
+  const off = await disabledChannelsFor(notice.eventCode).catch(() => new Set<'EMAIL' | 'WHATSAPP' | 'BELL'>());
+  const noMail = await peopleOfOtherRegions(people.map((p) => p.id).filter((id) => !users.includes(id)), region);
+  await deliverQuotationNotice(people, notice, off, { email: true, emailFailure: '[urgent] mail not queued (request kept)', noMail });
+}
+
+async function notifyManagers(inquiry: { id: string; inquiryNumber: string; versionNo: number; customerName: string; marketRegion: string | null }, region: string | null, actorId: string, actorName: string, reason: string) {
   try {
     const { managerIds } = await regionManagerState(inquiry.marketRegion ?? region);
     const to = managerIds.filter((id) => id !== actorId);
-    for (const userAccountId of to) {
-      await createUserNotification({
-        userAccountId,
-        title: `Urgent requested: ${inquiry.inquiryNumber} V${inquiry.versionNo}`,
-        message: `${actorName} asks for Urgent: ${reason.length > 200 ? `${reason.slice(0, 197)}…` : reason}`,
-        eventCode: 'QUOTATION_URGENT_REQUESTED',
-        entityType: 'CommercialInquiry',
-        entityId: inquiry.id,
-        link: notificationPaths.salesQuotation(inquiry.id),
-      });
-    }
+    await tell(to, [], actorId, {
+      title: `Urgent requested: ${quotationLabel(inquiry.inquiryNumber, inquiry.versionNo)}`,
+      message: `${actorName} asks for Urgent for ${inquiry.customerName}: ${reason.length > 200 ? `${reason.slice(0, 197)}…` : reason}`,
+      eventCode: 'QUOTATION_URGENT_REQUESTED',
+      entityId: inquiry.id,
+      link: notificationPaths.salesQuotation(inquiry.id),
+    });
   } catch (err) {
     console.warn('[urgent] notification failed:', err instanceof Error ? err.message : err);
   }
@@ -229,29 +237,22 @@ export async function decideUrgent(inquiryId: string, requestId: string, input: 
     `Urgent ${verb}${outcome.basis === 'ADMIN_REGION_WITHOUT_MANAGER' ? ' by an administrator (the region has no Sales Manager)' : ''}${input.approve ? '' : `: ${rejectionReason}`}.`
   );
   try {
-    const title = `Urgent ${verb}: ${inquiry.inquiryNumber} V${inquiry.versionNo}`;
-    await createUserNotification({
-      userAccountId: outcome.row.requestedByUserId,
+    const title = `Urgent ${verb}: ${quotationLabel(inquiry.inquiryNumber, inquiry.versionNo)}`;
+    await tell([outcome.row.requestedByUserId], [], '', {
       title,
-      message: input.approve ? 'The Technical Office will prepare it first.' : `Rejected: ${rejectionReason}`,
+      message: `${input.approve ? 'The Technical Office will prepare it first.' : `Rejected: ${rejectionReason}`}\nCustomer: ${inquiry.customerName}.`,
       eventCode: input.approve ? 'QUOTATION_URGENT_APPROVED' : 'QUOTATION_URGENT_REJECTED',
-      entityType: 'CommercialInquiry',
       entityId: inquiry.id,
       link: notificationPaths.salesQuotation(inquiry.id),
     });
     if (input.approve) {
-      const to = await recipientsFor(inquiry.quotationFlow?.holderUserId ? [inquiry.quotationFlow.holderUserId] : [], TECHNICAL_OFFICE_ROLES, who.id);
-      for (const u of to) {
-        await createUserNotification({
-          userAccountId: u.id,
-          title,
-          message: 'Urgent: release it as soon as the cables and drums are ready. The technical offer (TDS) can be uploaded at Costing; Issue needs it.',
-          eventCode: 'QUOTATION_URGENT_APPROVED',
-          entityType: 'CommercialInquiry',
-          entityId: inquiry.id,
-          link: notificationPaths.toQuotation(inquiry.id),
-        });
-      }
+      await tell(inquiry.quotationFlow?.holderUserId ? [inquiry.quotationFlow.holderUserId] : [], TECHNICAL_OFFICE_ROLES, who.id, {
+        title,
+        message: `Urgent: release it as soon as the cables and drums are ready. The technical offer (TDS) can be uploaded at Costing; Issue needs it.\nCustomer: ${inquiry.customerName}.`,
+        eventCode: 'QUOTATION_URGENT_APPROVED',
+        entityId: inquiry.id,
+        link: notificationPaths.toQuotation(inquiry.id),
+      }, inquiry.marketRegion as QuotationMarketRegion | null);
     }
   } catch (err) {
     console.warn('[urgent] notification failed:', err instanceof Error ? err.message : err);

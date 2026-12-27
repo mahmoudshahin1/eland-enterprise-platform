@@ -14,6 +14,7 @@ import { assertSalesScope, requireChatReader } from './quotationChatAccess';
 import { chatScopeOf, salesOwnerId } from './quotationChatService';
 import { notifyChat } from './quotationChatNotifications';
 import { recordTechnicalActivity } from './quotationFlowTechnicalRepository';
+import { quotationLabel } from '../domain/quotationLabel';
 import { validateEnglishOnlyText } from '../domain/englishOnlyValidation';
 import { primaryStaffRole } from '../domain/staffRoleLabel';
 
@@ -174,7 +175,7 @@ export async function draftQuestionForCustomer(inquiryId: string, body: Record<s
     versionNo: inquiry.versionNo,
     actorUserId: actor.id as string,
     actorName: who,
-    title: `Question for the customer: ${inquiry.inquiryNumber} V${inquiry.versionNo}`,
+    title: `Question for the customer: ${quotationLabel(inquiry.inquiryNumber, inquiry.versionNo)}`,
     message: `${who} drafted a question for the customer: ${question.length > 200 ? `${question.slice(0, 197)}…` : question}`,
     audiences: [{ department: 'SALES', salesUserId: await salesOwnerId(full), holderUserId: null }],
   });

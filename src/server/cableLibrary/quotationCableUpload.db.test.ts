@@ -205,6 +205,19 @@ describe('cables uploaded on a quotation', { skip: !hasDb && 'DATABASE_URL not s
     }
   });
 
+  it('a new version of the quotation keeps the TDS of each cable, with its pages, and leaves the earlier version as it was', async () => {
+    const prisma = getPrisma()!;
+    const id = await quotation();
+    const { added } = await add(id, [ready(await readOne(id, file(80))), ready(await readOne(id, file(81, BOM, 84, 25)))]);
+    await uploadTechnicalOffer(id, added[0].lineId, { fileName: 'own.pdf', mimeType: 'application/pdf', contentBase64: pdf }, people.engineer);
+    await prisma.commercialInquiryLineAttachment.updateMany({ where: { inquiryLineId: added[0].lineId }, data: { pageFrom: 2, pageTo: 3 } });
+    await prisma.commercialInquiryLineAttachment.create({ data: { inquiryLineId: added[1].lineId, kind: 'TECHNICAL_OFFER', fileName: 'made.pdf', mimeType: 'application/pdf', byteSize: 1, content: Buffer.from('x'), source: 'SYSTEM_TDS' } });
+    const next = await copyInquiryToNewVersion(id, people.sales, { mode: 'STAFF', reason: 'Again' });
+    const files = async (inquiryId: string) => (await prisma.commercialInquiryLineAttachment.findMany({ where: { inquiryLine: { inquiryId } }, orderBy: { inquiryLine: { lineNumber: 'asc' } } })).map((f) => [f.fileName, f.pageFrom, f.pageTo]);
+    assert.deepEqual(await files(next.id), [['own.pdf', 2, 3]]);
+    assert.deepEqual(await files(id), [['own.pdf', 2, 3], ['made.pdf', null, null]]);
+  });
+
   it('another BOM of a cable in the master: this quotation reads the file, every other one the master, until a manager adds it as the next version', async () => {
     const other = await quotation();
     const theirs = (await add(other, [ready(await readOne(other, file(1)))])).added[0];

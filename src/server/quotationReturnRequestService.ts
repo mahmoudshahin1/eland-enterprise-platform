@@ -13,6 +13,7 @@ import { QuotationFlowError, loadVersion, runQuotationFlowAction, stateOf } from
 import { assertChatScope, assertSalesScope, requireChatReader } from './quotationChatAccess';
 import { chatScopeOf } from './quotationChatService';
 import { notifyChat } from './quotationChatNotifications';
+import { quotationLabel } from '../domain/quotationLabel';
 import { recordTechnicalActivity } from './quotationFlowTechnicalRepository';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
 import { validateEnglishOnlyText } from '../domain/englishOnlyValidation';
@@ -64,7 +65,7 @@ async function tellResolution(
     versionNo: request.versionNo,
     actorUserId: actor.id as string,
     actorName: who,
-    title: `Return request ${kind === 'ACCEPTED' ? 'accepted' : 'declined'}: ${inquiry.inquiryNumber} V${request.versionNo}`,
+    title: `Return request ${kind === 'ACCEPTED' ? 'accepted' : 'declined'}: ${quotationLabel(inquiry.inquiryNumber, request.versionNo)}`,
     message: `${who} (${DEPARTMENT_LABEL[request.toDepartment as FlowDepartment]}) ${kind === 'ACCEPTED' ? 'accepted' : 'declined'} the return request.`,
     audiences: [
       { department: request.requestedByDepartment as FlowDepartment, salesUserId: null, holderUserId: null, onlyUsers: [request.requestedByUserId] },

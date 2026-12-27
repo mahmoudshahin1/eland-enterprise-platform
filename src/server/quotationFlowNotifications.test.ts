@@ -47,6 +47,11 @@ describe('Technical Office path: who is told', () => {
     assert.match(first[0].title, /^New quotation/);
   });
 
+  it('a manager rejects a quotation an engineer holds: the engineer is told; his own rejection tells him nothing', () => {
+    const told = (actorUserId: string) => plan({ action: 'reject', actorUserId, previousHolderUserId: 'eng-1' }).some((e) => e.users.includes('eng-1'));
+    assert.deepEqual([told('mgr-1'), told('eng-1')], [true, false]);
+  });
+
   it('Costing returns it: Planning, told of the release, is told to wait', () => {
     const planning = plan({ action: 'costing_return_to_technical_office', holderUserId: null }).find((e) => e.roles.join() === PLANNING_ROLES.join());
     assert.match(planning!.message, /Wait for the next release/);

@@ -5,6 +5,7 @@
  * A new version is a new row that keeps the same display number.
  */
 
+import { ATTACHMENT_SOURCE_MANUAL } from '../domain/inquiryLineAttachments';
 import { quotationFreightTotal } from '../domain/costing/quotationFreight';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
@@ -661,6 +662,7 @@ export async function copyInquiryToNewVersion(
         for (const { id: _id, inquiryId: _inquiryId, ...file } of files) {
           await tx.commercialInquiryAttachment.create({ data: { ...file, inquiryId: made.id } });
         }
+        await copyEngineersLineFiles(tx, locked.lines, made.lines);
       }
       // Technical Office path: a new version of a quotation that was sent stays on the path. It starts with
       // Sales (editable, not sent), and it is not submitted or priced until the Technical Office releases it.
@@ -716,6 +718,24 @@ export async function copyInquiryToNewVersion(
     }
   }
   return created;
+}
+
+/**
+ * The files people put on a line (its TDS, with its pages in a combined PDF, its design file and its sheet) go to the same line of the new
+ * version while it is the same cable. Not the ones the system attaches: it attaches them again for the version that is current then.
+ */
+async function copyEngineersLineFiles(
+  tx: Prisma.TransactionClient,
+  from: ReadonlyArray<{ id: string; lineNumber: number; materialNumber: string | null }>,
+  to: ReadonlyArray<{ id: string; lineNumber: number; materialNumber: string | null }>
+) {
+  const target = new Map(to.map((l) => [l.lineNumber, l]));
+  const files = await tx.commercialInquiryLineAttachment.findMany({ where: { inquiryLineId: { in: from.map((l) => l.id) }, source: ATTACHMENT_SOURCE_MANUAL }, orderBy: { createdAt: 'asc' } });
+  for (const { id: _id, inquiryLineId, createdAt: _createdAt, updatedAt: _updatedAt, ...file } of files) {
+    const old = from.find((l) => l.id === inquiryLineId)!;
+    const line = target.get(old.lineNumber);
+    if (line && line.materialNumber === old.materialNumber) await tx.commercialInquiryLineAttachment.create({ data: { ...file, inquiryLineId: line.id } });
+  }
 }
 
 export async function createPortalRevision(inquiryId: string, reason: string, actor: RequestActor) {

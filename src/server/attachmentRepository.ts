@@ -218,6 +218,8 @@ export async function copyLineAttachmentsToLine(
         source: src.source,
         cableMasterAttachmentId: src.cableMasterAttachmentId,
         cableTdsId: src.cableTdsId,
+        pageFrom: src.pageFrom,
+        pageTo: src.pageTo,
         uploadedBy: actor.name || actor.email || actor.id,
       },
     });

@@ -4,7 +4,8 @@
  */
 
 import { getPrisma } from './db';
-import { createUserNotification } from './userNotificationService';
+import { deliverQuotationNotice } from './quotationNoticeDelivery';
+import { quotationLabel } from '../domain/quotationLabel';
 import { disabledChannelsFor } from './notificationEventChannels';
 import { COSTING_ROLES, PLANNING_ROLES, PROCUREMENT_ROLES, TECHNICAL_OFFICE_ROLES, recipientsFor } from './quotationFlowNotifications';
 import { notificationPaths } from '../domain/notificationTargets';
@@ -78,24 +79,21 @@ export async function notifyChat(notice: ChatNotice): Promise<void> {
   if (!prisma) return;
   try {
     const off = await disabledChannelsFor(notice.eventCode).catch(() => new Set<'EMAIL' | 'WHATSAPP' | 'BELL'>());
-    if (off.has('BELL')) return;
+    // A return request needs somebody to answer, so it is mailed too. A comment stays in the app.
+    const mailed = notice.eventCode !== 'QUOTATION_COMMENT_DIRECTED';
+    const customer = mailed ? (await prisma.commercialInquiry.findUnique({ where: { id: notice.inquiryId }, select: { customerName: true } }))?.customerName : null;
     const told = new Set<string>();
     for (const a of notice.audiences) {
       const { users, roles } = audienceOf(a);
       const fresh = (await recipientsFor(users.filter(Boolean), roles, notice.actorUserId)).filter((u) => !told.has(u.id));
       for (const u of fresh) told.add(u.id);
       const link = linkFor(a.department, notice.inquiryId);
-      for (const u of fresh) {
-        await createUserNotification({
-          userAccountId: u.id,
-          title: notice.title,
-          message: notice.message,
-          eventCode: notice.eventCode,
-          entityType: 'CommercialInquiry',
-          entityId: notice.inquiryId,
-          link,
-        });
-      }
+      await deliverQuotationNotice(
+        fresh,
+        { title: notice.title, message: customer ? `${notice.message}\nCustomer: ${customer}.` : notice.message, link, eventCode: notice.eventCode, entityId: notice.inquiryId },
+        off,
+        { email: mailed, emailFailure: '[quotation-chat] mail not queued (message kept)' }
+      );
     }
   } catch (err) {
     console.warn('[quotation-chat] notification failed:', err instanceof Error ? err.message : err);
@@ -103,5 +101,5 @@ export async function notifyChat(notice: ChatNotice): Promise<void> {
 }
 
 export function directedTitle(inquiryNumber: string, versionNo: number, from: string, to: FlowDepartment): string {
-  return `${from} wrote to ${DEPARTMENT_LABEL[to]}: ${inquiryNumber} V${versionNo}`;
+  return `${from} wrote to ${DEPARTMENT_LABEL[to]}: ${quotationLabel(inquiryNumber, versionNo)}`;
 }

@@ -13,6 +13,7 @@ import { QuotationFlowError, loadVersion, stateOf } from './quotationFlowService
 import { assertChatScope, requireChatReader } from './quotationChatAccess';
 import { directedTitle, notifyChat } from './quotationChatNotifications';
 import { recordTechnicalActivity } from './quotationFlowTechnicalRepository';
+import { quotationLabel } from '../domain/quotationLabel';
 import { validateEnglishOnlyText } from '../domain/englishOnlyValidation';
 import { primaryStaffRole } from '../domain/staffRoleLabel';
 import { flowOwnerOf, isViewOnlyPlanning, type FlowDepartment } from '../domain/quotationFlow';
@@ -285,7 +286,7 @@ export async function postQuotationChat(inquiryId: string, body: Record<string, 
       versionNo: inquiry.versionNo,
       actorUserId: actorId,
       actorName: who,
-      title: `Return requested: ${inquiry.inquiryNumber} V${inquiry.versionNo}`,
+      title: `Return requested: ${quotationLabel(inquiry.inquiryNumber, inquiry.versionNo)}`,
       message: `${who} (${DEPARTMENT_LABEL[(authorDepartment ?? 'SALES') as FlowDepartment]}) asks for the quotation back: ${content}`,
       audiences: [{ department: ownerDepartment as FlowDepartment, salesUserId: await salesOwnerId(inquiry), holderUserId: inquiry.quotationFlow?.holderUserId ?? null }],
     });

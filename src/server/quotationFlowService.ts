@@ -761,6 +761,13 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
         'CONFLICT'
       );
     }
+    // A rejected quotation is closed, so nobody is asked to decide its Urgent request any more.
+    if (action === 'reject') {
+      await tx.inquiryUrgentRequest.updateMany({
+        where: { inquiryId: version.id, status: 'PENDING' },
+        data: { status: 'REJECTED', decidedByUserId: who.id, decidedAt: now, rejectionReason: 'The Technical Office rejected the quotation.' },
+      });
+    }
     // R13-14.3: the released quotation keeps the approved TDS files of this moment.
     if (action === 'release') await attachApprovedTdsAtRelease(tx, version.id);
     // Under the lock, after the step is won: the plans and costings are written in the same transaction as the step.

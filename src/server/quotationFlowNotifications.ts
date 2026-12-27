@@ -206,6 +206,10 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
           message: withComment(`${n.actorName} rejected ${label} for ${n.customerName}${region}.${why}`),
           email: true,
         },
+        // The engineer who had it, when a manager rejects it.
+        ...(n.previousHolderUserId && n.previousHolderUserId !== n.actorUserId
+          ? [{ users: [n.previousHolderUserId], roles: [], link: technicalOfficeQuotationLink(n.inquiryId), title: `${label} was rejected`, message: withComment(`${n.actorName} rejected ${label} for ${n.customerName}. It is no longer yours to change.${why}`), email: true }]
+          : []),
       ];
     }
     case 'costing_return_to_technical_office': {
