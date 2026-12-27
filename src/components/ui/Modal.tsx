@@ -79,19 +79,19 @@ export const Modal: React.FC<OverlayProps> = ({
   const keys = useDialogKeys(open, leave);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 max-sm:items-end max-sm:p-0">
       <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={(e) => e.detail < 2 && leave()} aria-label="Close" tabIndex={-1} />
       <div
         {...keys}
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
-        className={`relative w-full ${widthClassName} bg-white outline-none rounded-dialog shadow-overlay flex flex-col max-h-[calc(100vh-2rem)]`}
+        className={`relative w-full ${widthClassName} bg-white outline-none rounded-dialog shadow-overlay flex flex-col max-h-[calc(100vh-2rem)] max-sm:rounded-b-none`}
       >
         <ModalHeader id={titleId} title={title} onClose={onClose} />
         <div className="flex-1 overflow-auto px-[22px] py-5 space-y-3">{children}</div>
         {footer && (
-          <div className="px-[22px] py-3.5 border-t border-line flex flex-wrap justify-end gap-2">{footer}</div>
+          <div className="px-[22px] py-3.5 border-t border-line flex flex-wrap justify-end gap-2 max-sm:gap-2.5 max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-11">{footer}</div>
         )}
       </div>
     </div>

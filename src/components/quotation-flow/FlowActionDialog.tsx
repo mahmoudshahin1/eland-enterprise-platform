@@ -155,6 +155,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
 
   return (
     <Modal
+      widthClassName="max-w-[500px]"
       open
       onClose={busy ? () => undefined : onClose}
       title={
@@ -183,7 +184,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       }
     >
       {HINT[action] && (
-        <p className="text-[14px] text-muted" data-testid="flow-action-hint">
+        <p className="text-[15px] text-ink" data-testid="flow-action-hint">
           {action === 'release' && releaseWithoutTds ? RELEASE_WITHOUT_TDS_HINT : HINT[action]}
         </p>
       )}
@@ -254,7 +255,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       {(needsComment || action === 'assign' || action === 'delegate' || action === 'release' || action === 'take' || action === 'resume' || action === 'return_to_box' || action === 'costing_complete' || isSend) && (
         <label className="eq-label">
           <span>Comment{needsComment ? ' (required)' : ' (optional)'}{needsComment && <b className="text-late" aria-hidden> *</b>}</span>
-          <textarea className="eq-input w-full" rows={4} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />
+          <textarea className="eq-input w-full" rows={3} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />
         </label>
       )}
       {error && <p className="whitespace-pre-line rounded-field border border-red-200 bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600" role="alert">{error}</p>}
