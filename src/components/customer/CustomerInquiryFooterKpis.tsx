@@ -103,7 +103,8 @@ export function CustomerInquiryFooterKpis({
         return (
           <div
             key={card.label}
-            className={`eq-panel eq-panel-pad min-w-0 transition-colors ${
+            // On a phone a money figure takes the whole row: half a row cuts a six-figure total.
+            className={`eq-panel eq-panel-pad min-w-0 transition-colors ${card.value.length > 9 ? 'max-sm:col-span-2 ' : ''}${
               card.isGrandTotal ? 'border-emerald-300' : ''
             }`}
           >
