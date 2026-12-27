@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { ChevronRight } from 'lucide-react';
+import { Badge } from '../ui/Badge';
 import { ErrorState } from '../ui/ErrorState';
 import {
   flowErrorMessage,
@@ -11,7 +13,8 @@ import {
   type TechnicalOfficeFilterOptions,
 } from '../../services/quotationFlowApiService';
 import { OFFICE_FINISHED_LISTS, OFFICE_LIST_LABEL, STATE_PERIOD_WORDS, officeListKeyOf, statePeriodOf } from '../../domain/dashboardStates';
-import { LateBadge, lateRowClass } from './LateBadge';
+import { LateBadge } from './LateBadge';
+import { flowRolesOf } from './ToFlowModel';
 import { useFlowPage } from './ToFlowParts';
 
 export type SharedBoxView = 'shared' | 'tracking';
@@ -67,6 +70,10 @@ export function trackingFiltersFrom(params: URLSearchParams): SharedBoxFilters {
   };
 }
 
+const FIELD = 'block min-w-[9.5rem] rounded-btn border border-line-strong bg-white px-3.5 py-2 text-[14px] text-ink disabled:opacity-60';
+
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
 const NO_FILTERS: SharedBoxFilters = { classification: '', status: '', owningDepartment: '', engineerId: '', includeClosed: false };
 
 /**
@@ -74,7 +81,7 @@ const NO_FILTERS: SharedBoxFilters = { classification: '', status: '', owningDep
  * went to the Technical Office, wherever it is now). A row someone else owns opens read-only with its banner.
  */
 export const SharedBoxTracking: React.FC = () => {
-  const { jwtToken } = useAuth();
+  const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const token = jwtToken || '';
@@ -106,11 +113,13 @@ export const SharedBoxTracking: React.FC = () => {
   const set = <K extends keyof SharedBoxFilters>(name: K, value: SharedBoxFilters[K]) => setFilters((f) => ({ ...f, [name]: value }));
   const rows = list.data?.rows ?? [];
 
-  return (
-    <section className={`eq-panel space-y-3 p-4 ${counted ? 'order-first' : ''}`} aria-label="Shared Box and Tracking" data-testid="shared-box-tracking">
-      <div className="flex gap-2" role="tablist">
+  // Under the manager's Incoming list it is folded, as drawn; a link that asks for something in it opens it.
+  const folds = Boolean(flowRolesOf(currentUser).technicalOfficeManager);
+  const body = (
+    <>
+      <div className="eq-tabs flex gap-1 border-b border-line" role="tablist">
         {([['shared', 'Shared Box'], ['tracking', 'Tracking']] as const).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? 'eq-btn' : 'eq-btn2'} onClick={() => { setView(id); if (counted) clearCounted(); }} data-testid={`shared-tab-${id}`}>
+          <button key={id} type="button" role="tab" aria-selected={view === id} className={`data-[count]:after:ml-1.5 data-[count]:after:rounded-chip data-[count]:after:bg-brand-50 data-[count]:after:px-2 data-[count]:after:text-[12px] data-[count]:after:text-ink data-[count]:after:content-[attr(data-count)] ${view === id ? 'is-on' : ''}`} data-count={view === id && list.data ? list.data.total : undefined} onClick={() => { setView(id); if (counted) clearCounted(); }} data-testid={`shared-tab-${id}`}>
             {label}
           </button>
         ))}
@@ -128,7 +137,7 @@ export const SharedBoxTracking: React.FC = () => {
       <div className="flex flex-wrap items-end gap-3 text-[13px]">
         <label>
           <span className="mb-1 block font-semibold">Classification</span>
-          <select className="border border-line px-2 py-1" value={filters.classification} onChange={(e) => set('classification', e.target.value as SharedBoxFilters['classification'])}>
+          <select className={FIELD} value={filters.classification} onChange={(e) => set('classification', e.target.value as SharedBoxFilters['classification'])}>
             <option value="">All</option>
             <option value="LOCAL">Local</option>
             <option value="EXPORT">Export</option>
@@ -139,7 +148,7 @@ export const SharedBoxTracking: React.FC = () => {
         </label>
         <label>
           <span className="mb-1 block font-semibold">Status</span>
-          <select className="border border-line px-2 py-1" value={filters.status} onChange={(e) => set('status', e.target.value)}>
+          <select className={FIELD} value={filters.status} onChange={(e) => set('status', e.target.value)}>
             <option value="">All</option>
             <option value="IN_BOX">In the box</option>
             <option value="IN_PROGRESS">In progress</option>
@@ -152,7 +161,7 @@ export const SharedBoxTracking: React.FC = () => {
         {view === 'tracking' && (
           <label>
             <span className="mb-1 block font-semibold">Owning department</span>
-            <select className="border border-line px-2 py-1" value={filters.owningDepartment} onChange={(e) => set('owningDepartment', e.target.value as SharedBoxFilters['owningDepartment'])}>
+            <select className={FIELD} value={filters.owningDepartment} onChange={(e) => set('owningDepartment', e.target.value as SharedBoxFilters['owningDepartment'])}>
               <option value="">All</option>
               <option value="SALES">Sales</option>
               <option value="TECHNICAL_OFFICE">Technical Office</option>
@@ -163,7 +172,7 @@ export const SharedBoxTracking: React.FC = () => {
         )}
         <label>
           <span className="mb-1 block font-semibold">Engineer</span>
-          <select className="border border-line px-2 py-1 disabled:opacity-60" value={filters.engineerId} disabled={finishedList} title={finishedList ? 'Finished work has no engineer holding it' : undefined} onChange={(e) => set('engineerId', e.target.value)}>
+          <select className={FIELD} value={filters.engineerId} disabled={finishedList} title={finishedList ? 'Finished work has no engineer holding it' : undefined} onChange={(e) => set('engineerId', e.target.value)}>
             <option value="">All</option>
             <option value="none">Unassigned</option>
             {(options?.engineers ?? []).map((e) => (
@@ -180,15 +189,15 @@ export const SharedBoxTracking: React.FC = () => {
       </div>
       {list.error && <ErrorState title="The list could not be loaded" message={list.error} />}
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-[13px]" data-testid="shared-box-table">
+        <table className="eq-table eq-table-rows w-full" data-testid="shared-box-table">
           <caption className="sr-only">{view === 'shared' ? 'Shared Box' : 'Tracking'}</caption>
           <thead>
-            <tr className="border-b border-line text-[12px] text-slate-600">
-              <th className="py-1.5 pr-3">Quotation</th>
-              <th className="pr-3">Classification</th>
-              <th className="pr-3">Status</th>
-              <th className="pr-3">Owning department</th>
-              <th className="pr-3">Engineer</th>
+            <tr>
+              <th>Quotation</th>
+              <th>Classification</th>
+              <th>Status</th>
+              <th>Owning department</th>
+              <th>Engineer</th>
               <th>Time in stage</th>
             </tr>
           </thead>
@@ -197,13 +206,25 @@ export const SharedBoxTracking: React.FC = () => {
               <tr><td colSpan={6} className="py-4 text-center text-slate-500">{list.loading ? 'Loading…' : 'Nothing matches.'}</td></tr>
             )}
             {rows.map((row) => (
-              <tr key={row.inquiryId} className={`cursor-pointer border-b border-line hover:bg-brand-surface ${lateRowClass(row)}`} data-late={row.late ? 'true' : undefined} onClick={() => navigate(quotationFlowLinks.technicalOffice(row.inquiryId))} data-testid="shared-box-row">
-                <td className="py-1.5 pr-3 font-semibold text-ink">{row.inquiryNumber} V{row.versionNo}</td>
-                <td className="pr-3">{classificationText(row)}</td>
-                <td className="pr-3 whitespace-nowrap">{row.toStatusLabel}<LateBadge late={row.late} lateDepartment={row.lateDepartment} /></td>
-                <td className="pr-3">{row.owner?.label ?? row.stageLabel}</td>
-                <td className="pr-3">{row.engineerName ?? 'Unassigned'}</td>
-                <td>{timeInStageText(row)}</td>
+              <tr key={row.inquiryId} className="eq-row cursor-pointer" data-tone={row.late ? 'late' : row.toStatus === 'ON_HOLD' ? 'warn' : 'info'} data-late={row.late ? 'true' : undefined} onClick={() => navigate(quotationFlowLinks.technicalOffice(row.inquiryId))} data-testid="shared-box-row">
+                <td className="whitespace-nowrap"><span className={`eq-row-no font-semibold ${row.late ? '' : 'text-brand-500'}`}>{row.inquiryNumber} V{row.versionNo}</span></td>
+                <td>{classificationText(row)}</td>
+                <td className="whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
+                    <Badge tone={row.toStatus === 'ON_HOLD' ? 'near' : 'info'}>{row.toStatusLabel}</Badge>
+                    <LateBadge late={row.late} lateDepartment={row.lateDepartment} />
+                  </span>
+                </td>
+                <td>{row.owner?.label ?? row.stageLabel}</td>
+                <td>
+                  {row.engineerName ? (
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                      <span className="grid h-8 w-8 place-items-center rounded-full bg-tint text-[12px] font-semibold text-brand-500" aria-hidden>{initials(row.engineerName)}</span>
+                      {row.engineerName}
+                    </span>
+                  ) : 'Unassigned'}
+                </td>
+                <td className="whitespace-nowrap">{timeInStageText(row)}</td>
               </tr>
             ))}
           </tbody>
@@ -216,6 +237,26 @@ export const SharedBoxTracking: React.FC = () => {
           <button type="button" className="eq-btn2" disabled={list.page * list.data.pageSize >= list.data.total} onClick={() => list.goTo(list.page + 1)}>Next</button>
         </div>
       )}
+    </>
+  );
+
+  if (folds) {
+    return (
+      <details className={`eq-panel group p-0 ${counted ? 'order-first' : ''}`} open={counted !== null || fromLink || undefined} aria-label="Shared Box and Tracking" data-testid="shared-box-tracking">
+        <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-3.5 [&::-webkit-details-marker]:hidden">
+          <ChevronRight className="h-4 w-4 flex-none text-brand-500 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
+          <span>
+            <span className="block font-semibold text-ink">Shared Box and Tracking</span>
+            <span className="block text-[13px] text-muted">Everything the Technical Office owns, and every quotation that went to it</span>
+          </span>
+        </summary>
+        <div className="space-y-3 border-t border-line p-4">{body}</div>
+      </details>
+    );
+  }
+  return (
+    <section className={`eq-panel space-y-3 p-4 ${counted ? 'order-first' : ''}`} aria-label="Shared Box and Tracking" data-testid="shared-box-tracking">
+      {body}
     </section>
   );
 };

@@ -7,7 +7,7 @@ import React, { useState } from 'react';
 import { Modal } from '../ui/Modal';
 import { REGION_LABEL } from '../../services/quotationFlowApiService';
 import type { AssignRow } from '../../services/technicalOfficeDashboardApiService';
-import { Pager, PriorityBadge } from './FlowBits';
+import { Pager } from './FlowBits';
 import { shortDate } from './ToFlowModel';
 import { LateBadge } from './LateBadge';
 import { Badge, type BadgeTone } from '../ui/Badge';
@@ -77,16 +77,16 @@ export const AssignTable: React.FC<{
                   if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(row);
                 }}
               >
-                <td>
+                <td className="whitespace-nowrap">
                   <TypeBadge kind={row.kind} />
                   {row.priority === 'URGENT' && (
                     <span className="mt-1 block">
-                      <PriorityBadge priority={row.priority} />
+                      <Badge tone="late">Urgent</Badge>
                     </span>
                   )}
                 </td>
                 <td className="whitespace-nowrap">
-                  <span className="eq-row-no font-semibold text-ink">
+                  <span className={`eq-row-no font-semibold ${['late', 'near'].includes(incomingTone(row)) ? '' : 'text-brand-500'}`}>
                     {row.number}
                     {row.versionNo != null && ` V${row.versionNo}`}
                   </span>

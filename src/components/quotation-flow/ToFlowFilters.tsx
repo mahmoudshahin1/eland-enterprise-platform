@@ -83,11 +83,12 @@ export const ToFlowFilters: React.FC<{
     onChange(EMPTY_FILTER);
   };
   const searchBox = (
-    <label className={LABEL}>
+    <label className={`${LABEL} ${extended?.rowFields ? 'relative' : ''}`}>
       <span className={extended ? 'sr-only' : 'mb-0.5 block'}>Search</span>
+      {extended?.rowFields && <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />}
       <input
         type="search"
-        className={`${SELECT} w-64`}
+        className={`${SELECT} ${extended?.rowFields ? 'w-80 !pl-10' : 'w-64'}`}
         placeholder="Number, customer, project, reference"
         value={text.search}
         onChange={(e) => setText({ ...text, search: e.target.value })}
@@ -141,7 +142,7 @@ export const ToFlowFilters: React.FC<{
     <label className={LABEL}>
       <span className={rowFields ? 'sr-only' : 'mb-0.5 block'}>Engineer</span>
       <select className={`${SELECT} max-w-[12rem]`} value={value.engineerId || ''} onChange={(e) => set({ engineerId: e.target.value })}>
-        <option value="">{rowFields ? 'All engineers' : 'All'}</option>
+        <option value="">{rowFields ? 'Engineer' : 'All'}</option>
         <option value="none">Nobody (in the box)</option>
         {(extended.options?.engineers || []).map((p) => (
           <option key={p.id} value={p.id}>{p.name}</option>
@@ -153,7 +154,7 @@ export const ToFlowFilters: React.FC<{
     <label className={LABEL}>
       <span className="sr-only">Region</span>
       <select className={SELECT} value={value.region} onChange={(e) => set({ region: e.target.value as MarketRegion | '' })}>
-        <option value="">All regions</option>
+        <option value="">Region</option>
         {MARKET_REGIONS.map((r) => (
           <option key={r.value} value={r.value}>{r.label}</option>
         ))}
@@ -257,16 +258,21 @@ export const ToFlowFilters: React.FC<{
         <section className="eq-panel p-0" aria-label="Incoming quotations and requests">
           <div className="space-y-3 px-4 pt-4">
             {heading}
-            <form className="eq-filterbar flex flex-wrap items-center gap-2" role="search" onSubmit={submit} data-testid="to-filters">
+            {/* The order of the design: Status, Due, Region, Engineer, then the Sales / VIP switch. */}
+            <form className="eq-filterbar flex flex-wrap items-center gap-2 [&>[role=group]]:order-1" role="search" onSubmit={submit} data-testid="to-filters">
               {searchBox}
               {inline}
               {regionInRow}
               {engineerSelect}
-              <div className="ml-auto flex items-center gap-2">
+              <div className="order-2 ml-auto flex items-center gap-2">
                 <button type="submit" className="eq-btn2">
                   <Search className="h-3.5 w-3.5" aria-hidden /> Search
                 </button>
-                {clearButton}
+                {clearButton || (
+                  <button type="button" className="eq-btn2" onClick={clear}>
+                    Clear
+                  </button>
+                )}
                 {trailing}
               </div>
             </form>

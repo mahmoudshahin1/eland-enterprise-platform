@@ -111,7 +111,7 @@ export const TechnicalOfficeIncomingPage: React.FC<{ headerActions?: React.React
           <h2 className="eq-h2" data-testid="incoming-title">
             {received ? RECEIVED_TITLE[received] : ASSIGN_VIEW_TITLE[view]}
             {dueLabel}
-            {page.data && <span className="ml-2 text-[13px] font-normal text-muted">({page.data.total})</span>}
+            {page.data && <span className="ml-1.5 tabular-nums">({page.data.total})</span>}
           </h2>
         }
       >
