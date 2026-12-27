@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, ChevronRight, FileText } from 'lucide-react';
+import { Eye, FileText, Info } from 'lucide-react';
 import type { TechnicalDrumInfo, TechnicalLine, TechnicalQuotation } from '../../services/quotationFlowApiService';
 import type { DrumMasterRecord } from '../../types';
 import { Badge } from '../ui/Badge';
@@ -25,7 +25,7 @@ import { TechQuoteLaggingToggle } from './TechQuoteLaggingToggle';
 import { TechQuoteDiscardDialog } from './TechQuoteDiscardDialog';
 import { TechQuoteCuttingRow } from './TechQuoteCuttingRow';
 import { Modal } from '../ui/Modal';
-import { CableCrossSectionIcon } from '../ui/icons/CableCrossSectionIcon';
+import { TechQuoteCableSection } from './TechQuoteCableSection';
 import { useCuttingRows } from './useCuttingRows';
 
 // The drum rows moved to their own file; the grid keeps exporting them for the screens that import them from here.
@@ -94,6 +94,24 @@ const LineMasterMark: React.FC<{ state: NonNullable<TechnicalLine['masterState']
     <Badge tone="warning">{state.state === 'NEW_BOM_WAITING' ? 'New BOM, not in master yet' : 'Not in master yet'}</Badge>
   );
 
+/** The opened cable's first line: how many drums, of what, and who chose them; the button closes the row. */
+const DrumsNote: React.FC<{ line: TechnicalLine; onHide: () => void }> = ({ line, onHide }) => {
+  const rows = (line.drumSchedule?.rows ?? []).filter((r) => r.drumCode && Number(r.noOfDrums) > 0);
+  const drums = lineDrumCount(line);
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-3 rounded-field bg-tint px-4 py-2.5 text-[13px] text-ink" style={{ width: 'calc(100cqw - 1.5rem)' }}>
+      <Info className="h-4 w-4 flex-none text-brand-500" aria-hidden />
+      <span className="tabular-nums">
+        {drums} drum{drums === 1 ? '' : 's'}, {formatMetres(scheduleTotalM(rows))} · {rows.map((r) => `${Number(r.noOfDrums)} × ${r.drumCode} @ ${formatMetres(Number(r.cuttingLengthM))}`).join(' · ')} (
+        {line.drumSchedule?.source === 'AUTO' ? 'chosen automatically' : 'set by hand'})
+      </span>
+      <button type="button" className="eq-btn2 ml-auto" onClick={onHide}>
+        <Eye className="h-4 w-4" aria-hidden /> Hide each drum
+      </button>
+    </div>
+  );
+};
+
 const COLUMNS = [
   'Cable & Specs',
   'Required length',
@@ -160,8 +178,6 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
       <table className="eq-table w-full text-[12px]" data-testid="techquote-cable-grid">
         <thead>
           <tr>
-            {mover.active && <th className="w-8" aria-label="Move" />}
-            <th className="w-8" aria-label="Expand" />
             {COLUMNS.map((c, i) => (
               <th key={`${c}-${i}`} className="text-left">{c}</th>
             ))}
@@ -184,28 +200,17 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   data-line-id={line.id}
                   {...rowProps}
                 >
-                  {mover.active && (
-                    <td>
-                      <TechQuoteMoveHandle line={line} index={index} count={lines.length} disabled={busyLineId !== null} {...mover.handleProps(line, index)} />
-                    </td>
-                  )}
-                  <td>
-                    <button
-                      type="button"
-                      className="p-1 text-brand-500 hover:bg-brand-50"
-                      aria-expanded={open}
-                      aria-label={open ? `Hide drums of line ${line.lineNumber}` : `Show drums of line ${line.lineNumber}`}
-                      title={open ? 'Hide drums' : 'Show drums'}
-                      onClick={() => toggle(line.id)}
-                    >
-                      {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                    </button>
-                  </td>
-                  <td className="min-w-[180px]">
-                    <div className="flex items-start gap-2.5">
-                    <CableCrossSectionIcon className="mt-0.5 h-7 w-7 shrink-0 text-brand-500" />
+                  <td className="relative min-w-[220px] !pl-4">
+                    {/* The design has no move column: the handle shows at the row's edge on hover and on keyboard focus. */}
+                    {mover.active && (
+                      <span className="absolute -left-1 top-1/2 -translate-y-1/2 opacity-0 focus-within:opacity-100 [tr:hover_&]:opacity-100">
+                        <TechQuoteMoveHandle line={line} index={index} count={lines.length} disabled={busyLineId !== null} {...mover.handleProps(line, index)} />
+                      </span>
+                    )}
+                    <div className="flex items-center gap-2.5">
+                    <TechQuoteCableSection line={line} />
                     <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-bold text-ink">
                       <span className="tabular-nums">{line.lineNumber}.</span>
                       {line.isCustom ? (
                         <span className="inline-flex border border-accent-500 px-1.5 py-0.5 text-[12px] font-semibold text-accent-700" title="Not in the Cable Master">
@@ -217,6 +222,11 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {line.itemCode && line.materialNumber && line.itemCode !== line.materialNumber && (
                         <span className="text-[12px] font-normal text-slate-500">({line.materialNumber})</span>
                       )}
+                    </div>
+                    <div className="mt-0.5 text-[12px] text-muted">{displayValue(line.description)}</div>
+                    </div>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 empty:hidden">
                       {line.newCable?.status === 'PENDING_APPROVAL' && <Badge tone="warning">Not in master yet</Badge>}
                       {line.masterState && <LineMasterMark state={line.masterState} />}
                       {line.cableVersion && (
@@ -239,16 +249,13 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                         </button>
                       )}
                     </div>
-                    <div className="mt-0.5 text-[12px] text-slate-800">{displayValue(line.description)}</div>
                     <div className="mt-1 text-[12px] text-muted">
                       {[line.voltage, line.conductorMaterial, line.cores && line.size ? `${line.cores}×${line.size} mm²` : null, line.diameterMm != null ? `Ø ${line.diameterMm} mm` : null, line.weightKgPerKm != null ? `${line.weightKgPerKm} kg/km` : null]
                         .filter(Boolean)
                         .join(' · ')}
                     </div>
-                    </div>
-                    </div>
                   </td>
-                  <td className="w-[96px] tabular-nums">
+                  <td className="w-[96px] tabular-nums [&_input]:text-right">
                     {canEdit ? (
                       <InlineEdit
                         type="number"
@@ -261,19 +268,36 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       formatMetres(line.requestedLengthMeters)
                     )}
                   </td>
-                  <td className="whitespace-nowrap tabular-nums [&>div>div]:flex-col [&>div>div]:items-start [&>div>div>span]:hidden [&>div]:!min-w-0" data-testid="techquote-tolerance">
+                  {/* One box above the other, the sign inside its box, as drawn. */}
+                  <td className="whitespace-nowrap tabular-nums [&_label]:relative [&_label>span]:absolute [&_label>span]:left-[calc(100%-3.25rem)] [&_label>span]:z-10 [&_label_input]:!w-[64px] [&_label_input]:!pl-6 [&_label_input]:text-right [&>div>div]:flex-col [&>div>div]:items-start [&>div>div>span]:hidden [&>div]:!min-w-0" data-testid="techquote-tolerance">
                     <TechQuoteToleranceCell line={line} editable={canEdit && Boolean(onSaveTolerance) && !busy} onSave={onSaveTolerance ?? (async () => undefined)} />
                   </td>
-                  <td className="whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-semibold tabular-nums text-ink" data-testid="techquote-drum-count">
-                        {rows.length ? `${lineDrumCount(line)} drum${lineDrumCount(line) === 1 ? '' : 's'}` : '—'}
-                      </span>
-                      <span className={`text-[12px] font-semibold ${CUTTING_TONE_CLASS[progress.tone]}`} data-testid="techquote-cutting-status">
-                        {progress.label}
-                      </span>
+                  <td>
+                    <div className="flex items-start gap-3">
+                      <div className="whitespace-nowrap">
+                        <div className="text-[13px] font-bold tabular-nums text-ink" data-testid="techquote-drum-count">
+                          {rows.length ? `${lineDrumCount(line)} drum${lineDrumCount(line) === 1 ? '' : 's'}` : '—'}
+                        </div>
+                        <div className="text-[12px] tabular-nums text-muted">
+                          <span className={progress.tone === 'complete' ? '' : `font-semibold ${CUTTING_TONE_CLASS[progress.tone]}`} data-testid="techquote-cutting-status">
+                            {progress.label}
+                          </span>
+                          {rows.length > 0 ? ` · ${formatMetres(progress.cutM)} cut` : ''}
+                        </div>
+                      </div>
+                      <TechQuoteDrumSummary
+                        line={line}
+                        lagging={
+                          cutting
+                            ? {
+                                disabled: !canEdit || busy || lagging.busy !== null,
+                                onToggle: (row) => void lagging.set({ level: 'DRUM', lineId: line.id, drumKey: row.key }, choiceAfterToggle(row.lagged, line.lagging!.lagged)),
+                                onReset: (row) => void lagging.set({ level: 'DRUM', lineId: line.id, drumKey: row.key }, 'INHERIT'),
+                              }
+                            : undefined
+                        }
+                      />
                     </div>
-                    {rows.length > 0 && <div className="text-[12px] tabular-nums text-slate-500">{formatMetres(progress.cutM)} cut</div>}
                   </td>
                   <td className="min-w-[130px]">
                     <div className="space-y-1.5">
@@ -321,36 +345,15 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       onDownloadTechSheet={onDownloadTechSheet}
                       onRemoveTechSheet={onRemoveTechSheet}
                       onDelete={onDelete}
+                      drumsOpen={open}
+                      onToggleDrums={() => toggle(line.id)}
                     />
                   </td>
                 </tr>
-                {rows.length > 0 && (
-                  <tr className="bg-brand-surface" {...rowProps}>
-                    {mover.active && <td />}
-                    <td />
-                    <td colSpan={COLUMNS.length} className="px-2 py-1">
-                      <TechQuoteDrumSummary
-                        line={line}
-                        open={open}
-                        onToggle={() => toggle(line.id)}
-                        lagging={
-                          cutting
-                            ? {
-                                disabled: !canEdit || busy || lagging.busy !== null,
-                                onToggle: (row) => void lagging.set({ level: 'DRUM', lineId: line.id, drumKey: row.key }, choiceAfterToggle(row.lagged, line.lagging!.lagged)),
-                                onReset: (row) => void lagging.set({ level: 'DRUM', lineId: line.id, drumKey: row.key }, 'INHERIT'),
-                              }
-                            : undefined
-                        }
-                      />
-                    </td>
-                  </tr>
-                )}
                 {open && (
                   <tr>
-                    {mover.active && <td />}
-                    <td />
-                    <td colSpan={COLUMNS.length} className="bg-white p-3">
+                    <td colSpan={COLUMNS.length} className="bg-brand-surface p-3">
+                      {rows.length > 0 && <DrumsNote line={line} onHide={() => toggle(line.id)} />}
                       <TechQuoteOpenRowBody
                         line={line}
                         busy={busy}
@@ -371,9 +374,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
         </tbody>
         <tfoot>
           <tr className="border-t border-line bg-tint text-[13px] font-semibold text-ink" data-testid="techquote-cable-totals">
-            {mover.active && <td />}
-            <td />
-            <td className="py-2">{lines.length} cable{lines.length === 1 ? '' : 's'}</td>
+            <td className="!pl-4 py-2">{lines.length} cable{lines.length === 1 ? '' : 's'}</td>
             <td className="tabular-nums">{formatMetres(lines.reduce((sum, l) => sum + (Number(l.requestedLengthMeters) || 0), 0))}</td>
             <td />
             <td className="tabular-nums">{lines.reduce((sum, l) => sum + (l.drumSchedule?.rows?.length ? lineDrumCount(l) : 0), 0)} drums</td>

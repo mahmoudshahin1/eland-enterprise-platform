@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Check } from 'lucide-react';
 import {
   flowErrorMessage,
   quotationFlowApi,
@@ -13,15 +13,19 @@ import { staffRoleLabel } from '../../domain/staffRoleLabel';
 import { cairoDateTime } from '../../domain/cairoDateTime';
 import { flowStageSteps, type StageStep } from './TechQuoteHelpers';
 
+/** "22 Dec" or "22 Dec, 09:20", Cairo time, as the route writes its dates. */
+const shortDay = (iso: string, withTime = false) =>
+  new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}), timeZone: 'Africa/Cairo' });
+
 const STEP_CLASS: Record<StageStep['state'], { dot: string; text: string }> = {
-  done: { dot: 'border-brand-500 bg-brand-500', text: 'text-brand-500' },
-  current: { dot: 'border-accent-500 bg-accent-500 ring-2 ring-accent-500/30', text: 'font-bold text-ink' },
+  done: { dot: 'border-brand-500 bg-brand-500', text: 'font-bold text-ink' },
+  current: { dot: 'border-accent-500 bg-white ring-2 ring-accent-500/30', text: 'font-bold text-accent-700' },
   todo: { dot: 'border-line bg-white', text: 'text-slate-400' },
   stopped: { dot: 'border-red-700 bg-red-700', text: 'font-bold text-red-700' },
 };
 
 /** Sales ● Technical Office ● Costing ● Sales, with the current stage lit. */
-export const TechQuoteStageStrip: React.FC<{ stage: string; toStatus: string; wide?: boolean; since?: string | null }> = ({ stage, toStatus, wide = false, since }) => {
+export const TechQuoteStageStrip: React.FC<{ stage: string; toStatus: string; wide?: boolean; since?: string | null; sent?: string | null }> = ({ stage, toStatus, wide = false, since, sent }) => {
   const steps = flowStageSteps({ stage, toStatus });
   if (wide) {
     // The design's route: a line across the card, each step under its mark; the current one says since when.
@@ -30,14 +34,17 @@ export const TechQuoteStageStrip: React.FC<{ stage: string; toStatus: string; wi
         {steps.map((s, i) => (
           <li key={s.key} className={`min-w-0 ${i < steps.length - 1 ? 'flex-1' : ''}`} aria-current={s.state === 'current' ? 'step' : undefined} data-state={s.state}>
             <div className="flex items-center">
-              <span className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full border-2 ${STEP_CLASS[s.state].dot}`} aria-hidden />
+              <span className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border-2 ${STEP_CLASS[s.state].dot}`} aria-hidden>
+                {s.state === 'done' && <Check className="h-2.5 w-2.5 text-white" strokeWidth={4} />}
+              </span>
               {i < steps.length - 1 && <span className={`h-0.5 flex-1 ${steps[i + 1].state === 'todo' ? 'bg-line' : 'bg-brand-500'}`} aria-hidden />}
             </div>
             <div className={`mt-1 whitespace-nowrap ${STEP_CLASS[s.state].text}`}>
               {s.label}
               {s.state === 'stopped' ? ' (rejected)' : ''}
             </div>
-            {s.state === 'current' && since && <div className="text-muted">since {cairoDateTime(since)}</div>}
+            {i === 0 && s.state === 'done' && sent && <div className="text-muted">{shortDay(sent)}</div>}
+            {s.state === 'current' && since && <div className="text-muted">since {shortDay(since, true)}</div>}
           </li>
         ))}
       </ol>

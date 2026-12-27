@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Scissors, Trash2, Upload } from 'lucide-react';
+import { Download, Eye, Scissors, Trash2, Upload } from 'lucide-react';
 import type { TechnicalLine } from '../../services/quotationFlowApiService';
 import { TechQuotePackingButton } from './TechQuotePackingButton';
 import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
@@ -27,6 +27,9 @@ export interface TechQuoteLineActionsProps {
   onDownloadTechSheet?: (line: TechnicalLine) => void;
   onRemoveTechSheet?: (line: TechnicalLine) => void;
   onDelete: (line: TechnicalLine) => void;
+  /** Opens and closes the cable's drums, Description 2 and version under its row. */
+  drumsOpen?: boolean;
+  onToggleDrums?: () => void;
 }
 
 /** One cable's Actions cell: Cutting & Drums, Packing and Lagging in view; the TDS file, the Costing-only Tech Sheet and Delete in the "⋯" menu. */
@@ -47,12 +50,14 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
   onDownloadTechSheet,
   onRemoveTechSheet,
   onDelete,
+  drumsOpen,
+  onToggleDrums,
 }) => (
-  <div className="flex flex-wrap items-center gap-1 [&_.eq-btn2]:!whitespace-normal [&_.eq-btn2]:!px-2 [&_.eq-btn2]:text-left">
+  <div className="flex flex-col items-start gap-2 [&_.eq-btn2]:whitespace-nowrap">
     {onOpenCutting && (
       <button
         type="button"
-        className="eq-btn2 font-semibold"
+        className="eq-btn2 !border-transparent !bg-tint font-semibold"
         onClick={onOpenCutting}
         disabled={busy}
         title={cuttingInPlace ? 'Open the cutting lengths and drums of this cable' : undefined}
@@ -61,6 +66,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
         <Scissors className="h-3.5 w-3.5" aria-hidden /> Cutting &amp; Drums
       </button>
     )}
+    <div className="flex flex-wrap items-center gap-2">
     {onTogglePacking && <TechQuotePackingButton line={line} disabled={busy} onToggle={onTogglePacking} />}
     {laggingToggle}
     {onTogglePacking && packingError && (
@@ -69,6 +75,18 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
       </p>
     )}
     <RowMenu label={`More for line ${line.lineNumber}`}>
+      {onToggleDrums && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ROW_MENU_ITEM}
+          aria-expanded={drumsOpen}
+          aria-label={`${drumsOpen ? 'Hide' : 'Show'} drums of line ${line.lineNumber}`}
+          onClick={onToggleDrums}
+        >
+          <Eye className="h-3.5 w-3.5" /> {drumsOpen ? 'Hide each drum' : 'Show each drum'}
+        </button>
+      )}
       {line.technicalOffer && (
         <button type="button" role="menuitem" className={ROW_MENU_ITEM} title="Download the technical offer (TDS)" aria-label={`Download TDS of line ${line.lineNumber}`} onClick={() => onDownloadTds(line)}>
           <Download className="h-3.5 w-3.5" /> TDS
@@ -153,5 +171,6 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
         </button>
       )}
     </RowMenu>
+    </div>
   </div>
 );

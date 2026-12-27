@@ -114,6 +114,7 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
         </p>
       )}
 
+      <div className="[&_.pilot-tab]:!rounded-none">
       <PilotTabs
         label="Quotation sections"
         activeId={tab}
@@ -126,6 +127,7 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
           { id: 'history', label: 'History', testId: 'techquote-pilot-tab-history' },
         ]}
       />
+      </div>
 
       <div className="min-w-0 space-y-3" role="tabpanel" data-testid={`techquote-pilot-panel-${tab}`}>
         {tab === 'cables' && <TechQuoteCablesTab page={page} pilot />}

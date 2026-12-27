@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, BarChart3, Check, Clock, Inbox, RefreshCw, User, Users } from 'lucide-react';
+import { AlertTriangle, BarChart3, Check, Clock, Inbox, RotateCw, User, Users } from 'lucide-react';
 import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { useAuth } from '../../context/AuthContext';
 import { ErrorState } from '../ui/ErrorState';
@@ -119,7 +119,7 @@ export const EngineerQuotationBox: React.FC<{
             <>
               {followUp}
               <button type="button" className="eq-btn2" onClick={() => void refreshAll()}>
-                <RefreshCw className="h-4 w-4" aria-hidden /> Refresh
+                <RotateCw className="h-4 w-4" aria-hidden /> Refresh
               </button>
               <RowMenu label="More Technical Office pages">
                 {page.links.map((l) => (

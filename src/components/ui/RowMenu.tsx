@@ -14,7 +14,7 @@ export const RowMenu: React.FC<{
   label: string;
   children: React.ReactNode;
   /** Words on the button instead of the three dots. */
-  text?: string;
+  text?: React.ReactNode;
   testId?: string;
 }> = ({ label, children, text, testId }) => {
   const [at, setAt] = useState<React.CSSProperties | null>(null);

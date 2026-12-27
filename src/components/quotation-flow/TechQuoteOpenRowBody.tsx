@@ -35,8 +35,9 @@ export const TechQuoteOpenRowBody: React.FC<TechQuoteOpenRowBodyProps> = ({
 }) => (
   <>
     {/* One block as wide as the visible grid: a wide drum table scrolls inside it, and the row's Save and Cancel stay in view. */}
-    <div className="space-y-3 overflow-x-auto" style={{ width: 'calc(100cqw - 8rem)' }} data-testid="techquote-open-row-body">
-      <div className="grid grid-cols-1 gap-3 border border-line bg-brand-surface p-2.5 md:grid-cols-2">
+    <div className="space-y-3 overflow-x-auto" style={{ width: 'calc(100cqw - 1.5rem)' }} data-testid="techquote-open-row-body">
+      <div className="rounded-panel border border-line bg-white p-4">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className="block text-[12px] font-semibold text-slate-600">
           Description 2
           <div className="mt-1">
@@ -68,7 +69,12 @@ export const TechQuoteOpenRowBody: React.FC<TechQuoteOpenRowBodyProps> = ({
           </div>
         </label>
       </div>
-      {packing && cutting && <TechQuotePackingWindow line={line} token={cutting.token} inquiryId={cutting.inquiryId} canEdit={canEdit} control={packing} />}
+      {packing && cutting && (
+        <div className="mt-3 border-t border-line pt-3">
+          <TechQuotePackingWindow line={line} token={cutting.token} inquiryId={cutting.inquiryId} canEdit={canEdit} control={packing} />
+        </div>
+      )}
+      </div>
       <TechQuoteDrumRows line={line} drums={drums} />
       {renderLineExtra?.(line)}
     </div>

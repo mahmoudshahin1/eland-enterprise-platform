@@ -1,6 +1,6 @@
 import React from 'react';
 import { Modal } from '../ui/Modal';
-import { Plus, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, HelpCircle, MoreHorizontal, Plus, RefreshCw, Search } from 'lucide-react';
 import { quotationFlowApi, type RecalculateLineResult } from '../../services/quotationFlowApiService';
 import { cableLibraryApi } from '../../services/cableLibraryApiService';
 import { CombinedOfferPanel } from './CombinedOfferPanel';
@@ -11,6 +11,7 @@ import { TechQuoteCableGrid } from './TechQuoteCableGrid';
 import { TechQuoteLaggingAlarms } from './TechQuoteLaggingAlarms';
 import { TechQuoteLineCablePanel } from './TechQuoteLineCablePanel';
 import { TechQuoteRematchAll } from './TechQuoteRematchAll';
+import { missingTdsNote } from './TechQuoteHelpers';
 import { DownloadAllSheetsButton } from './DownloadAllSheetsButton';
 import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import type { TechQuotationPage } from './useTechQuotationPage';
@@ -42,6 +43,8 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
             <h2 className="font-bold text-ink">Cables</h2>
             {pilot && <p className="text-[12px] text-muted">Every line needs a cable and saved Cutting &amp; Drums before Release. The TDS is optional.</p>}
           </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <span
             className={`rounded-chip px-2.5 py-0.5 text-[12px] font-semibold tabular-nums ${tds.complete ? 'bg-success-50 text-success-600' : 'bg-tint text-brand-500'}`}
             data-testid="techquote-tds-counter"
@@ -49,10 +52,8 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           >
             TDS {tds.done} of {tds.total}
           </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
           {canEdit && !addingCable && (
-            <button type="button" className={`${secondary} inline-flex items-center gap-1`} onClick={() => setAddingCable(true)} data-testid="techquote-open-add-cable">
+            <button type="button" className={`${secondary} inline-flex items-center gap-1 !border-transparent !bg-tint`} onClick={() => setAddingCable(true)} data-testid="techquote-open-add-cable">
               <Plus className="h-3.5 w-3.5" /> Add cable
             </button>
           )}
@@ -63,7 +64,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           )}
           <DownloadAllSheetsButton token={token} inquiryId={detail.inquiryId} lines={technical.lines} zipName={`${detail.inquiryNumber}-V${detail.versionNo}-TDS-and-sheets.zip`} onError={setOpError} />
           {canEdit && (
-            <RowMenu label="More cable actions" text="More">
+            <RowMenu label="More cable actions" text={<><MoreHorizontal className="h-4 w-4" aria-hidden /> More <ChevronDown className="h-4 w-4" aria-hidden /></>}>
               <button
                 type="button"
                 role="menuitem"
@@ -279,10 +280,17 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
         }
       />
   );
+  const tdsNote = missingTdsNote(tds, page.urgentApproved);
   if (pilot) {
     // The design's order: what stops a release, the Cables card with its table, then the combined offer beside the proposals.
     return (
       <>
+        {tdsNote && detail.availableActions.includes('release') && (
+          <p className="flex items-center gap-3 rounded-panel bg-tint px-5 py-4 text-[13px] text-ink" data-testid="techquote-missing-tds-note">
+            <HelpCircle className="h-4 w-4 flex-none text-brand-500" aria-hidden />
+            {tdsNote}
+          </p>
+        )}
         {alarms}
         <section className="eq-panel space-y-3 px-4 py-4" aria-label="Cables">
           {header}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronRight, Clock, Paperclip } from 'lucide-react';
+import { ChevronRight, Clock, LayoutGrid, Paperclip } from 'lucide-react';
 import { Card } from '../ui/pilot/Card';
 import { ReadOnlyBanner } from '../ui/pilot/ReadOnlyBanner';
 import { StatusPill } from '../ui/pilot/StatusPill';
@@ -10,6 +10,7 @@ import { techQuoteFactRows } from './TechQuoteFactRows';
 import { TechQuoteStageStrip } from './TechQuotePanels';
 import { WorkflowButton } from './WorkflowButton';
 import { LateBadge } from './LateBadge';
+import { Badge } from '../ui/Badge';
 import { TechQuoteLaggingSwitch } from './TechQuoteLaggingSwitch';
 import { classificationLabel, pilotStatusTone, timeInStageText } from './techQuotePilotModel';
 import type { TechQuotationPage } from './useTechQuotationPage';
@@ -48,11 +49,17 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <StatusPill tone="info">
+              <LayoutGrid className="mr-1 inline h-3 w-3" aria-hidden />
               <span data-testid="techquote-pilot-classification">{classificationLabel(detail)}</span>
             </StatusPill>
             <StatusPill tone={pilotStatusTone(detail.toStatus)}>
               <span data-testid="techquote-pilot-status">{detail.toStatusLabel}</span>
             </StatusPill>
+            {detail.priority === 'URGENT' && (
+              <Badge tone="approved">
+                <Clock className="h-3 w-3" aria-hidden /> Urgent
+              </Badge>
+            )}
             {detail.late && (
               <StatusPill tone="critical">
                 <LateBadge late lateDepartment={detail.lateDepartment} bare />
@@ -79,7 +86,10 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
 
       <Card className="space-y-3">
         <h2 className="text-[14px] font-bold">Where the quotation is</h2>
-        <TechQuoteStageStrip stage={detail.stage} toStatus={detail.toStatus} since={detail.stageEnteredAt} wide />
+        <TechQuoteStageStrip stage={detail.stage} toStatus={detail.toStatus} since={detail.stageEnteredAt} sent={facts.sent.at} wide />
+        <p className="text-[13px] text-ink">
+          Technical Office {detail.counters.technicalOfficeWorkingDays.toFixed(1)} of {detail.counters.technicalOfficeDueDays} working days.
+        </p>
       </Card>
 
       {children}
@@ -145,7 +155,7 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
 
       <Card className="space-y-3">
         {page.technical.lagging && (
-          <div className="flex flex-wrap items-center gap-3 [&_input]:relative [&_input]:h-5 [&_input]:w-9 [&_input]:cursor-pointer [&_input]:appearance-none [&_input]:rounded-full [&_input]:bg-line [&_input]:before:absolute [&_input]:before:left-0.5 [&_input]:before:top-0.5 [&_input]:before:h-4 [&_input]:before:w-4 [&_input]:before:rounded-full [&_input]:before:bg-white [&_input]:before:shadow [&_input:checked]:bg-brand-500 [&_input:checked]:before:translate-x-4">
+          <div className="[&>p]:pl-12 [&_[data-testid=techquote-lagging-quotation-box]_label]:gap-3 [&_[data-testid=techquote-lagging-quotation-box]_label]:text-[14px] [&_[data-testid=techquote-lagging-quotation-box]_label]:text-ink [&_input]:relative [&_input]:h-5 [&_input]:w-9 [&_input]:cursor-pointer [&_input]:appearance-none [&_input]:rounded-full [&_input]:bg-line [&_input]:before:absolute [&_input]:before:left-0.5 [&_input]:before:top-0.5 [&_input]:before:h-4 [&_input]:before:w-4 [&_input]:before:rounded-full [&_input]:before:bg-white [&_input]:before:shadow [&_input:checked]:bg-brand-500 [&_input:checked]:before:translate-x-4">
             <TechQuoteLaggingSwitch page={page} />
             <p className="text-[12px] text-muted">For the whole quotation, drums only. A cable or a drum can differ below it. The engineer who holds the quotation or a Technical Office manager changes it.</p>
           </div>

@@ -4,8 +4,8 @@ import type { QuotationFlowDetail, TechnicalQuotation } from '../../services/quo
 import { PriorityBadge } from './FlowBits';
 import { techQuoteHeaderFacts } from './TechQuoteHeaderModel';
 
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : null);
-const day = (isoDate: string) => new Date(`${isoDate}T12:00:00Z`).toLocaleDateString(undefined, { dateStyle: 'medium' });
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }) : null);
+const day = (isoDate: string) => new Date(`${isoDate}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /**
  * The facts of a Sales quotation at the top of the Technical Office page (who sent it and when, customer, destination,

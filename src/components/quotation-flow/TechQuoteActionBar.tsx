@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Send, ShoppingCart } from 'lucide-react';
+import { ChevronDown, Clock, MoreHorizontal, Send, ShoppingCart } from 'lucide-react';
 import { ACTION_LABEL, type FlowAction } from '../../services/quotationFlowApiService';
 import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import { FlowActionDialog } from './FlowActionDialog';
@@ -18,7 +18,7 @@ const UNDER_MORE: FlowAction[] = ['delegate', 'return_to_box', 'return_to_sales'
  */
 export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>> = (input) => {
   const { tds } = input;
-  const { groups, run, running, error, releaseBlocked, tdsNote, dialogProps } = useTechQuoteDecisions({ ...input, group: pilotActionGroups });
+  const { groups, run, running, error, releaseBlocked, dialogProps } = useTechQuoteDecisions({ ...input, group: pilotActionGroups });
 
   const button = (action: FlowAction, kind: 'primary' | 'secondary' | 'danger', inMenu = false) => {
     const blocked = action === 'release' ? releaseBlocked : null;
@@ -73,7 +73,7 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
           {groups.primary && button(groups.primary, 'primary')}
           {shown.map((a) => button(a, kindOf(a)))}
           {menu.length > 0 && (
-            <RowMenu label="More steps" text="More">
+            <RowMenu label="More steps" text={<><MoreHorizontal className="h-4 w-4" aria-hidden /> More <ChevronDown className="h-4 w-4" aria-hidden /></>}>
               {menu.map((a) => button(a, kindOf(a), true))}
             </RowMenu>
           )}
@@ -82,11 +82,6 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
       {releaseOpen && releaseBlocked && (
         <p className="text-[12px] text-right" style={{ color: 'var(--pilot-warning)' }}>
           {releaseBlocked}
-        </p>
-      )}
-      {tdsNote && releaseOpen && (
-        <p className="text-[12px] text-right max-w-[420px]" style={{ color: 'var(--pilot-fg-subtle)' }} data-testid="techquote-missing-tds-note">
-          {tdsNote}
         </p>
       )}
       {error && (
