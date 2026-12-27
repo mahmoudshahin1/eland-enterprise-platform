@@ -394,7 +394,20 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
         </p>
       )}
       {cutting && cuttingLine && (
-        <Modal open onClose={closeCutting} title={`Cutting and drums of line ${cuttingLine.lineNumber}`} widthClassName="max-w-6xl" keepOnOutsidePress>
+        <Modal
+          open
+          onClose={closeCutting}
+          title={
+            <>
+              Cutting Length and Drum Selection
+              <span className="block text-[13px] font-normal text-muted">
+                {[`Line ${cuttingLine.lineNumber}`, cuttingLine.description, cuttingLine.diameterMm != null ? `Ø ${cuttingLine.diameterMm} mm` : null, cuttingLine.weightKgPerKm != null ? `${cuttingLine.weightKgPerKm.toLocaleString('en-US')} kg/km` : null].filter(Boolean).join(' · ')}
+              </span>
+            </>
+          }
+          widthClassName="max-w-[1180px]"
+          keepOnOutsidePress
+        >
           <TechQuoteCuttingRow
             key={cuttingLine.id}
             token={cutting.token}

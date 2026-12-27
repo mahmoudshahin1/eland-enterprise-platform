@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Check, RotateCw } from 'lucide-react';
 import type { DrumMasterRecord } from '../../types';
 import { DrumSelectionWorkflowPanel, type DrumPlanControl } from '../common/DrumSelectionWorkflowPanel';
 import type { DrumScheduleRow } from '../common/DrumCuttingScheduleTable';
-import { CUTTING_LENGTH_AND_DRUM_SELECTION_TITLE } from '../inquiry-quotation/InquiryCuttingDrumSelectionModal';
 import { NoticeDialog } from '../ui/NoticeDialog';
 import { flowErrorMessage, quotationFlowApi, type TechnicalLine, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { formatMetres, lineTolerance } from './TechQuoteHelpers';
@@ -340,22 +339,24 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         // Escape leaves as Cancel does: the grid asks first when something is unsaved.
         if (e.key === 'Escape' && !e.defaultPrevented) onRequestClose();
       }}
-      className="space-y-3 border border-line bg-white p-3 text-xs" data-testid="techquote-cutting-row" data-line-id={line.id} aria-label={`Cutting and drums of line ${line.lineNumber}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-display text-[13px] font-bold text-ink">
-          {CUTTING_LENGTH_AND_DRUM_SELECTION_TITLE} <span className="font-normal text-slate-500">· line {line.lineNumber}</span>
-        </h4>
-        {dirty && (
-          <span className="border border-accent-500 px-1.5 py-0.5 text-[12px] font-semibold text-accent-700" role="status" data-testid="techquote-cutting-unsaved">
-            Unsaved changes
-          </span>
-        )}
-        {!dirty && savedNote && (
-          <span className="border border-green-600 px-1.5 py-0.5 text-[12px] font-semibold text-green-700" role="status" data-testid="techquote-cutting-saved">
-            Saved
-          </span>
-        )}
-      </div>
+      className="space-y-3 bg-white text-xs" data-testid="techquote-cutting-row" data-line-id={line.id} aria-label={`Cutting and drums of line ${line.lineNumber}`}>
+      {/* The window's header shows the title; screen readers and this section keep it too. */}
+      <h4 className="sr-only">Cutting Length and Drum Selection · line {line.lineNumber}</h4>
+
+      {(dirty || savedNote) && (
+        <div>
+          {dirty && (
+            <span className="rounded-chip bg-near-tint px-2.5 py-0.5 text-[12px] font-semibold text-near" role="status" data-testid="techquote-cutting-unsaved">
+              • Unsaved changes
+            </span>
+          )}
+          {!dirty && savedNote && (
+            <span className="rounded-chip bg-success-50 px-2.5 py-0.5 text-[12px] font-semibold text-success-600" role="status" data-testid="techquote-cutting-saved">
+              Saved
+            </span>
+          )}
+        </div>
+      )}
 
       {!canEdit && (
         <p className="border border-line bg-brand-surface px-3 py-2 text-[12px] font-semibold text-ink" role="status" data-testid="techquote-cutting-readonly">
@@ -461,6 +462,23 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
         <span className="text-[12px] text-slate-500">Required {formatMetres(requiredM)} · tolerance +{tolerance.plusPercent} % / −{tolerance.minusPercent} %</span>
         <div className="flex flex-wrap items-center gap-2">
+          {canEdit && (
+            <>
+              <button type="button" className="eq-btn inline-flex items-center gap-1" onClick={onSave} disabled={frozen} data-testid="techquote-save-cutting">
+                <Check className="h-4 w-4" aria-hidden /> {busy ? 'Saving…' : 'Save'}
+              </button>
+              <button
+                type="button"
+                className="eq-btn2 inline-flex items-center gap-1"
+                onClick={chooseAutomatically}
+                disabled={frozen || !engineering.diameterMm || !engineering.weightKgPerKm}
+                title="Choose the drums from the Drum Master for the required length (replaces the drum lines)"
+                data-testid="techquote-suggest"
+              >
+                <RotateCw className="h-4 w-4" aria-hidden /> Choose drums automatically
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="eq-btn2"
@@ -474,23 +492,6 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
           <button type="button" className="eq-btn2" onClick={onRequestClose} disabled={busy} data-testid="techquote-cutting-cancel">
             {canEdit ? 'Cancel' : 'Close'}
           </button>
-          {canEdit && (
-            <>
-              <button
-                type="button"
-                className="eq-btn2 inline-flex items-center gap-1"
-                onClick={chooseAutomatically}
-                disabled={frozen || !engineering.diameterMm || !engineering.weightKgPerKm}
-                title="Choose the drums from the Drum Master for the required length (replaces the drum lines)"
-                data-testid="techquote-suggest"
-              >
-                <Sparkles className="h-3.5 w-3.5" /> Choose drums automatically
-              </button>
-              <button type="button" className="eq-btn" onClick={onSave} disabled={frozen} data-testid="techquote-save-cutting">
-                {busy ? 'Saving…' : 'Save'}
-              </button>
-            </>
-          )}
         </div>
       </div>
 
@@ -498,6 +499,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
         <NoticeDialog
           open
           tone="warning"
+          plain
           testId="drum-mismatch"
           title={short ? `${formatMetres(diff)} of cable is not on a drum yet` : `The drums hold ${formatMetres(-diff)} more than the required length`}
           message={
@@ -518,8 +520,8 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
           selectedChoice={choice}
           onChoiceChange={(id) => setChoice(id as 'distribute' | 'total')}
           actions={[
-            { id: 'back', label: 'Keep editing', variant: 'secondary' },
             { id: 'ok', label: 'OK, fix it and save', variant: 'primary' },
+            { id: 'back', label: 'Keep editing', variant: 'secondary' },
           ]}
           onAction={(id) => void resolveMismatch(id)}
           onClose={() => setMismatch(null)}

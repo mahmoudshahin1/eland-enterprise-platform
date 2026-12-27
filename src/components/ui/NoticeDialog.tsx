@@ -37,6 +37,8 @@ export interface NoticeDialogProps {
   autoCloseMs?: number;
   busy?: boolean;
   testId?: string;
+  /** The design's plain question: the title and the choices, with no tone picture or label. */
+  plain?: boolean;
 }
 
 const TONE_STYLE: Record<NoticeTone, { icon: React.ElementType; ring: string; iconBg: string; bar: string; label: string }> = {
@@ -69,6 +71,7 @@ export const NoticeDialog: React.FC<NoticeDialogProps> = ({
   autoCloseMs,
   busy = false,
   testId = 'notice-dialog',
+  plain = false,
 }) => {
   const style = TONE_STYLE[tone];
   const Icon = style.icon;
@@ -107,14 +110,16 @@ export const NoticeDialog: React.FC<NoticeDialogProps> = ({
       <div
         role={tone === 'error' || tone === 'warning' ? 'alertdialog' : 'dialog'}
         aria-modal="true"
-        className={`relative w-full max-w-md bg-white border border-slate-200 border-t-4 ${style.ring} shadow-2xl animate-in fade-in zoom-in-95`}
+        className={`relative w-full bg-white shadow-2xl animate-in fade-in zoom-in-95 ${plain ? 'max-w-[500px] overflow-hidden rounded-dialog [&_label]:rounded-field' : `max-w-md border border-slate-200 border-t-4 ${style.ring}`}`}
       >
         <div className="flex gap-3 px-5 pt-5 pb-3">
-          <div className={`h-10 w-10 shrink-0 flex items-center justify-center rounded-full ${style.iconBg}`}>
-            <Icon className="h-5 w-5" />
-          </div>
+          {!plain && (
+            <div className={`h-10 w-10 shrink-0 flex items-center justify-center rounded-full ${style.iconBg}`}>
+              <Icon className="h-5 w-5" />
+            </div>
+          )}
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold text-slate-500">{style.label}</p>
+            {!plain && <p className="text-[11px] font-bold text-slate-500">{style.label}</p>}
             <h2 className="text-[15px] font-bold text-slate-900 font-display leading-snug">{title}</h2>
             {message ? (
               <div role="status" className="mt-1.5 text-[13px] leading-relaxed text-slate-700">

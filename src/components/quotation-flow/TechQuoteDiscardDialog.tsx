@@ -9,10 +9,10 @@ export const TechQuoteDiscardDialog: React.FC<{ lineNumber: number | string; onK
     title="Discard the unsaved changes?"
     footer={
       <>
-        <button type="button" className="eq-btn2" onClick={onKeep} data-testid="techquote-discard-keep">
+        <button type="button" className="eq-btn" onClick={onKeep} data-testid="techquote-discard-keep">
           Keep editing
         </button>
-        <button type="button" className="eq-btn border-red-700 bg-red-700 hover:bg-red-800" onClick={onDiscard} data-testid="techquote-discard-confirm">
+        <button type="button" className="eq-btn2 !border-transparent !text-late" onClick={onDiscard} data-testid="techquote-discard-confirm">
           Discard changes
         </button>
       </>
