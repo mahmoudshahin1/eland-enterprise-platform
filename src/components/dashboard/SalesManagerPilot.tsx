@@ -24,7 +24,7 @@ export const SalesKeyFigures: React.FC<{ d: SalesDashboardData; team: boolean; c
   const open = (key: ChipKey) => navigate(key === 'APPROVAL' ? salesListLink({ approval: true, team }) : salesListLink({ whereNow: key, team }));
   return (
     <Card data-testid="pilot-sales-chips">
-      <dl className="-my-2 divide-y divide-line text-[14px]">
+      <dl className="-my-2 divide-y divide-line text-[15px]">
         {CHIPS.filter((c) => team || !c.managerOnly).map((c) => (
           <div key={c.key} className="flex items-baseline justify-between gap-3 py-2.5" data-testid={`pilot-sales-chip-${c.key}`}>
             <dt className="min-w-0 break-words text-muted">
@@ -60,9 +60,9 @@ export const SalesRepCards: React.FC<{ d: SalesDashboardData; chip: ChipKey | nu
   return (
     <Card title={`Sales reps${chip ? ` (filtered: ${CHIPS.find((c) => c.key === chip)!.label})` : ''}`} subtitle="The team" data-testid="sales-reps">
       {reps.length === 0 ? (
-        <p className="text-[14px] text-muted">No Sales rep matches.</p>
+        <p className="text-[15px] text-muted">No Sales rep matches.</p>
       ) : (
-        <ul className="divide-y divide-line text-[14px]">
+        <ul className="divide-y divide-line text-[15px]">
           {reps.map((r) => (
             <li key={r.id} className="py-3 first:pt-0">
               <p className="flex items-baseline justify-between gap-3">

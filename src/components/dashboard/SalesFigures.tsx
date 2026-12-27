@@ -138,10 +138,10 @@ export const SalesOldest: React.FC<{ d: SalesDashboardData; elapsed?: boolean }>
   return (
     <section className="eq-panel eq-panel-pad min-w-0" aria-label="Oldest open" data-testid="sales-oldest">
       <h3 className="eq-h2 mb-3">Oldest open quotations</h3>
-      {d.oldest.length === 0 && <p className="text-[14px] text-muted">No quotation that was sent is still open.</p>}
+      {d.oldest.length === 0 && <p className="text-[15px] text-muted">No quotation that was sent is still open.</p>}
       <RowList label="Oldest open quotations">
         {d.oldest.map((o) => (
-          <Row key={o.inquiryId} tone={o.whereNow === SALES_WHERE_NOW_LABEL.RETURNED ? 'returned' : 'info'} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]">
+          <Row key={o.inquiryId} tone={o.whereNow === SALES_WHERE_NOW_LABEL.RETURNED ? 'returned' : 'info'} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
             <span className="min-w-0 flex-1 basis-[200px]">
               <RowNumber onClick={() => navigate(quotationFlowLinks.sales(o.inquiryId))}>{o.number}</RowNumber>
               <span className="block break-words text-[13px] text-muted">

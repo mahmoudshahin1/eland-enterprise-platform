@@ -11,8 +11,7 @@ import { quotationFlowLinks, type MarketRegion } from '../../../services/quotati
 import { BottleneckPanel } from '../../quotation-flow/BottleneckPanel';
 import { FlowActionDialog } from '../../quotation-flow/FlowActionDialog';
 import { ManagerCards, RegionProgressPanel } from '../../quotation-flow/ManagerDashboardParts';
-import { PERIOD_WORDS, engineerIncomingLink } from '../../quotation-flow/ManagerDashboardModel';
-import { ManagerEngineersPanel } from '../../quotation-flow/ManagerEngineersPanel';
+import { PERIOD_WORDS } from '../../quotation-flow/ManagerDashboardModel';
 import { ManagerTodayPanel } from '../../quotation-flow/ManagerTodayPanel';
 import { ManagerPilotFigures } from '../../quotation-flow/TechnicalOfficeManagerPilot';
 import { attentionLink, managerFollowLink, officeListLink, overviewLinkAccess } from '../dashboardLinks';
@@ -21,6 +20,7 @@ import { HomeHead, LookPage, LookPanel, MoreOnThisPage } from './LookParts';
 import { EngineersToday, LeftOfficeLine, ThreeParts, TimeInOffice } from './OfficeFlow';
 import { DaysGrid, NeedsYouNow } from './OfficeWork';
 import { StateCards } from './StateCards';
+import { PerformanceFold } from './PerformanceFold';
 import { DayAttention, DayTabs, DayWork, PeriodMenu, todayWords } from './TodayLook';
 
 /**
@@ -57,27 +57,27 @@ export const OfficeManagerLook: React.FC = () => {
 
   const inOffice = data?.insights.bottleneck.departments.find((d) => d.department === 'TECHNICAL_OFFICE')?.avgDaysPerQuotation ?? null;
 
-  const moreFigures = (
+  const otherFigures = (
     <>
         <ManagerPilotFigures dash={dash} period={period} />
         <ManagerCards summary={data?.summary ?? null} onOpen={navigate} />
         {data && (
           <>
             <ManagerTodayPanel today={data.today} forecast={data.insights.forecast} onOpen={navigate} />
-            <ManagerEngineersPanel
-              engineers={data.overview.engineers}
-              teams={data.overview.teams}
-              total={data.overview.total}
-              period={data.overview.period}
-              onEngineer={(id) => navigate(engineerIncomingLink(id))}
-              onFollow={(scope, id) => navigate(managerFollowLink(scope, id))}
-              onQuotation={openQuotation}
-            />
             <RegionProgressPanel part="meters" regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />
             <BottleneckPanel insights={data.insights} />
           </>
         )}
     </>
+  );
+
+  const moreFigures = data ? (
+    <PerformanceFold summary={data.summary} overview={data.overview} insights={data.insights} onOpen={navigate} onQuotation={openQuotation}>
+      {!isDay && attention && attention.length > 0 && <NeedsAttentionStrip items={attention} />}
+      {otherFigures}
+    </PerformanceFold>
+  ) : (
+    otherFigures
   );
 
   return (
@@ -158,7 +158,7 @@ export const OfficeManagerLook: React.FC = () => {
           <LeftOfficeLine left={f.left} period={period} onList={openList} />
           <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
             <NeedsYouNow groups={f.needs} onList={openList} onOpen={openQuotation} onAssign={setAssigning} />
-            <div className="min-w-0 space-y-5">
+            <div className="flex min-w-0 flex-col gap-5 [&>:last-child]:flex-1">
               <LookPanel title="Days with the office" sub="Working days, the limit is 3. The number is how many quotations.">
                 <DaysGrid columns={f.days} onOpen={openQuotation} onList={openList} />
               </LookPanel>
@@ -168,12 +168,11 @@ export const OfficeManagerLook: React.FC = () => {
           </div>
         </>
       )}
-      <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
         {f && <EngineersToday figures={f} onEngineer={(id) => navigate(managerFollowLink('engineer', id))} />}
         {data && <RegionProgressPanel part="table" title={`By region ${PERIOD_WORDS[period]}`} regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />}
       </div>
       <MoreOnThisPage title="Engineers’ performance and today’s forecast" sub="Counts by state, what will finish by 17:00, and each engineer’s open work, average days and on-time share">
-        {attention && attention.length > 0 && <NeedsAttentionStrip items={attention} />}
         {moreFigures}
       </MoreOnThisPage>
         </>

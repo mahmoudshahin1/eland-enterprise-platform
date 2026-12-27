@@ -36,7 +36,7 @@ export const SalesAttention: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
   return (
     <Card title="Needs attention" data-testid="needs-attention">
       {d.attention.length === 0 ? (
-        <p className="text-[14px] text-muted">Nothing needs attention right now.</p>
+        <p className="text-[15px] text-muted">Nothing needs attention right now.</p>
       ) : (
         <ul className="divide-y divide-line">
           {d.attention.map((a) => (
@@ -48,7 +48,7 @@ export const SalesAttention: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
                 </span>
                 <Picture name={PICTURE[a.key] ?? 'bell'} size={34} />
                 <span className="min-w-0 break-words">
-                  <span className="block text-[14px] font-semibold text-brand-500 group-hover:underline">{a.label}</span>
+                  <span className="block text-[15px] font-semibold text-brand-500 group-hover:underline">{a.label}</span>
                   <span className="block text-[13px] text-muted">
                     <span className="sr-only">· </span>
                     {a.detail}
@@ -77,7 +77,7 @@ export const SalesWhereNowCard: React.FC<{ d: SalesDashboardData }> = ({ d }) =>
       {rest.length > 0 && (
         <ul className="mt-4 flex flex-wrap gap-x-8 gap-y-2 border-t border-line pt-3">
           {rest.map((w) => (
-            <li key={w.key} className="flex items-center gap-2.5 text-[14px]">
+            <li key={w.key} className="flex items-center gap-2.5 text-[15px]">
               <Picture name={PICTURE[w.key]} size={30} />
               <button type="button" className="eq-link text-start" onClick={() => go(w.key)} aria-label={`${w.label}: ${w.count}. Show the list`}>
                 {w.label}
@@ -105,7 +105,7 @@ export const SalesRegionsCard: React.FC<{ d: SalesDashboardData }> = ({ d }) => 
       <ul className="divide-y divide-line">
         {regions.map((r) => (
           <li key={r.region} className="py-3.5 first:pt-0 last:pb-0" data-testid={`pilot-sales-region-${r.region}`}>
-            <p className="mb-2 flex items-baseline justify-between gap-3 text-[14px]">
+            <p className="mb-2 flex items-baseline justify-between gap-3 text-[15px]">
               <button type="button" className="eq-link min-w-0 break-words text-start text-[15px]" onClick={() => go('OPEN', r.region)}>
                 {r.label}
               </button>{' '}

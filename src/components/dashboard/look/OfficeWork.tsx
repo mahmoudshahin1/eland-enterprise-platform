@@ -27,11 +27,12 @@ export const NeedsYouNow: React.FC<{
   onAssign: (row: DashboardWorkRow) => void;
   children?: React.ReactNode;
 }> = ({ groups, onList, onOpen, onAssign, children }) => {
-  const some = groups.filter((g) => g.count > 0);
+  // A group whose quotations are all written above has no rows of its own and is not drawn.
+  const some = groups.filter((g) => g.count > 0 && g.rows.length > 0);
   const none = groups.filter((g) => g.count === 0);
   return (
     <LookPanel title="Needs you now" sub="Each quotation is written once, in its first group" testId="needs-you-now">
-      {some.length === 0 && <p className="text-[14px]">Nothing needs you right now.</p>}
+      {some.length === 0 && <p className="text-[15px]">Nothing needs you right now.</p>}
       <div className="space-y-5">
         {some.map((g) => {
           const look = GROUP[g.key] ?? GROUP.in_box;
@@ -51,13 +52,13 @@ export const NeedsYouNow: React.FC<{
                       <button type="button" className="eq-row-no hover:underline" onClick={() => onOpen(row.inquiryId)} title={`${row.number} V${row.versionNo}: ${row.statusLabel}`}>
                         {row.number}{row.versionNo > 1 ? ` V${row.versionNo}` : ''}
                       </button>
-                      <p className="truncate text-[14px] text-muted" title={row.customerName}>
+                      <p className="truncate text-[15px] text-muted" title={row.customerName}>
                         {row.customerName}
                         {row.urgent ? ' · Urgent' : ''}
                         {g.key !== 'late' && <LateBadge late={row.late} lateDepartment="TECHNICAL_OFFICE" />}
                       </p>
                     </div>
-                    <span className="truncate text-[14px] text-muted">{row.holderName ?? 'Nobody yet'}</span>
+                    <span className="truncate text-[15px] text-muted">{row.holderName ?? 'Nobody yet'}</span>
                     <span className="dl-age eq-need-age" title={workingDaysOfLimit(row.workingDays, row.dueWorkingDays)}>
                       {formatElapsed(row.ageMs)}
                       <span className="sr-only"> {workingDaysOfLimit(row.workingDays, row.dueWorkingDays)}</span>
@@ -103,11 +104,11 @@ export const DaysGrid: React.FC<{ columns: WorkColumn[]; onOpen: (inquiryId: str
         <section key={c.key} hidden={c.key !== on} className="mt-3 border-t border-line pt-3" aria-label={`${c.label}: ${c.count}`} data-testid={`day-${c.key}`}>
           <p className="flex items-baseline gap-2">
             {onList ? (
-              <button type="button" className="text-[14px] font-semibold text-ink hover:underline" onClick={() => onList(c.key)}>
+              <button type="button" className="text-[15px] font-semibold text-ink hover:underline" onClick={() => onList(c.key)}>
                 {c.label}
               </button>
             ) : (
-              <span className="text-[14px] font-semibold text-ink">{c.label}</span>
+              <span className="text-[15px] font-semibold text-ink">{c.label}</span>
             )}
             <span className="text-[13px] text-muted">{c.count} {c.count === 1 ? 'quotation' : 'quotations'}</span>
           </p>

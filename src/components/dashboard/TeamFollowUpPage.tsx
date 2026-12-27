@@ -111,7 +111,7 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
             <div className="min-w-0 space-y-5">
               {mine && (
                 <LookPanel title="Needs attention" testId="needs-attention">
-                  {attention.length === 0 && <p className="text-[14px] text-muted">Nothing needs attention right now.</p>}
+                  {attention.length === 0 && <p className="text-[15px] text-muted">Nothing needs attention right now.</p>}
                   <ul className="divide-y divide-line">
                     {attention.map((a) => (
                       <li key={a.key}>
@@ -121,7 +121,7 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="eq-attn-title">{(ownPage && MINE_WORDS[a.key]) || a.label}</span>
-                            <span className="block text-[14px] text-muted">{a.detail}</span>
+                            <span className="block text-[15px] text-muted">{a.detail}</span>
                           </span>
                           <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : undefined}>
                             {a.tone === 'warning' ? '• ' : ''}{a.count}

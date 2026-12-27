@@ -119,7 +119,7 @@
 [data-ui-pilot] .pilot-tab {
   padding: 10px 14px;
   margin-bottom: -1px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
   color: var(--pilot-fg-subtle);
@@ -171,7 +171,7 @@
   min-width: 0;
 }
 [data-ui-pilot] .dash-look .eq-panel { border-color: transparent; border-radius: 16px; }
-[data-ui-pilot] .dl-title { font-size: 16px; font-weight: 600; color: var(--dl-text); }
+[data-ui-pilot] .dl-title { font-size: 16.5px; font-weight: 650; color: var(--dl-text); }
 [data-ui-pilot] .dl-quiet { font-size: 13px; color: var(--dl-text-quiet); }
 [data-ui-pilot] .dl-link { color: var(--dl-blue); font-weight: 600; text-align: left; }
 [data-ui-pilot] .dl-link:hover { color: var(--dl-blue-deep); text-decoration: underline; }
@@ -189,7 +189,7 @@
   transition: box-shadow var(--pilot-motion-fast) var(--pilot-motion-ease);
 }
 [data-ui-pilot] button.dl-state:hover { box-shadow: var(--pilot-shadow-raised); }
-[data-ui-pilot] .dl-state-word { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+[data-ui-pilot] .dl-state-word { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; }
 [data-ui-pilot] .dl-state-count { font-size: 32px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 [data-ui-pilot] .dl-state-how { font-size: 13px; }
 
@@ -206,12 +206,15 @@
   border: 1px solid var(--dl-line);
   border-radius: 999px;
 }
+/* Assign and Reassign on a dashboard row, as drawn: 34px, 15px words; soft blue while nobody holds it. */
+[data-ui-pilot] .dl-btn.eq-need-btn { justify-content: center; min-height: 34px; font-size: 15px; border-color: var(--color-line-strong); }
+[data-ui-pilot] .dl-btn.eq-need-soft { background: var(--color-tint); border-color: transparent; }
 [data-ui-pilot] .dl-btn:hover:not(:disabled) { background: var(--dl-tint); border-color: var(--dl-blue); }
 [data-ui-pilot] .dl-btn:active:not(:disabled),
 [data-ui-pilot] .dl-btn[aria-pressed='true'] { color: #ffffff; background: var(--dl-blue-deep); border-color: var(--dl-blue-deep); }
 [data-ui-pilot] .dl-btn:disabled { opacity: 0.55; }
 
-[data-ui-pilot] .dl-row { padding: 10px 0; border-top: 1px solid var(--dl-line); font-size: 14px; }
+[data-ui-pilot] .dl-row { padding: 10px 0; border-top: 1px solid var(--dl-line); font-size: 15px; }
 [data-ui-pilot] .dl-row-late { background: var(--color-late-tint); }
 [data-ui-pilot] .dl-day { padding: 8px 10px; background: var(--dl-tint-neutral); border-top: 3px solid var(--dl-line); border-radius: 12px; min-width: 0; }
 [data-ui-pilot] .dl-day.dl-late { background: var(--dl-state-tint); border-top-color: var(--dl-state-mark); }
@@ -220,13 +223,13 @@
 [data-ui-pilot] .dl-in { background: var(--dl-in); }
 [data-ui-pilot] .dl-out { background: var(--dl-out); }
 
-[data-ui-pilot] .dl-table { width: 100%; font-size: 14px; border-collapse: collapse; }
+[data-ui-pilot] .dl-table { width: 100%; font-size: 15px; border-collapse: collapse; }
 [data-ui-pilot] .dl-table th { padding: 8px; font-size: 13px; font-weight: 600; text-align: left; color: var(--dl-text-quiet); }
 [data-ui-pilot] .dl-table td { padding: 10px 8px; border-top: 1px solid var(--dl-line); }
 [data-ui-pilot] .dl-table .dl-num { text-align: right; font-variant-numeric: tabular-nums; }
 [data-ui-pilot] .dl-table .dl-total td { font-weight: 700; background: var(--dl-tint); }
 
-[data-ui-pilot] .dl-more > summary { padding: 13px 18px; font-size: 14px; font-weight: 600; color: var(--dl-blue); cursor: pointer; }
+[data-ui-pilot] .dl-more > summary { padding: 13px 18px; font-size: 15px; font-weight: 600; color: var(--dl-blue); cursor: pointer; }
 [data-ui-pilot] .dl-more[open] > summary { border-bottom: 1px solid var(--dl-line); }
 
 [data-ui-pilot] .dash-look button:focus-visible,

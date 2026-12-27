@@ -34,12 +34,12 @@ export const SalesLook: React.FC<{ dash: ReturnType<typeof useSalesDashboard> }>
       }}
     >
       {d.regionCoverageWarning && (
-        <p role="alert" className="rounded-field bg-near-tint px-3.5 py-2.5 text-[14px] text-near" data-testid="region-coverage-warning">
+        <p role="alert" className="rounded-field bg-near-tint px-3.5 py-2.5 text-[15px] text-near" data-testid="region-coverage-warning">
           {d.regionCoverageWarning}
         </p>
       )}
       {d.noRegionAssigned ? (
-        <p className="text-[14px]" data-testid="sales-no-region">No region is assigned to you yet.</p>
+        <p className="text-[15px]" data-testid="sales-no-region">No region is assigned to you yet.</p>
       ) : (
         <>
           <StateCards

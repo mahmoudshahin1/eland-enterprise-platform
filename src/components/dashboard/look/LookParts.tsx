@@ -53,10 +53,10 @@ export const LookPage: React.FC<{
             {heading && (home ? <h1 className="eq-dash-title" data-testid={titleTestId}>{heading}</h1> : <h2 className="eq-dash-title" data-testid={titleTestId}>{heading}</h2>)}
             <p className="eq-dash-sub" aria-live="polite">{line}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 max-sm:w-full">
             {managerHead ? (
               <>
-                <span className="text-[14px] text-muted">{updated}</span>
+                <span className="text-[15px] text-muted">{updated}</span>
                 <button type="button" className="eq-dash-icon" onClick={onRefresh} disabled={loading} data-testid={refreshTestId} aria-label="Refresh" title="Refresh">
                   <NavIcon name="refresh" className={`h-[18px] w-[18px] ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
                 </button>
@@ -89,7 +89,7 @@ export const LookPanel: React.FC<{ title: string; hint?: string; sub?: string; t
     <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
       <div>
         <h3 className="dl-title">{title}</h3>
-        {sub && <p className="text-[14px] text-muted">{sub}</p>}
+        {sub && <p className="text-[15px] text-muted">{sub}</p>}
       </div>
       {actions ?? (hint && <span className="dl-quiet">{hint}</span>)}
     </div>

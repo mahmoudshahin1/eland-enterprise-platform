@@ -27,13 +27,13 @@ const CABLE_ITEMS = new Set(['myVip', 'cables']);
 const MineRow: React.FC<{ row: DashboardWorkRow; onOpen: (inquiryId: string) => void }> = ({ row, onOpen }) => {
   const tone = row.late ? 'late' : row.dueWorkingDays - row.workingDays <= 1 ? 'near' : 'ok';
   return (
-    <li className="eq-row eq-mine" data-tone={tone === 'near' ? 'warn' : tone} data-testid="work-row">
+    <li className="eq-row eq-mine max-sm:!flex-wrap" data-tone={tone === 'near' ? 'warn' : tone} data-testid="work-row">
       <span className="eq-icotile" aria-hidden><FileText className="h-[18px] w-[18px]" /></span>
       <div className="min-w-0 flex-1">
         <button type="button" className="dl-link eq-row-no" onClick={() => onOpen(row.inquiryId)}>
           {row.number}{row.versionNo > 1 ? ` V${row.versionNo}` : ''}
         </button>
-        <p className="truncate text-[14px] text-muted" title={row.customerName}>
+        <p className="truncate text-[15px] text-muted max-sm:whitespace-normal" title={row.customerName}>
           {row.customerName} · {row.statusLabel}
           {row.urgent ? ' · Urgent' : ''}
         </p>
@@ -64,12 +64,12 @@ const WorkCards: React.FC<{ stats: EngineerDashboard | null; onOpen: (card: Engi
   return (
     <section aria-label="Your work">
       <h2 className="mb-3 text-[16px] font-semibold text-ink">Your work</h2>
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" data-testid="to-box-counters">
+      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5" data-testid="to-box-counters">
         {cards.map(({ card, icon: Icon, label, value, note }) => (
           <article key={card} className="dl-panel eq-lift flex flex-col items-start p-5">
             <span className="eq-icotile" aria-hidden><Icon className="h-[18px] w-[18px]" /></span>
-            <h3 className="mt-3 text-[14px] font-semibold text-ink">{label}: <span className="tabular-nums">{value ?? '—'}</span></h3>
-            <p className="mt-1 min-h-[20px] text-[14px] text-muted">{note}</p>
+            <h3 className="mt-3 text-[15px] font-semibold text-ink">{label}: <span className="tabular-nums">{value ?? '—'}</span></h3>
+            <p className="mt-1 min-h-[20px] text-[15px] text-muted">{note}</p>
             <button type="button" className="eq-btn2 mt-3" onClick={() => onOpen(card)} aria-label={`Open list: ${label}`}>Open list</button>
           </article>
         ))}
@@ -120,7 +120,7 @@ export const EngineerLook: React.FC<{ stats: ReturnType<typeof useEngineerDashbo
         }}
         onOpen={openList}
       />
-      <div className="grid items-stretch gap-5 lg:grid-cols-[2fr_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-stretch gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-5">
           {f && (
             <>
@@ -132,11 +132,11 @@ export const EngineerLook: React.FC<{ stats: ReturnType<typeof useEngineerDashbo
               </div>
               <LookPanel title={`My quotations (${f.mine.length})`} testId="my-quotations">
                 {f.mine.length === 0 ? (
-                  <p className="text-[14px]">Nothing is with you now. The box has {f.inBox}.</p>
+                  <p className="text-[15px]">Nothing is with you now. The box has {f.inBox}.</p>
                 ) : byDay ? (
                   <DaysGrid columns={f.days} onOpen={openQuotation} />
                 ) : (
-                  <ul className="eq-rows">
+                  <ul className="eq-rows grid-cols-[minmax(0,1fr)]">
                     {f.mine.map((row) => (
                       <MineRow key={row.inquiryId} row={row} onOpen={openQuotation} />
                     ))}
@@ -182,7 +182,7 @@ export const EngineerLook: React.FC<{ stats: ReturnType<typeof useEngineerDashbo
         </div>
         {s && (
           <LookPanel title="Needs attention" testId="needs-attention">
-            {attention.length === 0 && <p className="text-[14px] text-muted">Nothing needs attention right now.</p>}
+            {attention.length === 0 && <p className="text-[15px] text-muted">Nothing needs attention right now.</p>}
             <ul className="divide-y divide-line">
               {attention.map((a) => {
                 const Icon = ATTENTION[a.key] ?? AlertTriangle;
@@ -192,7 +192,7 @@ export const EngineerLook: React.FC<{ stats: ReturnType<typeof useEngineerDashbo
                       <span className="eq-icotile" aria-hidden>{CABLE_ITEMS.has(a.key) ? <NavIcon name="cable" className="h-[18px] w-[18px]" /> : <Icon className="h-[18px] w-[18px]" />}</span>
                       <span className="min-w-0 flex-1">
                         <span className="eq-attn-title">{a.label}</span>
-                        <span className="block text-[14px] text-muted">{a.detail}</span>
+                        <span className="block text-[15px] text-muted">{a.detail}</span>
                       </span>
                       <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : undefined}>
                         {a.tone === 'warning' ? '• ' : ''}{a.count}

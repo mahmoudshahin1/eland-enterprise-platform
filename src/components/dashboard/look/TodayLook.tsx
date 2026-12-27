@@ -44,7 +44,7 @@ const ATTENTION_PICTURE: Record<string, PictureName> = {
 export const DayAttention: React.FC<{ items: Array<AttentionItem & { onPick?: () => void }> }> = ({ items }) => (
   <section className="dl-panel p-5" aria-label="Needs attention" data-testid="needs-attention">
     <h3 className="dl-title mb-2">Needs attention</h3>
-    {items.length === 0 && <p className="text-[14px] text-muted">Nothing needs attention right now.</p>}
+    {items.length === 0 && <p className="text-[15px] text-muted">Nothing needs attention right now.</p>}
     <ul className="divide-y divide-line">
       {items.map((a) => (
         <li key={a.key}>
@@ -52,7 +52,7 @@ export const DayAttention: React.FC<{ items: Array<AttentionItem & { onPick?: ()
             <Picture name={ATTENTION_PICTURE[a.key] ?? 'warn'} size={34} />
             <span className="min-w-0 flex-1">
               <span className="eq-attn-title">{a.label}</span>
-              <span className="block text-[14px] text-muted">{a.detail}</span>
+              <span className="block text-[15px] text-muted">{a.detail}</span>
             </span>
             <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : undefined}>
               {a.tone === 'warning' ? '• ' : ''}{a.count}
@@ -73,7 +73,7 @@ export const DayWork: React.FC<{
   onOpen: (inquiryId: string) => void;
   onAssign: (row: DashboardWorkRow) => void;
 }> = ({ groups, onList, onOpen, onAssign }) => {
-  const some = groups.filter((g) => g.count > 0);
+  const some = groups.filter((g) => g.count > 0 && g.rows.length > 0);
   const none = groups.filter((g) => g.count === 0);
   const left = some.filter((g) => g.key === 'late' || g.key === 'in_box');
   const card = (g: OfficeManagerFigures['needs'][number]) => {
@@ -86,7 +86,7 @@ export const DayWork: React.FC<{
             <button type="button" className="eq-need-title block" onClick={() => onList(g.key)}>
               {g.label} <span className="tabular-nums">({g.count})</span>
             </button>
-            <p className="text-[14px] text-muted">{g.detail}</p>
+            <p className="text-[15px] text-muted">{g.detail}</p>
             {g.count > g.rows.length && (
               <button type="button" className="eq-btn2 mt-1" onClick={() => onList(g.key)}>Show all {g.count}</button>
             )}
@@ -106,7 +106,7 @@ export const DayWork: React.FC<{
                   <button type="button" className="eq-row-no hover:underline" onClick={() => onOpen(row.inquiryId)} title={`${row.number} V${row.versionNo}: ${row.statusLabel}`}>
                     {row.number}{row.versionNo > 1 ? ` V${row.versionNo}` : ''}
                   </button>
-                  <p className="truncate text-[14px] text-muted">{row.customerName} · {row.holderName ?? 'Nobody yet'}{row.urgent ? ' · Urgent' : ''}</p>
+                  <p className="truncate text-[15px] text-muted">{row.customerName} · {row.holderName ?? 'Nobody yet'}{row.urgent ? ' · Urgent' : ''}</p>
                 </div>
                 <span className="eq-chip tabular-nums" data-tone={tone ?? 'ok'} title={workingDaysOfLimit(row.workingDays, row.dueWorkingDays)}>
                   {tone === 'near' ? '• ' : ''}{formatElapsed(row.ageMs)}
@@ -124,13 +124,13 @@ export const DayWork: React.FC<{
   return (
     <div data-testid="needs-you-now">
       <h3 className="dl-title">Needs you now</h3>
-      <p className="mb-3 text-[14px] text-muted">Each quotation is written once, in its first group</p>
+      <p className="mb-3 text-[15px] text-muted">Each quotation is written once, in its first group</p>
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="min-w-0 space-y-5">{left.map(card)}</div>
         <div className="min-w-0 space-y-5">
           {some.filter((g) => !left.includes(g)).map(card)}
           {none.length > 0 && (
-            <p className="flex items-center gap-3 rounded-panel bg-success-50 px-5 py-4 text-[14px] text-ink" data-testid="needs-nothing">
+            <p className="flex items-center gap-3 rounded-panel bg-success-50 px-5 py-4 text-[15px] text-ink" data-testid="needs-nothing">
               <Check className="h-[18px] w-[18px] text-success-500" aria-hidden /> Nothing in: {none.map((g) => g.label).join(', ')}.
             </p>
           )}

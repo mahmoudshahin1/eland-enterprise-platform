@@ -20,7 +20,7 @@ import { REGION_LABEL } from '../../domain/quotationFlow';
 const LinkFilter: React.FC<{ icon: LucideIcon; testId: string; text: string; onClear: () => void }> = ({ icon: Icon, testId, text, onClear }) => (
   <li className="flex flex-wrap items-center gap-3 py-2.5" data-testid={testId}>
     <span className="eq-icotile" aria-hidden><Icon className="h-[18px] w-[18px]" /></span>
-    <span className="min-w-0 flex-1 text-[14px] font-semibold text-ink">{text}</span>
+    <span className="min-w-0 flex-1 text-[15px] font-semibold text-ink">{text}</span>
     <button type="button" className="eq-btn2" onClick={onClear}>Clear</button>
   </li>
 );

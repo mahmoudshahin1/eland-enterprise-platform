@@ -42,7 +42,7 @@ export const ReceivedRingButton: React.FC<{ ring: ReceivedRing; onOpen: (link: s
   </button>
 );
 
-const Forecast: React.FC<{ forecast: TodayForecast }> = ({ forecast }) => {
+export const Forecast: React.FC<{ forecast: TodayForecast }> = ({ forecast }) => {
   const f = forecastState(forecast);
   if (f.kind !== 'pace') return <p>{f.text}</p>;
   return (

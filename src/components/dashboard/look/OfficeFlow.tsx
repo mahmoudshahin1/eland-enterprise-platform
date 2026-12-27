@@ -70,10 +70,10 @@ export const ThreeParts: React.FC<{ figures: OfficeManagerFigures; onList: (list
       </div>
       {gone.length > 0 && (
         <div className="mt-3 border-t border-line pt-3" data-testid="moves-where">
-          <p className="text-[14px] font-semibold text-ink">Where the {moves.wentOut} went</p>
+          <p className="text-[15px] font-semibold text-ink">Where the {moves.wentOut} went</p>
           <dl className="mt-1 grid grid-cols-2 gap-x-7">
             {gone.map((o) => (
-              <div key={o.key} className="flex justify-between gap-2 py-1 text-[14px]">
+              <div key={o.key} className="flex justify-between gap-2 py-1 text-[15px]">
                 <dt className="text-muted">{o.label}</dt>
                 <dd className="font-semibold tabular-nums text-ink">{moves.out[o.key]}</dd>
               </div>
@@ -89,10 +89,10 @@ export const ThreeParts: React.FC<{ figures: OfficeManagerFigures; onList: (list
 export const TimeInOffice: React.FC<{ days: number | null; range: number; split?: OfficeTimeSplit | null }> = ({ days, range, split }) => (
   <LookPanel title="Time in the Technical Office" sub={`Average for one quotation, last ${range} days, in working days`} testId="time-in-office">
     {days === null ? (
-      <p className="text-[14px] text-muted">Nothing measured yet.</p>
+      <p className="text-[15px] text-muted">Nothing measured yet.</p>
     ) : (
       <>
-        <p className="text-[14px] text-muted"><b className="text-[24px] font-semibold tabular-nums text-ink">{days.toFixed(1)}</b> of 3 working days</p>
+        <p className="text-[15px] text-muted"><b className="text-[24px] font-semibold tabular-nums text-ink">{days.toFixed(1)}</b> of 3 working days</p>
         <div className="mt-2 h-2 overflow-hidden rounded-full bg-brand-50" aria-hidden>
           {split ? (
             <span className="flex h-full" style={{ width: `${Math.min(100, (days / 3) * 100)}%` }}>

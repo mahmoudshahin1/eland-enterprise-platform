@@ -78,7 +78,7 @@ const WaitingList: React.FC<{ department: BoxDepartment; page: FlowPage; nowMs: 
   return (
     <section className="eq-panel p-4" aria-label={text.title} data-testid="home-waiting">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-[14px] font-semibold text-ink">
+        <h2 className="text-[15px] font-semibold text-ink">
           {text.title} <span className="font-normal text-slate-600">({page.total})</span>
         </h2>
         {page.total > page.rows.length && (

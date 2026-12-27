@@ -48,7 +48,7 @@ export const StateCards: React.FC<{
   /** Line icons on tinted tiles instead of the pictures. */
   tiles?: boolean;
 }> = ({ counts, how, onOpen, lead, order = DASHBOARD_STATES, tiles }) => (
-  <div className={`grid gap-5 ${lead ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-3'}`} data-testid="state-cards">
+  <div className={`grid gap-5 ${lead ? 'sm:grid-cols-2 xl:grid-cols-4' : `sm:grid-cols-3 ${tiles ? 'max-sm:grid-cols-2' : ''}`}`} data-testid="state-cards">
     {lead}
     {order.map((state) => {
       const count = counts ? counts[state] : null;

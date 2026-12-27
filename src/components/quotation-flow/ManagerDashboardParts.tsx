@@ -71,8 +71,8 @@ export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: Ov
   const words = PERIOD_WORDS[period];
   const meters = regionMeters(regions);
   return (
-    <div className={part ? 'min-w-0' : 'grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]'}>
-      {part !== 'meters' && <section className="eq-panel p-0" aria-label="Regions" data-testid="manager-regions">
+    <div className={part ? 'h-full min-w-0' : 'grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]'}>
+      {part !== 'meters' && <section className={`eq-panel p-0 ${part ? 'h-full' : ''}`} aria-label="Regions" data-testid="manager-regions">
         <header className="border-b border-line px-4 py-2.5">
           <h3 className="text-[16px] font-semibold text-ink">{title ?? `Regions: Sales quotations ${words}`}</h3>
         </header>

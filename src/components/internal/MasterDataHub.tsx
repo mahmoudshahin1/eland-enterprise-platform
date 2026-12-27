@@ -110,7 +110,7 @@ export const MasterDataHub: React.FC = () => {
     const wanted = searchParams.get('tab') as HubTab | null;
     if (wanted && isMasterDataSectionShown(wanted, roleCodes)) setTab(wanted);
   }, [searchParams]);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get('q') ?? '');
   const [importView, setImportView] = useState<'wizard' | 'legacy'>('wizard');
   /** An open import batch is a page of its own: it draws its own title, path and steps. */
   const [batchOpen, setBatchOpen] = useState(false);

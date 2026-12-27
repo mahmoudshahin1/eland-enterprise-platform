@@ -151,7 +151,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
             aria-label="Filter by state"
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value)}
-            className="rounded-btn border border-line-strong bg-white px-3.5 py-2 text-[14px] font-semibold"
+            className="rounded-btn border border-line-strong bg-white px-3.5 py-2 text-[15px] font-semibold"
           >
             <option value="ALL">All States ({requests.length})</option>
             {['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'CABLE_CREATED', 'RETURNED_TO_TO'].map((state) => (

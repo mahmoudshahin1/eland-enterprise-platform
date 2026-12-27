@@ -13,7 +13,7 @@ export const TechnicalOfficeKeyFacts: React.FC<{ facts: Parameters<typeof reques
         {rows.map((row) => (
           <div key={row.label} className="min-w-0">
             <dt className="text-[12px] font-semibold text-slate-500">{row.label}</dt>
-            <dd className="mt-0.5 break-words text-[14px] font-semibold text-slate-900">{row.value}</dd>
+            <dd className="mt-0.5 break-words text-[15px] font-semibold text-slate-900">{row.value}</dd>
           </div>
         ))}
       </dl>

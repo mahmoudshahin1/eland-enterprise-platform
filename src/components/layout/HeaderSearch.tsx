@@ -7,6 +7,7 @@ import { NavIcon } from './navIcons';
 
 type Row = { inquiryId?: string; quotationNumber?: string | null; inquiryNumber?: string | null; number?: string | null; customerName?: string | null };
 type Hit = { inquiryId: string; number: string; customer: string };
+type CableHit = { materialNumber: string; description: string };
 
 /** The list this user may search and where a hit of it opens. The server limits every list to what the user may see. */
 function sourceFor(roles: string[]): { url: string; link: (id: string) => string } | null {
@@ -20,12 +21,17 @@ function sourceFor(roles: string[]): { url: string; link: (id: string) => string
   return null;
 }
 
-/** The search of the header: quotations by number or customer, from the user's own list. */
+/**
+ * The search of the header: quotations by number or customer, from the user's own list; and cables by code or description,
+ * for a user who may open the cable library (Master Data).
+ */
 export const HeaderSearch: React.FC = () => {
-  const { currentUser, jwtToken } = useAuth();
+  const { currentUser, jwtToken, hasPermission } = useAuth();
   const navigate = useNavigate();
   const [text, setText] = useState('');
   const [hits, setHits] = useState<Hit[] | null>(null);
+  const [cables, setCables] = useState<CableHit[]>([]);
+  const findsCables = hasPermission('masterData');
   const box = useRef<HTMLDivElement>(null);
   const source = sourceFor([...(currentUser?.roles || []), currentUser?.role || ''].filter(Boolean));
   const url = source?.url;
@@ -34,6 +40,7 @@ export const HeaderSearch: React.FC = () => {
     const q = text.trim();
     if (q.length < 2 || !url || !jwtToken) {
       setHits(null);
+      setCables([]);
       return;
     }
     let cancelled = false;
@@ -46,9 +53,15 @@ export const HeaderSearch: React.FC = () => {
           setHits(rows.slice(0, 8).flatMap((r) => (r.inquiryId ? [{ inquiryId: r.inquiryId, number: r.quotationNumber || r.number || r.inquiryNumber || r.inquiryId, customer: r.customerName || '' }] : [])));
         })
         .catch(() => { if (!cancelled) setHits([]); });
+      if (findsCables) {
+        fetch(`/api/master-data/cables?pageSize=5&q=${encodeURIComponent(q)}`, { headers: { Authorization: `Bearer ${jwtToken}` } })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((body: { cables?: CableHit[] } | null) => { if (!cancelled) setCables((body?.cables ?? []).slice(0, 5)); })
+          .catch(() => { if (!cancelled) setCables([]); });
+      }
     }, 250);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [text, url, jwtToken]);
+  }, [text, url, jwtToken, findsCables]);
 
   useEffect(() => {
     const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setHits(null); };
@@ -67,7 +80,7 @@ export const HeaderSearch: React.FC = () => {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape') setText(''); }}
-          placeholder="Search quotations, customers"
+          placeholder={findsCables ? 'Search quotations, customers, cables' : 'Search quotations, customers'}
           className="w-full !border-0 bg-transparent p-0 text-[14px] text-ink outline-none"
         />
       </label>
@@ -83,6 +96,19 @@ export const HeaderSearch: React.FC = () => {
               >
                 <b className="whitespace-nowrap text-brand-500">{h.number}</b>
                 <span className="truncate text-muted">{h.customer}</span>
+              </button>
+            </li>
+          ))}
+          {cables.length > 0 && <li className="px-2.5 pt-2 text-[12px] font-semibold text-muted">Cables</li>}
+          {cables.map((c) => (
+            <li key={c.materialNumber}>
+              <button
+                type="button"
+                className="flex min-h-10 w-full items-center gap-2.5 rounded-field px-2.5 text-start hover:bg-tint"
+                onClick={() => { setText(''); setHits(null); navigate(`/internal/master-data?tab=cables&q=${encodeURIComponent(c.materialNumber)}`); }}
+              >
+                <b className="whitespace-nowrap text-brand-500">{c.materialNumber}</b>
+                <span className="truncate text-muted">{c.description}</span>
               </button>
             </li>
           ))}

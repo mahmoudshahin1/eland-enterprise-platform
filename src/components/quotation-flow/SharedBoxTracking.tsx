@@ -70,7 +70,7 @@ export function trackingFiltersFrom(params: URLSearchParams): SharedBoxFilters {
   };
 }
 
-const FIELD = 'block min-w-[9.5rem] rounded-btn border border-line-strong bg-white px-3.5 py-2 text-[14px] text-ink disabled:opacity-60';
+const FIELD = 'block min-w-[9.5rem] rounded-btn border border-line-strong bg-white px-3.5 py-2 text-[15px] text-ink disabled:opacity-60';
 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 

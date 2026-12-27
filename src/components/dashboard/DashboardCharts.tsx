@@ -53,14 +53,14 @@ export const ChartFrame: React.FC<{
       <header className="mb-3 flex items-baseline justify-between gap-2">
         <div>
           <h3 className="eq-h2">{title}</h3>
-          {line && <p className="text-[14px] text-muted">{line}</p>}
+          {line && <p className="text-[15px] text-muted">{line}</p>}
         </div>
         <button type="button" className={pill ? 'eq-btn2' : 'eq-link text-[13px]'} aria-pressed={table} onClick={() => setTable(!table)}>
           {table ? 'Show chart' : 'Show table'}
         </button>
       </header>
       {table ? (
-        <table className="w-full text-[14px]">
+        <table className="w-full text-[15px]">
           <thead>
             <tr className="text-left text-[13px] text-muted">
               <th className="py-1.5 font-medium">Item</th>
@@ -117,7 +117,7 @@ export const BarList: React.FC<{ data: ChartDatum[]; max?: number; testId?: stri
   return (
     <ul className="space-y-3" data-testid={testId}>
       {data.map((d, i) => (
-        <li key={d.key} className="text-[14px]">
+        <li key={d.key} className="text-[15px]">
           <span className="flex items-baseline justify-between gap-3">
             <span className="min-w-0 break-words font-medium text-ink">{d.label}</span>
             <span className="shrink-0 font-semibold tabular-nums text-ink">{d.shown ?? d.value}</span>
@@ -184,7 +184,7 @@ export const DoneMeter: React.FC<{ done: number; total: number; label: string; o
   const pct = total > 0 ? Math.round((done / total) * 100) : null;
   return (
     <div className="space-y-1" data-testid={testId}>
-      <div className="flex items-baseline justify-between text-[14px]">
+      <div className="flex items-baseline justify-between text-[15px]">
         <span className="font-medium text-ink">{label}</span>
         <span className="font-semibold tabular-nums text-ink">{pct == null ? 'Nothing yet' : `${pct}% done`}</span>
       </div>
@@ -276,7 +276,7 @@ export const Ring: React.FC<{ parts: ChartDatum[]; total: React.ReactNode; capti
           <b className="tabular-nums">{total}</b> <small>{caption}</small>
         </p>
       </div>
-      <ul className="min-w-[180px] flex-1 text-[14px]">
+      <ul className="min-w-[180px] flex-1 text-[15px]">
         {parts.map((p, i) => (
           <li key={p.key} className="flex min-h-10 items-center gap-2 border-t border-line first:border-t-0">
             <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: p.color ?? SERIES_COLORS[i] ?? OTHER_COLOR }} aria-hidden />
@@ -302,7 +302,7 @@ export const StageTiles: React.FC<{ stages: Array<ChartDatum & { late?: number }
       const style = { '--tile-colour': s.color ?? SERIES_COLORS[i] ?? OTHER_COLOR } as React.CSSProperties;
       const body = (
         <>
-          <span className="text-[14px] font-medium text-muted">{s.label}</span>{' '}
+          <span className="text-[15px] font-medium text-muted">{s.label}</span>{' '}
           <b className="text-[28px] font-bold leading-tight tabular-nums text-ink">{s.value}</b>{' '}
           {s.late ? <Badge tone="late">{s.late} late</Badge> : <span className="text-[13px] text-muted">{s.hint ?? 'None late'}</span>}
         </>
@@ -334,7 +334,7 @@ export function dayPage(days: number, allowed: number): '1' | '2' | '3' | 'l' {
 /** A calendar page with a number on it: "2 days", late in red. The words are always read out, the colour is not alone. */
 export const DayPage: React.FC<{ day: '1' | '2' | '3' | 'h' | 'l'; top: string; number: React.ReactNode; label: string }> = ({ day, top, number, label }) => (
   <span className="eq-day" data-day={day} role="img" aria-label={label}>
-    <img src={`/brand/pictures/day-${day}.webp`} alt="" width={98} height={98} loading="lazy" />
+    <img src={`/brand/pictures/day-${day}.webp`} alt="" width={98} height={98} />
     <i aria-hidden>{top}</i>
     <b aria-hidden>{number}</b>
   </span>

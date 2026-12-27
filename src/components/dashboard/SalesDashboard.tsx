@@ -31,7 +31,7 @@ export const SalesDashboard: React.FC = () => {
       attention={d ? d.attention.map((a) => ({ ...a, onPick: () => go(a.key) })) : null}
     >
       {d?.regionCoverageWarning && (
-        <p role="alert" className="rounded-field bg-near-tint px-3.5 py-2.5 text-[14px] text-near" data-testid="region-coverage-warning">
+        <p role="alert" className="rounded-field bg-near-tint px-3.5 py-2.5 text-[15px] text-near" data-testid="region-coverage-warning">
           {d.regionCoverageWarning}
         </p>
       )}

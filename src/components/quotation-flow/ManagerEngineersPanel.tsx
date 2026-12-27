@@ -18,7 +18,7 @@ const NUM = 'px-2 py-1.5 text-right tabular-nums';
 type OnFollow = (scope: FollowUpScope, id: string | null) => void;
 
 /** A team's row (its name opens the team's follow-up page; "No team" has none) or the whole office's. */
-const TotalsRow: React.FC<{ team: TeamOverviewRow; office?: boolean; onFollow: OnFollow; testId: string }> = ({ team, office = false, onFollow, testId }) => (
+const TotalsRow: React.FC<{ team: TeamOverviewRow; office?: boolean; onFollow: OnFollow; testId: string; flat?: boolean }> = ({ team, office = false, onFollow, testId, flat }) => (
   <tr className="border-t border-line bg-brand-surface font-semibold" data-testid={testId}>
     <td className="px-4 py-1.5 text-ink">
       {office || team.region ? (
@@ -32,8 +32,8 @@ const TotalsRow: React.FC<{ team: TeamOverviewRow; office?: boolean; onFollow: O
         </button>
       ) : (
         team.label
-      )}{' '}
-      <span className="font-normal text-slate-600">({countLabel(team.engineers, 'engineer')})</span>
+      )}
+      {!flat && <span className="font-normal text-slate-600"> ({countLabel(team.engineers, 'engineer')})</span>}
     </td>
     <td className="px-2 py-1.5" />
     <td className={NUM}>{team.open}</td>
@@ -44,7 +44,8 @@ const TotalsRow: React.FC<{ team: TeamOverviewRow; office?: boolean; onFollow: O
   </tr>
 );
 
-const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string) => void; onFollow: OnFollow; onQuotation: (inquiryId: string) => void }> = ({
+const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string) => void; onFollow: OnFollow; onQuotation: (inquiryId: string) => void; flat?: boolean }> = ({
+  flat,
   eng,
   onEngineer,
   onFollow,
@@ -53,8 +54,8 @@ const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string)
   const more = eng.current.length - SHOWN;
   return (
     <tr className="border-t border-line align-top" data-testid="manager-engineer-row">
-      <td className="py-1.5 pl-8 pr-4">
-        <button type="button" className="text-left font-semibold text-ink hover:underline" onClick={() => onFollow('engineer', eng.id)} title={`Follow-up of ${eng.name}`}>
+      <td className={flat ? '' : 'py-1.5 pl-8 pr-4'}>
+        <button type="button" className={flat ? 'dl-link' : 'text-left font-semibold text-ink hover:underline'} onClick={() => onFollow('engineer', eng.id)} title={`Follow-up of ${eng.name}`}>
           {eng.name}
         </button>
         {eng.isManager && <span className="ml-1 text-[11px] text-muted">(manager)</span>}
@@ -68,11 +69,11 @@ const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string)
               <button
                 key={q.inquiryId}
                 type="button"
-                className={`border px-1.5 text-[11px] hover:underline ${q.late ? 'border-late text-red-700' : 'border-line text-brand-500'}`}
+                className={flat ? `font-semibold hover:underline ${q.late ? 'text-red-700' : 'text-brand-500'}` : `border px-1.5 text-[11px] hover:underline ${q.late ? 'border-late text-red-700' : 'border-line text-brand-500'}`}
                 onClick={() => onQuotation(q.inquiryId)}
                 title={`${q.number} V${q.versionNo}: ${q.statusLabel}, ${q.days.toFixed(1)} working days${q.late ? ' (late)' : ''}`}
               >
-                {q.number} V{q.versionNo}
+                {q.number}{flat && q.versionNo === 1 ? '' : ` V${q.versionNo}`}
               </button>
             ))}
             {more > 0 && (
@@ -107,15 +108,17 @@ export const ManagerEngineersPanel: React.FC<{
   /** A follow-up page: an engineer, a team or the whole office. */
   onFollow: OnFollow;
   onQuotation: (inquiryId: string) => void;
-}> = ({ engineers, teams, total, period, onEngineer, onFollow, onQuotation }) => {
+  /** One row for each engineer and one for the office, without the team rows. */
+  flat?: boolean;
+}> = ({ engineers, teams, total, period, onEngineer, onFollow, onQuotation, flat }) => {
   const words = PERIOD_WORDS[period];
   return (
-    <section className="eq-panel p-0" aria-label="Engineers" data-testid="manager-engineers">
-      <header className="border-b border-line px-4 py-2.5">
-        <h3 className="text-[14px] font-semibold text-ink">Engineers: work now and performance {words}</h3>
+    <section className={flat ? '' : 'eq-panel p-0'} aria-label="Engineers" data-testid="manager-engineers">
+      <header className={flat ? 'mb-2' : 'border-b border-line px-4 py-2.5'}>
+        <h3 className={flat ? 'dl-title' : 'text-[14px] font-semibold text-ink'}>Engineers: work now and performance {words}</h3>
       </header>
       <div className="overflow-x-auto">
-        <table className="w-full text-[12px]">
+        <table className={flat ? 'dl-table' : 'w-full text-[12px]'}>
           <thead>
             <tr className="text-left text-slate-600">
               <th className="px-4 py-1.5 font-normal">Engineer</th>
@@ -128,7 +131,8 @@ export const ManagerEngineersPanel: React.FC<{
             </tr>
           </thead>
           <tbody>
-            {teams
+            {flat && engineers.map((eng) => <EngineerRow flat key={eng.id} eng={eng} onEngineer={onEngineer} onFollow={onFollow} onQuotation={onQuotation} />)}
+            {!flat && teams
               .filter((t) => t.engineers > 0)
               .map((team) => (
                 <React.Fragment key={team.region ?? 'none'}>
@@ -140,7 +144,7 @@ export const ManagerEngineersPanel: React.FC<{
                     ))}
                 </React.Fragment>
               ))}
-            <TotalsRow team={total} office onFollow={onFollow} testId="manager-office-row" />
+            <TotalsRow flat={flat} team={flat ? { ...total, label: 'The office' } : total} office onFollow={onFollow} testId="manager-office-row" />
           </tbody>
         </table>
       </div>

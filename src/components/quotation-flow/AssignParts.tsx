@@ -176,7 +176,7 @@ export const AssignDialog: React.FC<{
       title={
         <>
           Assign {row.number}
-          <span className="block text-[14px] font-normal text-muted">
+          <span className="block text-[15px] font-normal text-muted">
             {row.kind === 'VIP' ? `${row.requestIds.length} VIP cable ${row.requestIds.length === 1 ? 'request' : 'requests'} of ${row.customerName}` : `Sales quotation of ${row.customerName}`}
           </span>
         </>
@@ -215,7 +215,7 @@ export const AssignDialog: React.FC<{
                 <label className={`flex cursor-pointer items-start gap-3 rounded-panel border px-3 py-2.5 ${picked === c.id ? 'border-brand-500 bg-tint' : 'border-line'}`} data-testid="assign-engineer-choice">
                   <input type="radio" name="assign-engineer" className="mt-0.5 h-4 w-4" value={c.id} checked={picked === c.id} onChange={() => setPicked(c.id)} />
                   <span className="flex-1">
-                    <span className="block text-[14px] font-semibold text-ink">
+                    <span className="block text-[15px] font-semibold text-ink">
                       {c.name}
                       {c.teamName && ` · ${c.teamName.replace(/^Technical Office:\s*/, '')}`}
                     </span>
@@ -233,7 +233,7 @@ export const AssignDialog: React.FC<{
         {row.kind === 'SALES' && (
           <label className="block font-semibold text-ink">
             Note to the engineer (optional)
-            <textarea className="mt-1 w-full rounded-panel border border-line-strong p-2.5 text-[14px] font-normal text-ink" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
+            <textarea className="mt-1 w-full rounded-panel border border-line-strong p-2.5 text-[15px] font-normal text-ink" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
           </label>
         )}
       </div>

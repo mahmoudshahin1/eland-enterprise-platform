@@ -53,7 +53,7 @@ export const NowCards: React.FC<{ page: FollowUpPage; onPick: (card: NowCard) =>
 export const OldestOpen: React.FC<{ page: FollowUpPage; onOpenQuotation: (inquiryId: string) => void }> = ({ page, onOpenQuotation }) => (
   <LookPanel title={page.scope === 'engineer' ? 'Oldest open' : 'Now: oldest open'} testId="follow-oldest">
     {page.now.oldest.length === 0 ? (
-      <p className="text-[14px] text-muted">Nothing is open.</p>
+      <p className="text-[15px] text-muted">Nothing is open.</p>
     ) : (
       <ul className="eq-rows">
         {page.now.oldest.map((o) => {
@@ -63,7 +63,7 @@ export const OldestOpen: React.FC<{ page: FollowUpPage; onOpenQuotation: (inquir
               <span className="eq-icotile" aria-hidden><FileText className="h-[18px] w-[18px]" /></span>
               <div className="min-w-0 flex-1">
                 <button type="button" className="dl-link eq-row-no" onClick={() => onOpenQuotation(o.inquiryId)}>{o.number}</button>
-                <p className="truncate text-[14px] text-muted">
+                <p className="truncate text-[15px] text-muted">
                   {o.customerName} · {o.statusLabel}
                   {o.holderName && page.scope !== 'engineer' ? ` · ${o.holderName}` : ''}
                 </p>
@@ -83,7 +83,7 @@ export const OldestOpen: React.FC<{ page: FollowUpPage; onOpenQuotation: (inquir
 const Figures: React.FC<{ rows: Array<[string, React.ReactNode, string?]> }> = ({ rows }) => (
   <dl>
     {rows.map(([label, value, note]) => (
-      <div key={label} className="flex justify-between gap-4 py-1.5 text-[14px]">
+      <div key={label} className="flex justify-between gap-4 py-1.5 text-[15px]">
         <dt className="text-muted">{label}</dt>
         <dd className="text-right tabular-nums">
           <span className="block font-semibold text-ink">{value}</span>
@@ -215,7 +215,7 @@ export const TimeQualitySection: React.FC<{ page: FollowUpPage }> = ({ page }) =
             ['Versions per quotation', page.quality.versionsPerQuotation ?? '—', 'Of the quotations finished'],
           ]}
         />
-        <div className="flex flex-wrap items-center justify-between gap-3 py-1.5 text-[14px]" data-testid="follow-reuse">
+        <div className="flex flex-wrap items-center justify-between gap-3 py-1.5 text-[15px]" data-testid="follow-reuse">
           <span className="text-muted">Reuse: cables matched to the Cable Master ({pct(reusePct)})</span>
           <span className="flex items-center gap-2.5">
             <span className="h-2 w-20 overflow-hidden rounded-full bg-brand-50" aria-hidden>
@@ -287,7 +287,7 @@ export const TeamsSection: React.FC<{ page: FollowUpPage; onOpenTeam: (region: s
     <section className="space-y-4" aria-label="Team against team" data-testid="follow-teams">
       <div>
         <h3 className="dl-title">Team against team</h3>
-        <p className="text-[14px] text-muted">This month</p>
+        <p className="text-[15px] text-muted">This month</p>
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <ChartFrame pill title="Finished this month per team" rows={page.teams.map((t) => ({ label: t.label, value: t.finishedMonth }))}>
