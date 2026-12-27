@@ -55,11 +55,11 @@ export const OldestOpen: React.FC<{ page: FollowUpPage; onOpenQuotation: (inquir
     {page.now.oldest.length === 0 ? (
       <p className="text-[15px] text-muted">Nothing is open.</p>
     ) : (
-      <ul className="eq-rows">
+      <ul className="eq-rows grid-cols-1">
         {page.now.oldest.map((o) => {
           const tone = o.late ? 'late' : TECHNICAL_OFFICE_DUE_WORKING_DAYS - o.days <= 1 ? 'near' : 'ok';
           return (
-            <li key={o.inquiryId} className="eq-row eq-mine" data-tone={tone}>
+            <li key={o.inquiryId} className="eq-row eq-mine dl-row-stack" data-tone={tone}>
               <span className="eq-icotile" aria-hidden><FileText className="h-[18px] w-[18px]" /></span>
               <div className="min-w-0 flex-1">
                 <button type="button" className="dl-link eq-row-no" onClick={() => onOpenQuotation(o.inquiryId)}>{o.number}</button>
