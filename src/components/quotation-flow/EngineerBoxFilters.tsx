@@ -34,7 +34,7 @@ export const EngineerBoxSearch: React.FC<Props & { withStatus?: boolean }> = ({ 
   const { text, setText, submit, clear } = useTyped({ value, onChange });
   return (
     <form className="flex flex-wrap items-center gap-2" role="search" onSubmit={submit} data-testid="to-filters">
-      <label className="relative w-full max-w-[320px]">
+      <label className="relative w-full max-w-[350px]">
         <span className="sr-only">Search</span>
         <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
         <input
@@ -55,10 +55,10 @@ export const EngineerBoxSearch: React.FC<Props & { withStatus?: boolean }> = ({ 
         </label>
       )}
       <div className="flex items-center gap-2 md:ml-auto">
-        <button type="submit" className="eq-btn2">
+        <button type="submit" className="eq-btn2 !font-medium !text-ink">
           <Search className="h-4 w-4" aria-hidden /> Search
         </button>
-        <button type="button" className="eq-btn2" onClick={clear}>
+        <button type="button" className="eq-btn2 !font-medium !text-ink" onClick={clear}>
           Clear
         </button>
       </div>

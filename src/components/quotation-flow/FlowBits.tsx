@@ -117,9 +117,9 @@ export const Pager: React.FC<{ page: number; pageSize: number; total: number; on
         {pages < all && <span className="ml-2 text-[12px] text-warning-700" data-testid="pager-narrow">Showing the first {pages} pages: narrow the filter to see the rest.</span>}
       </span>
       <div className="flex gap-2">
-        <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
+        <Button variant="secondary" size="sm" className="!text-muted !bg-brand-50 !border-line" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
         <span className="self-center tabular-nums">Page {page} of {pages}</span>
-        <Button variant="secondary" size="sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
+        <Button variant="secondary" size="sm" className="!text-muted !bg-brand-50 !border-line" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</Button>
       </div>
     </div>
   );

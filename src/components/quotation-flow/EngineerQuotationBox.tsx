@@ -136,7 +136,7 @@ export const EngineerQuotationBox: React.FC<{
       {stats.error && <ErrorState title="The counts could not be loaded" message={stats.error} next="Press Refresh to try again." />}
       {actions.banner}
 
-      <div className="grid grid-cols-2 gap-5 max-md:gap-3 md:grid-cols-3 xl:grid-cols-6 max-md:[&_.eq-stat-icon]:hidden [&_.eq-stat-icon]:!h-9 [&_.eq-stat-icon]:!w-9 [&_.eq-stat-icon]:!rounded-[10px] [&>div]:!border-transparent [&>div]:cursor-pointer [&>div]:relative [&_.eq-link]:hidden [&_.eq-stat-value]:after:absolute [&_.eq-stat-value]:after:inset-0" data-testid="to-box-counters">
+      <div className="grid grid-cols-2 gap-5 max-md:gap-3 md:grid-cols-3 xl:grid-cols-6 max-md:[&_.eq-stat-icon]:hidden max-md:[&_.eq-stat]:!grid-cols-1 [&_.eq-stat-icon]:!h-9 [&_.eq-stat-icon]:!w-9 [&_.eq-stat-icon]:!rounded-[10px] [&>div]:!border-transparent [&>div]:cursor-pointer [&>div]:relative [&_.eq-link]:hidden [&_.eq-stat-value]:after:absolute [&_.eq-stat-value]:after:inset-0" data-testid="to-box-counters">
         <DashboardStatCard {...open_('inBox')} icon={TrayIcon} tone="info" label="In the box" value={s?.inBox ?? '—'} subtitle={s && s.urgentInBox > 0 ? <span>{s.urgentInBox} urgent</span> : undefined} />
         <DashboardStatCard {...open_('myWork')} icon={User} tone="done" label="My work" value={s?.myWork ?? '—'} subtitle={s ? <span>{s.mineInProgress} in progress · {s.mineAtProcurement} at Procurement</span> : undefined} />
         <DashboardStatCard {...open_('onHold')} icon={Clock} tone="honey" label="On hold" value={s?.onHold ?? '—'} subtitle={s ? <span>Mine: {s.mineOnHold}</span> : undefined} />

@@ -48,12 +48,12 @@ export const EngineerBoxTable: React.FC<{
   return (
     <div data-testid={testId}>
       <div className="overflow-x-auto px-3 pb-2.5">
-        <table className="eq-table eq-table-rows w-full [&_th]:!whitespace-normal max-md:!block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:!mb-2 max-md:[&_tr]:block max-md:[&_tbody_td]:!flex max-md:[&_tbody_td]:justify-between max-md:[&_tbody_td]:gap-3 max-md:[&_tbody_td]:!rounded-none max-md:[&_tbody_td]:!border-y-0 max-md:[&_tbody_td]:!border-r max-md:[&_tbody_td]:!py-1 max-md:[&_tbody_td]:!pr-3 max-md:[&_tbody_td]:text-right max-md:[&_tbody_td]:!border-l-4 max-md:[&_tbody_td]:!border-l-[var(--row-colour)] max-md:[&_tbody_td]:!pl-3 max-md:[&_tbody_td:not([data-label])]:justify-center max-md:[&_td[data-label]]:before:text-left max-md:[&_td[data-label]]:before:text-muted max-md:[&_td[data-label]]:before:content-[attr(data-label)]">
+        <table className="eq-table eq-table-rows w-full [&_th]:!whitespace-normal max-md:!block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:!mb-2 max-md:[&_tr]:block max-md:[&_tbody_td]:!flex max-md:[&_tbody_td]:justify-between max-md:[&_tbody_td]:gap-3 max-md:[&_tbody_td]:!rounded-none max-md:[&_tbody_td]:!border-y-0 max-md:[&_tbody_td]:!border-r max-md:[&_tbody_td]:!h-auto max-md:[&_tbody_td]:!py-1 max-md:[&_tbody_td:first-child]:!border-t max-md:[&_tbody_td:last-child]:!border-b max-md:[&_tbody_td]:!pr-3 max-md:[&_tbody_td]:text-right max-md:[&_tbody_td]:!border-l-4 max-md:[&_tbody_td]:!border-l-[var(--row-colour)] max-md:[&_tbody_td]:!pl-3 max-md:[&_tbody_td:not([data-label])]:justify-center max-md:[&_td[data-label]]:before:text-left max-md:[&_td[data-label]]:before:text-muted max-md:[&_td[data-label]]:before:content-[attr(data-label)]">
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr>
               {heads.map((h, i) => (
-                <th key={h} className={i === heads.length - 1 ? 'text-right' : 'text-left'}>{h}</th>
+                <th key={h} className="text-left">{h}</th>
               ))}
             </tr>
           </thead>
@@ -116,10 +116,10 @@ export const EngineerBoxTable: React.FC<{
                     <td data-label="TO days / total" className="tabular-nums">
                       <Two top={days(row.counters.technicalOfficeWorkingDays)} under={`Total ${days(row.counters.totalWorkingDays)}`} />
                     </td>
-                    <td className="text-right" data-row-click="ignore">
+                    <td className="text-left" data-row-click="ignore">
                       <span className="inline-flex items-center justify-end gap-1.5 max-md:w-full max-md:[&>button]:flex-1 max-md:[&>button]:justify-center">
                         {canTake ? (
-                          <button type="button" className="eq-btn2 whitespace-nowrap !border-transparent !bg-tint" disabled={take.takingId !== null} title={`Take ${name}`} aria-label={`Take ${name}`} onClick={() => take.onTake(row)}>
+                          <button type="button" className="eq-btn2 !min-h-[34px] whitespace-nowrap !border-transparent !bg-tint" disabled={take.takingId !== null} title={`Take ${name}`} aria-label={`Take ${name}`} onClick={() => take.onTake(row)}>
                             <Check className="h-4 w-4" aria-hidden /> {take.takingId === row.inquiryId ? 'Taking…' : 'Take'}
                           </button>
                         ) : (
