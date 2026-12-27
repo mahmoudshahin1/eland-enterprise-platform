@@ -27,7 +27,7 @@ const CABLE_ITEMS = new Set(['myVip', 'cables']);
 const MineRow: React.FC<{ row: DashboardWorkRow; onOpen: (inquiryId: string) => void }> = ({ row, onOpen }) => {
   const tone = row.late ? 'late' : row.dueWorkingDays - row.workingDays <= 1 ? 'near' : 'ok';
   return (
-    <li className="eq-row eq-mine" data-tone={tone} data-testid="work-row">
+    <li className="eq-row eq-mine" data-tone={tone === 'near' ? 'warn' : tone} data-testid="work-row">
       <span className="eq-icotile" aria-hidden><FileText className="h-[18px] w-[18px]" /></span>
       <div className="min-w-0 flex-1">
         <button type="button" className="dl-link eq-row-no" onClick={() => onOpen(row.inquiryId)}>

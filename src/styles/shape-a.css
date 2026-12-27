@@ -189,6 +189,7 @@
   .eq-icotile[data-tone="late"] { background: var(--color-late-tint); color: var(--color-late); }
   li.eq-row.eq-mine { display: flex; align-items: center; gap: 12px; }
   .eq-mine[data-tone="ok"] .eq-row-no { color: var(--color-success-500); }
+  .eq-mine[data-tone="warn"] .eq-row-no { color: var(--color-near-mark); }
   .eq-chip[data-tone="late"] { background: var(--color-late-tint); color: var(--color-late); }
   .eq-chip[data-tone="near"] { background: var(--color-near-tint); color: var(--color-near); }
   .eq-chip[data-tone="ok"] { background: #e3f4ec; color: var(--color-success-500); }
@@ -311,4 +312,5 @@
 .eq-filterbar :is(input[type="search"], select) { border-radius: var(--radius-btn); min-height: 36px; padding-inline: 14px; }
 [data-ui-pilot] .dash-look .eq-mine[data-tone="late"] .eq-row-no { color: var(--color-late); }
 [data-ui-pilot] .dash-look .eq-mine[data-tone="near"] .eq-row-no { color: var(--color-near); }
+[data-ui-pilot] .dash-look .eq-mine[data-tone="warn"] .eq-row-no { color: var(--color-near-mark); }
 [data-ui-pilot] .dash-look .eq-mine[data-tone="ok"] .eq-row-no { color: var(--color-success-500); }

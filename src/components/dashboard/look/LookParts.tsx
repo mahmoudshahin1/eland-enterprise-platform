@@ -23,6 +23,9 @@ export const LookPage: React.FC<{
   title?: string;
   note?: string;
   testId: string;
+  titleTestId?: string;
+  /** The way here, above the title. */
+  crumbs?: React.ReactNode;
   generatedAt?: string | null;
   nowMs: number;
   loading: boolean;
@@ -35,7 +38,7 @@ export const LookPage: React.FC<{
   /** The manager's head, as drawn: "Updated", a round refresh, the actions, then the home button. */
   managerHead?: boolean;
   children: React.ReactNode;
-}> = ({ title, note, testId, generatedAt, nowMs, loading, errors, onRefresh, refreshTestId, attention, actions, managerHead, children }) => {
+}> = ({ title, note, testId, titleTestId, crumbs, generatedAt, nowMs, loading, errors, onRefresh, refreshTestId, attention, actions, managerHead, children }) => {
   const home = React.useContext(HomeHead);
   const failed = [...new Set(errors.filter((e): e is string => Boolean(e)))];
   const updated = generatedAt ? `Updated ${agoText(generatedAt, nowMs)}` : loading ? 'Loading…' : 'Not loaded yet';
@@ -46,7 +49,8 @@ export const LookPage: React.FC<{
       <div className="dash-look space-y-5" data-testid={testId}>
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            {heading && (home ? <h1 className="eq-dash-title">{heading}</h1> : <h2 className="eq-dash-title">{heading}</h2>)}
+            {crumbs && <nav className="eq-crumbs" aria-label="Where you are">{crumbs}</nav>}
+            {heading && (home ? <h1 className="eq-dash-title" data-testid={titleTestId}>{heading}</h1> : <h2 className="eq-dash-title" data-testid={titleTestId}>{heading}</h2>)}
             <p className="eq-dash-sub" aria-live="polite">{line}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">

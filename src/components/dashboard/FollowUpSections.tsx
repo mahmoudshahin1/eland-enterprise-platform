@@ -1,209 +1,327 @@
 /**
- * The sections of a team follow-up page (item 32): now, output, time, quality, SLA, reuse, load
- * balance and the team comparison. Numbers come from the server; nothing is worked out here.
+ * The sections of a team follow-up page (item 32), in the look of the approved design: now, output, time, quality, SLA, reuse, load
+ * balance and the team comparison. Numbers come from the server; nothing is worked out here but their wording.
  */
 import React from 'react';
+import { AlertTriangle, Clock, FileText, type LucideIcon } from 'lucide-react';
+import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
 import type { FollowUpLoadRow, FollowUpPage } from '../../services/technicalOfficeDashboardApiService';
-import { DashboardStatCard } from '../common/DashboardStatCard';
-import { BarList, ChartFrame, ColumnTrend, DoneMeter } from './DashboardCharts';
-import { formatWorkingDays } from '../../utils/plainCounts';
+import { NavIcon } from '../layout/navIcons';
+import { BarList, ChartFrame } from './DashboardCharts';
+import { LookPanel } from './look/LookParts';
+import { FigureCard } from './look/StateCards';
 
 const pct = (v: number | null) => (v == null ? '—' : `${v}%`);
 const num = (v: number | null, unit: string) => (v == null ? '—' : `${v} ${unit}`);
-
-export const FollowSection: React.FC<{ title: string; note?: string; children: React.ReactNode; testId?: string }> = ({ title, note, children, testId }) => (
-  <section className="space-y-2" aria-label={title} data-testid={testId}>
-    <h3 className="text-[15px] font-semibold text-ink">
-      {title}
-      {note && <span className="ml-2 text-[12px] font-normal text-slate-600">{note}</span>}
-    </h3>
-    {children}
-  </section>
-);
-
-const Grid: React.FC<{ children: React.ReactNode }> = ({ children }) => <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{children}</div>;
+const one = (v: number | null) => (v == null ? '—' : v.toFixed(1));
 
 export type NowCard = 'open' | 'inProgress' | 'onHold' | 'atProcurement' | 'inBox' | 'late' | 'nearLimit' | 'vipOpen';
 
-export const NowSection: React.FC<{ page: FollowUpPage; onPick: (card: NowCard) => void; onOpenQuotation: (inquiryId: string) => void }> = ({ page, onPick, onOpenQuotation }) => {
+const Glyph: React.FC<{ icon: LucideIcon }> = ({ icon: Icon }) => <Icon aria-hidden />;
+
+/** The six figures of now; each opens the list it counts. `alerts`: the cards also carry the ids of the attention strip they replace. */
+export const NowCards: React.FC<{ page: FollowUpPage; onPick: (card: NowCard) => void; alerts: boolean }> = ({ page, onPick, alerts }) => {
   const n = page.now;
-  const card = (key: NowCard, label: string, value: number, subtitle?: string) => (
-    <DashboardStatCard key={key} size="compact" label={label} value={value} subtitle={subtitle} onViewAll={() => onPick(key)} viewAllLabel="Show" />
+  const card = (key: NowCard, label: string, value: number, note: string, tone: string, icon: React.ReactNode) => (
+    <FigureCard
+      key={key}
+      tile={<span className="eq-stat-icon" aria-hidden>{icon}</span>}
+      tone={tone}
+      label={label}
+      value={value}
+      note={note}
+      onOpen={() => onPick(key)}
+      ariaLabel={`${label}: ${value}. Show the list`}
+      testId={alerts && (key === 'late' || key === 'nearLimit' || key === 'inBox') ? `attention-${key}` : `follow-now-${key}`}
+    />
   );
   return (
-    <FollowSection title="Now" testId="follow-now">
-      <Grid>
-        {card('open', 'Open now', n.open, `${n.inProgress} in progress`)}
-        {card('onHold', 'On hold', n.onHold)}
-        {card('atProcurement', 'At Procurement', n.atProcurement)}
-        {page.scope !== 'engineer' ? card('inBox', 'In the box', n.inBox, 'Nobody took it yet') : !page.ownRegions && card('vipOpen', 'VIP requests', n.vipOpen, 'One per inquiry')}
-        {card('late', 'Late', n.late, 'Over 3 working days')}
-        {card('nearLimit', 'Close to the limit', n.nearLimit, 'Within a working day')}
-        {page.scope !== 'engineer' && !page.ownRegions && card('vipOpen', 'VIP requests', n.vipOpen, 'One per inquiry')}
-      </Grid>
-      {n.oldest.length > 0 && (
-        <div className="eq-panel p-3">
-          <h4 className="mb-1 text-[13px] font-semibold text-ink">Oldest open</h4>
-          <ul className="divide-y divide-line text-[13px]">
-            {n.oldest.map((o) => (
-              <li key={o.inquiryId} className="flex flex-wrap items-center gap-2 py-1">
-                <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => onOpenQuotation(o.inquiryId)}>
-                  {o.number}
-                </button>
-                <span className="text-slate-700">{o.customerName}</span>
-                <span className="text-slate-500">{o.statusLabel}</span>
-                {o.holderName && page.scope !== 'engineer' && <span className="text-slate-500">· {o.holderName}</span>}
-                <span className={`ml-auto tabular-nums ${o.late ? 'font-semibold text-red-700' : 'text-slate-800'}`}>{formatWorkingDays(o.days)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </FollowSection>
+    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" data-testid="follow-now">
+      {card('open', 'Open now', n.open, `${n.inProgress} in progress`, 'info', <NavIcon name="inbox" />)}
+      {card('onHold', 'On hold', n.onHold, '', 'done', <Glyph icon={Clock} />)}
+      {card('atProcurement', 'At Procurement', n.atProcurement, '', 'honey', <NavIcon name="cart" />)}
+      {page.scope !== 'engineer'
+        ? card('inBox', 'In the box', n.inBox, 'Nobody took it yet', 'copper', <NavIcon name="inbox" />)
+        : !page.ownRegions && card('vipOpen', 'VIP requests', n.vipOpen, 'One per inquiry', 'copper', <NavIcon name="cable" />)}
+      {card('late', 'Late', n.late, 'Over 3 working days', 'late', <Glyph icon={AlertTriangle} />)}
+      {card('nearLimit', 'Close to the limit', n.nearLimit, 'Within a working day', 'near', <Glyph icon={Clock} />)}
+    </div>
   );
 };
 
+/** The oldest open quotations: a raised row each, coloured by how long it has waited. */
+export const OldestOpen: React.FC<{ page: FollowUpPage; onOpenQuotation: (inquiryId: string) => void }> = ({ page, onOpenQuotation }) => (
+  <LookPanel title={page.scope === 'engineer' ? 'Oldest open' : 'Now: oldest open'} testId="follow-oldest">
+    {page.now.oldest.length === 0 ? (
+      <p className="text-[14px] text-muted">Nothing is open.</p>
+    ) : (
+      <ul className="eq-rows">
+        {page.now.oldest.map((o) => {
+          const tone = o.late ? 'late' : TECHNICAL_OFFICE_DUE_WORKING_DAYS - o.days <= 1 ? 'near' : 'ok';
+          return (
+            <li key={o.inquiryId} className="eq-row eq-mine" data-tone={tone}>
+              <span className="eq-icotile" aria-hidden><FileText className="h-[18px] w-[18px]" /></span>
+              <div className="min-w-0 flex-1">
+                <button type="button" className="dl-link eq-row-no" onClick={() => onOpenQuotation(o.inquiryId)}>{o.number}</button>
+                <p className="truncate text-[14px] text-muted">
+                  {o.customerName} · {o.statusLabel}
+                  {o.holderName && page.scope !== 'engineer' ? ` · ${o.holderName}` : ''}
+                </p>
+              </div>
+              <span className="eq-chip tabular-nums" data-tone={tone} title={`${o.days} of ${TECHNICAL_OFFICE_DUE_WORKING_DAYS} working days`}>
+                {tone === 'near' ? '• ' : ''}{o.days.toFixed(1)} d
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    )}
+  </LookPanel>
+);
+
+/** A figure of a card: its words on the left; its number, and how it is counted, on the right. */
+const Figures: React.FC<{ rows: Array<[string, React.ReactNode, string?]> }> = ({ rows }) => (
+  <dl>
+    {rows.map(([label, value, note]) => (
+      <div key={label} className="flex justify-between gap-4 py-1.5 text-[14px]">
+        <dt className="text-muted">{label}</dt>
+        <dd className="text-right tabular-nums">
+          <span className="block font-semibold text-ink">{value}</span>
+          {note && <span className="block text-[12px] font-semibold text-ink">{note}</span>}
+        </dd>
+      </div>
+    ))}
+  </dl>
+);
+
+export const VipNow: React.FC<{ page: FollowUpPage; onPick: (card: NowCard) => void }> = ({ page, onPick }) => (
+  <LookPanel title="Now">
+    <Figures rows={[['VIP requests', <button type="button" className="hover:underline" data-testid="follow-now-vipOpen" onClick={() => onPick('vipOpen')}>{page.now.vipOpen}</button>, 'One per inquiry']]} />
+  </LookPanel>
+);
+
 /**
- * Output: today's number opens the list finished today (Done today). The week, month and daily average
+ * Output: today's row opens the list finished today (Done today). The week, month and daily average
  * are counts of rounds with no list of their own, so they are figures only.
  */
 export const OutputSection: React.FC<{ page: FollowUpPage; onOpenToday?: () => void }> = ({ page, onOpenToday }) => {
   const o = page.output;
-  const line = (c: FollowUpPage['output']['today']) => `${c.released} released · ${c.returned} returned · ${c.rejected} rejected`;
+  const average = o.trend.length ? Math.round((o.trend.reduce((n, d) => n + d.total, 0) / o.trend.length) * 10) / 10 : '—';
+  const row = (label: string, c: FollowUpPage['output']['today'], show?: () => void) => (
+    <tr>
+      <td className="font-semibold">{label}</td>
+      <td className="dl-num">{c.total}</td>
+      <td className="dl-num">{c.released}</td>
+      <td className="dl-num">{c.returned}</td>
+      <td className="dl-num">{c.rejected}</td>
+      <td className="dl-num">{show && <button type="button" className="eq-btn2" onClick={show}>Show</button>}</td>
+    </tr>
+  );
   return (
-    <FollowSection title="Output" note="Finished rounds: released, returned to Sales or rejected. Only today has a list." testId="follow-output">
-      <Grid>
-        <DashboardStatCard size="compact" label="Today" value={o.today.total} subtitle={line(o.today)} {...(onOpenToday ? { onViewAll: onOpenToday, viewAllLabel: 'Show' } : {})} />
-        <DashboardStatCard size="compact" label="This week (from Sunday)" value={o.week.total} subtitle={line(o.week)} />
-        <DashboardStatCard size="compact" label="This month" value={o.month.total} subtitle={line(o.month)} />
-        <DashboardStatCard size="compact" label="Average a working day" value={o.trend.length ? Math.round((o.trend.reduce((n, d) => n + d.total, 0) / o.trend.length) * 10) / 10 : '—'} subtitle="Last 20 working days" />
-      </Grid>
-      <ChartFrame title="Finished per working day (Sunday to Thursday)" rows={o.trend.map((d) => ({ label: d.day, value: d.total }))} testId="follow-trend">
-        <ColumnTrend data={o.trend} unit="finished" />
-      </ChartFrame>
-    </FollowSection>
+    <LookPanel title="Output" sub="Finished rounds: released, returned to Sales or rejected. Only today has a list." testId="follow-output">
+      <div className="overflow-x-auto">
+        <table className="dl-table">
+          <thead>
+            <tr>
+              <th>Period</th>
+              <th className="dl-num">Finished</th>
+              <th className="dl-num">released</th>
+              <th className="dl-num">returned</th>
+              <th className="dl-num">rejected</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {row('Today', o.today, onOpenToday)}
+            {row('This week (from Sunday)', o.week)}
+            {row('This month', o.month)}
+            <tr>
+              <td className="font-semibold">Average a working day</td>
+              <td className="dl-num">{average}</td>
+              <td colSpan={4} />
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </LookPanel>
   );
 };
 
-export const TimeQualitySection: React.FC<{ page: FollowUpPage }> = ({ page }) => (
-  <div className="grid gap-4 lg:grid-cols-2">
-    <FollowSection title="Time" note="Averages, figures only: working time, Sunday to Thursday, hold left out" testId="follow-time">
-      <div className="grid grid-cols-2 gap-3">
-        <DashboardStatCard size="compact" label="Time to take" value={num(page.time.avgHoursToTake, 'h')} subtitle="From the box to an engineer" />
-        <DashboardStatCard size="compact" label="Per quotation" value={num(page.time.avgWorkingDaysPerQuotation, 'days')} subtitle="Average this month" />
-        <DashboardStatCard size="compact" label="Per cable" value={num(page.time.avgWorkingHoursPerCable, 'h')} subtitle="Average this month" />
-        <DashboardStatCard size="compact" label="On hold this week" value={`${page.time.holdHoursThisWeek} h`} subtitle="Working hours held" />
-      </div>
-    </FollowSection>
-    <FollowSection title="Quality and SLA" note="This month, figures only" testId="follow-quality">
-      <div className="grid grid-cols-2 gap-3">
-        <DashboardStatCard size="compact" label="Right first time" value={pct(page.quality.rightFirstTimePct)} subtitle={`${page.quality.cameBack} of ${page.quality.releasedMonth} releases came back`} />
-        <DashboardStatCard size="compact" label="On time" value={pct(page.sla.onTimePct)} subtitle={`Late: ${pct(page.sla.latePct)} of ${page.sla.finishedMonth}`} />
-        <DashboardStatCard size="compact" label="Returned to Sales" value={page.quality.returnedToSales} subtitle={`${page.quality.rejected} rejected`} />
-        <DashboardStatCard size="compact" label="Versions per quotation" value={page.quality.versionsPerQuotation ?? '—'} subtitle="Of the quotations finished" />
-      </div>
-      <div className="eq-panel p-3">
-        <DoneMeter done={page.reuse.matched} total={page.reuse.cables} label={`Reuse: cables matched to the Cable Master (${pct(page.reuse.reusePct)})`} testId="follow-reuse" />
-      </div>
-    </FollowSection>
-  </div>
+const shortDay = (ymd: string, withMonth: boolean) =>
+  new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', ...(withMonth ? { month: 'short' } : {}), timeZone: 'UTC' });
+
+/** Finished per working day as a line over its area, a dot on each day. */
+const AreaTrend: React.FC<{ data: Array<{ day: string; total: number }> }> = ({ data }) => {
+  const top = Math.max(1, ...data.map((d) => d.total));
+  const x = (i: number) => 30 + (data.length > 1 ? (i * 690) / (data.length - 1) : 345);
+  const y = (v: number) => 100 - (v / top) * 86;
+  const line = data.map((d, i) => `${x(i)},${y(d.total)}`).join(' ');
+  return (
+    <svg viewBox="0 0 730 122" className="w-full" role="img" aria-label={data.map((d) => `${shortDay(d.day, true)}: ${d.total}`).join(', ')} data-testid="follow-trend-chart">
+      {[0, Math.round(top / 2), top].filter((v, i, all) => all.indexOf(v) === i).map((v) => (
+        <g key={v}>
+          <line x1="22" x2="724" y1={y(v)} y2={y(v)} stroke="var(--color-line)" />
+          <text x="18" y={y(v) + 3} textAnchor="end" fontSize="9" fill="var(--color-muted)">{v}</text>
+        </g>
+      ))}
+      {data.length > 0 && <polygon points={`${x(0)},100 ${line} ${x(data.length - 1)},100`} fill="var(--color-brand-500)" opacity="0.13" />}
+      <polyline points={line} fill="none" stroke="var(--color-brand-500)" strokeWidth="1.8" />
+      {data.map((d, i) => (
+        <g key={d.day}>
+          <circle cx={x(i)} cy={y(d.total)} r={i === data.length - 1 ? 3.2 : 1.8} fill="var(--color-brand-500)">
+            <title>{`${shortDay(d.day, true)}: ${d.total} finished`}</title>
+          </circle>
+          <text x={x(i)} y="115" textAnchor="middle" fontSize="8.5" fill="var(--color-muted)">
+            {shortDay(d.day, i === 0 || d.day.slice(5, 7) !== data[i - 1].day.slice(5, 7))}
+          </text>
+        </g>
+      ))}
+    </svg>
+  );
+};
+
+export const TrendSection: React.FC<{ page: FollowUpPage }> = ({ page }) => (
+  <ChartFrame
+    pill
+    title="Finished per working day (Sunday to Thursday)"
+    sub={page.scope === 'engineer' ? undefined : `Last ${page.output.trend.length} working days`}
+    rows={page.output.trend.map((d) => ({ label: d.day, value: d.total }))}
+    testId="follow-trend"
+  >
+    <AreaTrend data={page.output.trend} />
+  </ChartFrame>
 );
 
-const STATE_LABEL: Record<FollowUpLoadRow['state'], { text: string; cls: string }> = {
-  overloaded: { text: 'Overloaded', cls: 'border-red-600 text-red-700' },
-  room: { text: 'Has room', cls: 'border-green-600 text-green-700' },
-  balanced: { text: 'Balanced', cls: 'border-line text-slate-700' },
+export const TimeQualitySection: React.FC<{ page: FollowUpPage }> = ({ page }) => {
+  const { cables, matched, reusePct } = page.reuse;
+  return (
+    <div className="grid gap-5 lg:grid-cols-2">
+      <LookPanel title="Time" sub="Averages, figures only: working time, Sunday to Thursday, hold left out" testId="follow-time">
+        <Figures
+          rows={[
+            ['Time to take', num(page.time.avgHoursToTake, 'h'), 'From the box to an engineer'],
+            ['Per quotation', page.time.avgWorkingDaysPerQuotation == null ? '—' : `${page.time.avgWorkingDaysPerQuotation.toFixed(1)} days`, 'Average this month'],
+            ['Per cable', num(page.time.avgWorkingHoursPerCable, 'h'), 'Average this month'],
+            ['On hold this week', `${page.time.holdHoursThisWeek} h`, 'Working hours held'],
+          ]}
+        />
+      </LookPanel>
+      <LookPanel title="Quality and SLA" sub="This month, figures only" testId="follow-quality">
+        <Figures
+          rows={[
+            ['Right first time', pct(page.quality.rightFirstTimePct), `${page.quality.cameBack} of ${page.quality.releasedMonth} releases came back`],
+            ['On time', pct(page.sla.onTimePct), `Late: ${pct(page.sla.latePct)} of ${page.sla.finishedMonth}`],
+            ['Returned to Sales', page.quality.returnedToSales, `${page.quality.rejected} rejected`],
+            ['Versions per quotation', page.quality.versionsPerQuotation ?? '—', 'Of the quotations finished'],
+          ]}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3 py-1.5 text-[14px]" data-testid="follow-reuse">
+          <span className="text-muted">Reuse: cables matched to the Cable Master ({pct(reusePct)})</span>
+          <span className="flex items-center gap-2.5">
+            <span className="h-2 w-20 overflow-hidden rounded-full bg-brand-50" aria-hidden>
+              <i className="block h-full bg-success-500" style={{ width: `${cables ? (matched / cables) * 100 : 0}%` }} />
+            </span>
+            <b className="font-semibold tabular-nums text-ink">{matched} of {cables}</b>
+          </span>
+        </div>
+      </LookPanel>
+    </div>
+  );
+};
+
+const STATE_LABEL: Record<FollowUpLoadRow['state'], { text: string; tone?: string }> = {
+  overloaded: { text: 'Overloaded', tone: 'late' },
+  room: { text: 'Has room', tone: 'ok' },
+  balanced: { text: 'Balanced' },
 };
 
 export const LoadSection: React.FC<{ page: FollowUpPage; onOpenEngineer: (id: string) => void }> = ({ page, onOpenEngineer }) => (
-  <FollowSection title="Load balance" note={`Average open: ${page.load.averageOpen}`} testId="follow-load">
-    {page.load.next && (
-      <p className="border border-success-500 bg-success-50 px-3 py-2 text-[13px] text-slate-800">
-        Next assignment: <strong>{page.load.next.name}</strong> has the least open work ({page.load.next.open}).
-      </p>
-    )}
-    <div className="eq-panel overflow-x-auto p-0">
-      <table className="eq-table w-full text-[12px]">
+  <LookPanel
+    title="Load balance"
+    sub={`Average open: ${page.load.averageOpen}.${page.load.next ? ` Next assignment: ${page.load.next.name} has the least open work (${page.load.next.open}).` : ''}`}
+    testId="follow-load"
+  >
+    <div className="overflow-x-auto">
+      <table className="dl-table">
         <thead>
           <tr>
-            <th className="text-left">Engineer</th>
-            <th className="text-right">Open</th>
-            <th className="text-right">Late</th>
-            <th className="text-right">Near limit</th>
-            <th className="text-right">Done this week</th>
-            <th className="text-right">Done this month</th>
-            <th className="text-right">Days per quotation</th>
-            <th className="text-right">On time</th>
-            <th className="text-right">Right first time</th>
-            <th className="text-left">Load</th>
+            <th>Engineer</th>
+            <th className="dl-num">Open</th>
+            <th className="dl-num">Late</th>
+            <th className="dl-num">Near limit</th>
+            <th className="dl-num">Done this week</th>
+            <th className="dl-num">Done this month</th>
+            <th className="dl-num">Days per quotation</th>
+            <th className="dl-num">On time · Right first time</th>
+            <th>Load</th>
           </tr>
         </thead>
         <tbody>
           {page.load.rows.map((r) => (
             <tr key={r.id} data-testid="follow-engineer-row">
               <td>
-                <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => onOpenEngineer(r.id)}>
-                  {r.name}
-                </button>
-                {r.teamName && <span className="ml-1 text-slate-500">{r.teamName}</span>}
+                <button type="button" className="dl-link" onClick={() => onOpenEngineer(r.id)}>{r.name}</button>
+                {r.teamName && <span className="dl-quiet block">{r.teamName.replace(/^Technical Office:\s*/, '')}</span>}
               </td>
-              <td className="text-right tabular-nums">{r.open}</td>
-              <td className={`text-right tabular-nums ${r.late > 0 ? 'font-semibold text-red-700' : ''}`}>{r.late}</td>
-              <td className="text-right tabular-nums">{r.nearLimit}</td>
-              <td className="text-right tabular-nums">{r.finishedWeek}</td>
-              <td className="text-right tabular-nums">{r.finishedMonth}</td>
-              <td className="text-right tabular-nums">{r.avgWorkingDays ?? '—'}</td>
-              <td className="text-right tabular-nums">{pct(r.onTimePct)}</td>
-              <td className="text-right tabular-nums">{pct(r.rightFirstTimePct)}</td>
-              <td>
-                <span className={`border px-1.5 text-[11px] ${STATE_LABEL[r.state].cls}`}>{STATE_LABEL[r.state].text}</span>
+              <td className="dl-num">{r.open}</td>
+              <td className="dl-num">{r.late}</td>
+              <td className="dl-num">{r.nearLimit}</td>
+              <td className="dl-num">{r.finishedWeek}</td>
+              <td className="dl-num">{r.finishedMonth}</td>
+              <td className="dl-num">{one(r.avgWorkingDays)}</td>
+              <td className="dl-num">
+                {pct(r.onTimePct)}
+                {r.rightFirstTimePct != null && <span className="dl-quiet block">{r.rightFirstTimePct}% right first time</span>}
               </td>
+              <td><span className="eq-chip" data-tone={STATE_LABEL[r.state].tone}>{STATE_LABEL[r.state].text}</span></td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
-  </FollowSection>
+  </LookPanel>
 );
 
 export const TeamsSection: React.FC<{ page: FollowUpPage; onOpenTeam: (region: string) => void }> = ({ page, onOpenTeam }) =>
   page.teams.length === 0 ? null : (
-    <FollowSection title="Team against team" note="This month" testId="follow-teams">
-      <div className="grid gap-4 lg:grid-cols-2">
-        <ChartFrame title="Finished this month per team" rows={page.teams.map((t) => ({ label: t.label, value: t.finishedMonth }))}>
+    <section className="space-y-4" aria-label="Team against team" data-testid="follow-teams">
+      <div>
+        <h3 className="dl-title">Team against team</h3>
+        <p className="text-[14px] text-muted">This month</p>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ChartFrame pill title="Finished this month per team" rows={page.teams.map((t) => ({ label: t.label, value: t.finishedMonth }))}>
           <BarList data={page.teams.map((t) => ({ key: t.region, label: t.label, value: t.finishedMonth, hint: `${t.label}: ${t.finishedMonth} finished this month`, onPick: () => onOpenTeam(t.region) }))} />
         </ChartFrame>
-        <ChartFrame title="Open now per team" rows={page.teams.map((t) => ({ label: t.label, value: `${t.open} (${t.late} late)` }))}>
-          <BarList data={page.teams.map((t) => ({ key: t.region, label: t.label, value: t.open, hint: `${t.label}: ${t.open} open, ${t.late} late`, onPick: () => onOpenTeam(t.region) }))} />
+        <ChartFrame pill title="Open now per team" rows={page.teams.map((t) => ({ label: t.label, value: `${t.open} (${t.late} late)` }))}>
+          <BarList data={page.teams.map((t) => ({ key: t.region, label: t.label, value: t.open, shown: `${t.open} (${t.late} late)`, hint: `${t.label}: ${t.open} open, ${t.late} late`, onPick: () => onOpenTeam(t.region) }))} />
         </ChartFrame>
       </div>
-      <div className="eq-panel overflow-x-auto p-0">
-        <table className="eq-table w-full text-[12px]">
-          <thead>
-            <tr>
-              <th className="text-left">Team</th>
-              <th className="text-right">Engineers</th>
-              <th className="text-right">On time</th>
-              <th className="text-right">Days per quotation</th>
-              <th className="text-right">Right first time</th>
-            </tr>
-          </thead>
-          <tbody>
-            {page.teams.map((t) => (
-              <tr key={t.region}>
-                <td>
-                  <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => onOpenTeam(t.region)}>
-                    {t.label}
-                  </button>
-                </td>
-                <td className="text-right tabular-nums">{t.engineers}</td>
-                <td className="text-right tabular-nums">{pct(t.onTimePct)}</td>
-                <td className="text-right tabular-nums">{t.avgWorkingDays ?? '—'}</td>
-                <td className="text-right tabular-nums">{pct(t.rightFirstTimePct)}</td>
+      <LookPanel title="Teams">
+        <div className="overflow-x-auto">
+          <table className="dl-table">
+            <thead>
+              <tr>
+                <th>Team</th>
+                <th className="dl-num">Engineers</th>
+                <th className="dl-num">On time</th>
+                <th className="dl-num">Days per quotation</th>
+                <th className="dl-num">Right first time</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </FollowSection>
+            </thead>
+            <tbody>
+              {page.teams.map((t) => (
+                <tr key={t.region}>
+                  <td><button type="button" className="dl-link" onClick={() => onOpenTeam(t.region)}>{t.label}</button></td>
+                  <td className="dl-num">{t.engineers}</td>
+                  <td className="dl-num">{pct(t.onTimePct)}</td>
+                  <td className="dl-num">{one(t.avgWorkingDays)}</td>
+                  <td className="dl-num">{pct(t.rightFirstTimePct)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </LookPanel>
+    </section>
   );

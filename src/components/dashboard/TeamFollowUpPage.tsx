@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { MARKET_REGIONS } from '../../services/quotationFlowApiService';
 import type { FollowUpScope } from '../../services/technicalOfficeDashboardApiService';
-import { DashboardShell } from './DashboardShell';
-import { LoadSection, NowSection, OutputSection, TeamsSection, TimeQualitySection } from './FollowUpSections';
+import { NavIcon } from '../layout/navIcons';
+import { LoadSection, NowCards, OldestOpen, OutputSection, TeamsSection, TimeQualitySection, TrendSection, VipNow } from './FollowUpSections';
+import { LookPage, LookPanel } from './look/LookParts';
 import { useTeamFollowUp } from './useDashboardData';
 import { followNowLink, type FollowNowCard } from './dashboardLinks';
 import { followUpAttention } from './attentionModels';
@@ -18,6 +19,9 @@ export interface TeamFollowUpPageProps {
   /** Leave the follow-up page (back to the screen that opened it). */
   onBack?: () => void;
 }
+
+/** An engineer's own page says whose they are. */
+const MINE_WORDS: Record<string, string> = { late: 'Mine late', nearLimit: 'Mine close to the limit', vipOpen: 'VIP requests with me' };
 
 /**
  * Team follow-up (item 32): one engineer, one team (Local, Export Europe, Export Africa) or the whole
@@ -50,56 +54,97 @@ export const TeamFollowUpPage: React.FC<TeamFollowUpPageProps> = ({ scope: start
   // Only the manager moves over the whole office; a Section Head keeps to the regions the server names.
   const ownRegions = flowRolesOf(currentUser).technicalOfficeManager ? undefined : data?.ownRegions ?? [];
   const nowLink = (card: FollowNowCard) => followNowLink(card, at.scope, at.id, ownPage, currentUser?.id, Boolean(ownRegions));
+  const pick = (card: FollowNowCard) => navigate(nowLink(card));
+  const canBack = trail.length > 0 || Boolean(onBack);
+  const mine = at.scope === 'engineer';
+  const open = (inquiryId: string) => navigate(`/internal/technical-office/quotations/${encodeURIComponent(inquiryId)}`);
+  const attention = data && mine ? followUpAttention(data) : [];
 
   return (
-    <div className="space-y-4" data-testid="team-follow-up">
-      <div className="flex flex-wrap items-center gap-3">
-        {(trail.length > 0 || onBack) && (
-          <button type="button" className="eq-btn2" onClick={back}>
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden /> Back
-          </button>
-        )}
-        <h2 className="eq-h2" data-testid="follow-title">
-          {data?.label ?? (at.scope === 'office' ? 'Whole office' : 'Follow-up')}
-        </h2>
-        {!ownPage && (
-          <nav className="ml-auto flex flex-wrap gap-1" aria-label="Follow-up of">
-            {!ownRegions && <button type="button" className={`px-2 py-1 text-[12px] ${at.scope === 'office' ? 'bg-brand-500 text-white' : 'border border-line text-brand-500'}`} onClick={() => go('office', null)}>
-              Whole office
-            </button>}
-            {MARKET_REGIONS.filter((r) => !ownRegions || ownRegions.includes(r.value)).map((r) => (
-              <button
-                key={r.value}
-                type="button"
-                className={`px-2 py-1 text-[12px] ${at.scope === 'team' && (at.id ?? data?.id) === r.value ? 'bg-brand-500 text-white' : 'border border-line text-brand-500'}`}
-                onClick={() => go('team', r.value)}
-              >
-                {r.label}
-              </button>
-            ))}
-          </nav>
-        )}
-      </div>
-      <DashboardShell
-        generatedAt={data?.generatedAt}
-        nowMs={page.nowMs}
-        loading={page.loading}
-        error={page.error}
-        onRefresh={() => void page.refresh()}
-        note="Working days are Sunday to Thursday, hold time left out. This week starts on Sunday."
-        attention={data ? followUpAttention(data).map((a) => ({ ...a, onPick: () => navigate(nowLink(a.target)) })) : null}
-      >
-        {data && (
+    <LookPage
+      title={data?.label ?? (at.scope === 'office' ? 'Whole office' : 'Follow-up')}
+      titleTestId="follow-title"
+      crumbs={
+        canBack && (
           <>
-            {data.limited && <p className="bg-amber-50 px-3 py-2 text-[12px] text-amber-900">This month has more finished work than one page reads; the oldest finished rounds are left out of the averages.</p>}
-            <NowSection page={data} onPick={(card) => navigate(nowLink(card))} onOpenQuotation={(id) => navigate(`/internal/technical-office/quotations/${encodeURIComponent(id)}`)} />
-            <OutputSection page={data} onOpenToday={() => navigate(nowLink('doneToday'))} />
-            <TimeQualitySection page={data} />
-            {data.scope !== 'engineer' && <LoadSection page={data} onOpenEngineer={(id) => go('engineer', id)} />}
-            <TeamsSection page={data} onOpenTeam={(region) => go('team', region)} />
+            <button type="button" onClick={back}>{ownPage ? 'Technical Office' : 'Back'}</button>
+            <span aria-hidden>/</span>
+            <span>{ownPage ? 'My follow-up' : 'Follow-up'}</span>
           </>
-        )}
-      </DashboardShell>
-    </div>
+        )
+      }
+      note="Working days are Sunday to Thursday, hold time left out. This week starts on Sunday"
+      testId="team-follow-up"
+      generatedAt={data?.generatedAt}
+      nowMs={page.nowMs}
+      loading={page.loading}
+      errors={[page.error]}
+      onRefresh={() => void page.refresh()}
+      actions={
+        canBack && (
+          <button type="button" className="eq-btn2" onClick={back}>
+            <ChevronLeft className="h-[18px] w-[18px]" aria-hidden /> Back
+          </button>
+        )
+      }
+    >
+      {data && (
+        <>
+          {data.limited && <p className="bg-amber-50 px-3 py-2 text-[12px] text-amber-900">This month has more finished work than one page reads; the oldest finished rounds are left out of the averages.</p>}
+          <NowCards page={data} onPick={pick} alerts={!mine} />
+          {!ownPage && (
+            <div className="dl-panel p-5">
+              <p className="mb-1.5 text-[12px] font-semibold text-muted">Follow-up of</p>
+              <nav className="eq-seg flex-wrap" aria-label="Follow-up of">
+                {!ownRegions && (
+                  <button type="button" aria-pressed={at.scope === 'office'} onClick={() => go('office', null)}>Whole office</button>
+                )}
+                {MARKET_REGIONS.filter((r) => !ownRegions || ownRegions.includes(r.value)).map((r) => (
+                  <button key={r.value} type="button" aria-pressed={at.scope === 'team' && (at.id ?? data.id) === r.value} onClick={() => go('team', r.value)}>
+                    {r.label}
+                  </button>
+                ))}
+              </nav>
+            </div>
+          )}
+          <div className="grid items-start gap-5 lg:grid-cols-2">
+            <div className="min-w-0 space-y-5">
+              {mine && (
+                <LookPanel title="Needs attention" testId="needs-attention">
+                  {attention.length === 0 && <p className="text-[14px] text-muted">Nothing needs attention right now.</p>}
+                  <ul className="divide-y divide-line">
+                    {attention.map((a) => (
+                      <li key={a.key}>
+                        <button type="button" className="eq-attn" data-tone={a.tone} onClick={() => pick(a.target)} data-testid={`attention-${a.key}`}>
+                          <span className="eq-icotile" aria-hidden>
+                            {a.key === 'vipOpen' ? <NavIcon name="cable" className="h-[18px] w-[18px]" /> : a.key === 'late' ? <AlertTriangle className="h-[18px] w-[18px]" /> : <Clock className="h-[18px] w-[18px]" />}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="eq-attn-title">{(ownPage && MINE_WORDS[a.key]) || a.label}</span>
+                            <span className="block text-[14px] text-muted">{a.detail}</span>
+                          </span>
+                          <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : undefined}>
+                            {a.tone === 'warning' ? '• ' : ''}{a.count}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </LookPanel>
+              )}
+              <OldestOpen page={data} onOpenQuotation={open} />
+              {!mine && !ownRegions && <VipNow page={data} onPick={pick} />}
+            </div>
+            <div className="min-w-0 space-y-5">
+              <OutputSection page={data} onOpenToday={() => pick('doneToday')} />
+              <TrendSection page={data} />
+            </div>
+          </div>
+          <TimeQualitySection page={data} />
+          {!mine && <LoadSection page={data} onOpenEngineer={(id) => go('engineer', id)} />}
+          <TeamsSection page={data} onOpenTeam={(region) => go('team', region)} />
+        </>
+      )}
+    </LookPage>
   );
 };

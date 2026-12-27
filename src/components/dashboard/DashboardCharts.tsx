@@ -31,6 +31,8 @@ export interface ChartDatum {
   hint?: string;
   color?: string;
   onPick?: () => void;
+  /** Written in place of the number. */
+  shown?: string;
 }
 
 /** A chart with a title and a "Show table" switch; the table lists the same numbers. */
@@ -41,13 +43,19 @@ export const ChartFrame: React.FC<{
   children: React.ReactNode;
   className?: string;
   testId?: string;
-}> = ({ title, rows, valueHead = 'Count', children, className = '', testId }) => {
+  sub?: string;
+  /** The switch as a small button, as the follow-up pages draw it. */
+  pill?: boolean;
+}> = ({ title, rows, valueHead = 'Count', children, className = '', testId, sub: line, pill }) => {
   const [table, setTable] = useState(false);
   return (
     <section className={`eq-panel eq-panel-pad ${className}`} aria-label={title} data-testid={testId}>
       <header className="mb-3 flex items-baseline justify-between gap-2">
-        <h3 className="eq-h2">{title}</h3>
-        <button type="button" className="eq-link text-[13px]" aria-pressed={table} onClick={() => setTable(!table)}>
+        <div>
+          <h3 className="eq-h2">{title}</h3>
+          {line && <p className="text-[14px] text-muted">{line}</p>}
+        </div>
+        <button type="button" className={pill ? 'eq-btn2' : 'eq-link text-[13px]'} aria-pressed={table} onClick={() => setTable(!table)}>
           {table ? 'Show chart' : 'Show table'}
         </button>
       </header>
@@ -112,7 +120,7 @@ export const BarList: React.FC<{ data: ChartDatum[]; max?: number; testId?: stri
         <li key={d.key} className="text-[14px]">
           <span className="flex items-baseline justify-between gap-3">
             <span className="min-w-0 break-words font-medium text-ink">{d.label}</span>
-            <span className="shrink-0 font-semibold tabular-nums text-ink">{d.value}</span>
+            <span className="shrink-0 font-semibold tabular-nums text-ink">{d.shown ?? d.value}</span>
           </span>
           <span className="mt-1.5 block h-2.5 w-full rounded-[5px]" style={{ background: METER_TRACK }}>
             {d.value > 0 && (
