@@ -333,11 +333,13 @@ export const DayPage: React.FC<{ day: '1' | '2' | '3' | 'h' | 'l'; top: string; 
 );
 
 /** Day by day: what came in, what went out, and the difference (it never draws two bars that look alike). */
-export const DayTable: React.FC<{ days: Array<{ key: string; label: string; came: number; left: number }>; came?: string; left?: string; testId?: string }> = ({
+export const DayTable: React.FC<{ days: Array<{ key: string; label: string; came: number; left: number }>; came?: string; left?: string; testId?: string; plain?: boolean; leftColour?: string }> = ({
   days,
   came = 'Came in',
   left = 'Went out',
   testId,
+  plain,
+  leftColour = WENT_OUT,
 }) => {
   const top = Math.max(1, ...days.flatMap((d) => [d.came, d.left]));
   const bar = (value: number, colour: string) => (
@@ -365,8 +367,8 @@ export const DayTable: React.FC<{ days: Array<{ key: string; label: string; came
             <tr key={d.key}>
               <th scope="row">{d.label}</th>
               <td>{bar(d.came, CAME_IN)}</td>
-              <td>{bar(d.left, WENT_OUT)}</td>
-              <td className="eq-day-diff tabular-nums">{more === 0 ? 'Even' : more > 0 ? `+${more} waiting` : `${more} waiting`}</td>
+              <td>{bar(d.left, leftColour)}</td>
+              <td className="eq-day-diff tabular-nums">{plain ? (more > 0 ? `+${more}` : more < 0 ? `−${-more}` : '0') : more === 0 ? 'Even' : more > 0 ? `+${more} waiting` : `${more} waiting`}</td>
             </tr>
           );
         })}

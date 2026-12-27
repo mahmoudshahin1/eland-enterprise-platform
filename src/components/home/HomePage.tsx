@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, ChevronRight, FilePlus2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { homeGreeting, homePlanFor, type HomePlan } from '../../domain/homePage';
+import { dayGreeting, homeGreeting, homePlanFor, type HomePlan } from '../../domain/homePage';
+import { useUiPilotR13 } from '../ui/pilot';
+import { HomeHead } from '../dashboard/look/LookParts';
+import { NavIcon } from '../layout/navIcons';
 import { canViewCompanyOverview } from '../../domain/internalNavPolicy';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab } from '../../app/shellRoutes';
 import { AccessRestricted } from '../common/AccessRestricted';
@@ -33,12 +36,18 @@ export const HomePage: React.FC = () => {
   // The Sales home is the Sales dashboard: one title for the page, the greeting beside what it shows.
   const sales = plan.work === 'sales' && Boolean(work);
 
+  const pilot = useUiPilotR13();
+  // In the new look these three homes draw their own head (title, line and buttons), as in the design.
+  const ownHead = Boolean(work) && (plan.work === 'technical_office_manager' || plan.work === 'technical_office_engineer' || plan.work === 'sales');
+  const newLook = ownHead && Boolean(pilot.state?.enabled);
+
   // The TO manager's follow-up pages (an engineer, a team, the whole office) open in place of his home.
   if (plan.work === 'technical_office_manager' && work && searchParams.get('follow')) return work;
   if (!work && !canSeeOverview) return <AccessRestricted moduleName="Home" />;
 
   return (
     <div className="space-y-4" data-testid="home-page" data-work={plan.work ?? 'overview'}>
+      {!(ownHead && pilot.loading) && !newLook && (
       <PageHeader
         className="mb-0"
         title={sales ? 'Sales dashboard' : homeGreeting(currentUser?.fullName)}
@@ -60,7 +69,33 @@ export const HomePage: React.FC = () => {
           ) : undefined
         }
       />
-      {work}
+      )}
+      {newLook ? (
+        <HomeHead.Provider
+          value={{
+            title: plan.work === 'technical_office_manager' ? dayGreeting(currentUser?.fullName) : sales ? 'Sales dashboard' : 'My work',
+            line: plan.work === 'technical_office_manager' ? 'Technical Office dashboard.' : undefined,
+            buttons: (
+              <>
+                {plan.newQuotation && (
+                  <button type="button" className="eq-btn" onClick={() => navigate(INTERNAL_NEW_INQUIRY_PATH)} data-testid="home-new-quotation">
+                    <NavIcon name="plus" className="h-[18px] w-[18px]" /> New Quotation
+                  </button>
+                )}
+                {!sales && workPath && plan.workPage && (
+                  <button type="button" className="eq-btn" onClick={() => navigate(workPath)} data-testid="home-open-work">
+                    <NavIcon name="inbox" className="h-[18px] w-[18px]" /> {plan.workPage.label}
+                  </button>
+                )}
+              </>
+            ),
+          }}
+        >
+          {work}
+        </HomeHead.Provider>
+      ) : (
+        work
+      )}
       {plan.salesFold && hasPermission('salesQuotations') && (
         <HomeFold title="Sales" summary="Every Sales quotation and where each one is now." testId="home-sales">
           <SalesDashboard />

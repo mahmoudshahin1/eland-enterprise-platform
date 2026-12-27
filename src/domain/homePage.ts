@@ -102,6 +102,13 @@ export function homeGreeting(fullName: string | null | undefined): string {
   return first ? `Welcome back, ${first}` : 'Welcome back';
 }
 
+/** The greeting of a manager's dashboard, by the hour of the reader's own clock. */
+export function dayGreeting(fullName: string | null | undefined, hour: number = new Date().getHours()): string {
+  const first = (fullName || '').trim().split(/\s+/)[0];
+  const part = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+  return first ? `${part}, ${first}` : part;
+}
+
 /** The list over a box department's waiting quotations, and what it says when the box is empty. */
 export const BOX_WAITING_TEXT: Record<BoxDepartment, { title: string; empty: string }> = {
   costing: { title: 'Waiting in the Costing box', empty: 'Nothing is waiting for Costing.' },

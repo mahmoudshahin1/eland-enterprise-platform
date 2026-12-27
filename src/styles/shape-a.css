@@ -156,6 +156,66 @@
     box-shadow: inset 3px 0 0 var(--row-colour), 0 2px 3px rgba(0, 47, 96, 0.08), 0 14px 24px -12px color-mix(in srgb, var(--row-colour) 55%, transparent);
   }
 
+  /* ── Head of a home page or a dashboard ──────────────────────────────────── */
+  .eq-dash-title { margin: 0; font-size: 29px; line-height: 1.2; font-weight: 700; color: var(--color-ink); }
+  .eq-dash-sub { font-size: 14px; color: var(--color-muted); }
+  .eq-dash-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--radius-btn); color: var(--color-muted); }
+  .eq-dash-icon:hover { background: var(--color-tint); color: var(--color-brand-500); }
+  .eq-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--radius-btn); background: var(--color-brand-50); }
+  .eq-seg button { min-height: 34px; padding: 0 14px; border-radius: var(--radius-btn); font-size: 14px; font-weight: 600; color: var(--color-muted); }
+  .eq-seg button[aria-pressed="true"] { background: #ffffff; color: var(--color-brand-500); box-shadow: var(--panel-shadow); }
+
+  /* ── "Needs you now": a group, its title in its colour, one raised row per quotation ─────────────────────── */
+  .eq-need > ul { display: grid; gap: 7px; margin-top: 7px; }
+  .eq-need-title { font-size: 14px; font-weight: 600; color: var(--color-brand-500); }
+  .eq-need[data-tone="late"] .eq-need-title { color: var(--color-late); }
+  .eq-need[data-tone="returned"] .eq-need-title { color: var(--color-returned); }
+  .eq-need[data-tone="near"] .eq-need-title { color: var(--color-near); }
+  li.eq-row.eq-need-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 190px) 74px 128px; gap: 12px; align-items: center; padding-left: 18px; }
+  .eq-need-age { font-size: 14px; font-weight: 700; text-align: right; white-space: nowrap; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+  .eq-row[data-tone="late"] .eq-need-age { color: var(--color-late); }
+  .eq-row[data-tone="returned"] .eq-need-age { color: var(--color-returned); }
+  .eq-row[data-tone="near"] .eq-need-age { color: var(--color-near); }
+  [data-ui-pilot] .dash-look .eq-need-btn { justify-content: center; min-height: 34px; font-size: 14px; border-color: var(--color-line-strong); }
+  [data-ui-pilot] .dash-look .eq-need-soft { background: var(--color-tint); border-color: transparent; }
+  @media (max-width: 639px) {
+    li.eq-row.eq-need-row { grid-template-columns: minmax(0, 1fr) auto; }
+  }
+
+  /* ── Engineer's home: tinted icon tiles, own rows, what needs them, the week ─────────────────────────────── */
+  .eq-icotile { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--color-brand-50); color: var(--color-brand-500); }
+  .eq-icotile[data-tone="done"] { background: #e3f4ec; color: var(--color-success-500); }
+  .eq-icotile[data-tone="info"] { background: var(--color-near-tint); color: var(--color-near); }
+  .eq-icotile[data-tone="late"] { background: var(--color-late-tint); color: var(--color-late); }
+  li.eq-row.eq-mine { display: flex; align-items: center; gap: 12px; }
+  .eq-mine[data-tone="ok"] .eq-row-no { color: var(--color-success-500); }
+  .eq-chip[data-tone="late"] { background: var(--color-late-tint); color: var(--color-late); }
+  .eq-chip[data-tone="near"] { background: var(--color-near-tint); color: var(--color-near); }
+  .eq-chip[data-tone="ok"] { background: #e3f4ec; color: var(--color-success-500); }
+  .eq-attn { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 10px; border-left: 4px solid transparent; text-align: start; }
+  .eq-attn:hover { background: var(--color-brand-50); }
+  .eq-attn-title { display: block; font-size: 14px; font-weight: 600; color: var(--color-brand-500); }
+  .eq-attn[data-tone="critical"] { border-left-color: var(--color-late); border-radius: 10px; background: var(--color-late-tint); }
+  .eq-attn[data-tone="critical"] .eq-attn-title { color: var(--color-late); }
+  .eq-glance > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 6px 0; font-size: 14px; }
+  .eq-glance dt { color: var(--color-muted); }
+  .eq-glance dd { font-weight: 600; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+
+  /* ── Days with the office: a calendar page for each ──────────────────────── */
+  .eq-rings { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .eq-rings > button { display: grid; justify-items: center; padding: 10px 4px 9px; border-radius: 14px; }
+  .eq-rings > button:hover { background: var(--color-brand-50); }
+  .eq-rings > button[aria-selected="true"] { background: var(--color-tint); }
+
+  /* ── Three figures on one line ───────────────────────────────────────────── */
+  .eq-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .eq-trio > div { padding: 0 14px; border-left: 1px solid var(--color-line); }
+  .eq-trio > div:first-child { padding-left: 0; border-left: 0; }
+  .eq-trio p { display: flex; align-items: center; gap: 7px; font-size: 14px; color: var(--color-muted); }
+  .eq-trio p i { width: 10px; height: 10px; border-radius: 50%; }
+  .eq-trio b { display: block; font-size: 27px; line-height: 1.25; font-weight: 700; color: var(--color-ink); font-variant-numeric: tabular-nums; }
+  .eq-trio span { font-size: 13px; color: var(--color-muted); }
+
   /* A raised row takes the light where the pointer is, and its buttons' icons grow a little (the design's "rowlift"). */
   :is(li, div, article).eq-row { isolation: isolate; }
   :is(li, div, article).eq-row::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; opacity: 0; background: radial-gradient(260px 120px at var(--mx, 50%) 0, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 72%); }
@@ -249,3 +309,6 @@
 
 /* The filter chips on top of a list: every field a pill. */
 .eq-filterbar :is(input[type="search"], select) { border-radius: var(--radius-btn); min-height: 36px; padding-inline: 14px; }
+[data-ui-pilot] .dash-look .eq-mine[data-tone="late"] .eq-row-no { color: var(--color-late); }
+[data-ui-pilot] .dash-look .eq-mine[data-tone="near"] .eq-row-no { color: var(--color-near); }
+[data-ui-pilot] .dash-look .eq-mine[data-tone="ok"] .eq-row-no { color: var(--color-success-500); }

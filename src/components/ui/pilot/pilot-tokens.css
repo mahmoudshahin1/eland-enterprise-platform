@@ -165,12 +165,13 @@
 
 [data-ui-pilot] .dl-panel {
   background: var(--dl-panel);
-  border: 1px solid var(--dl-line);
-  border-radius: var(--pilot-radius);
+  border: 1px solid transparent;
+  border-radius: 16px;
   box-shadow: var(--panel-shadow);
   min-width: 0;
 }
-[data-ui-pilot] .dl-title { font-size: 17px; font-weight: 600; color: var(--dl-text); }
+[data-ui-pilot] .dash-look .eq-panel { border-color: transparent; border-radius: 16px; }
+[data-ui-pilot] .dl-title { font-size: 16px; font-weight: 600; color: var(--dl-text); }
 [data-ui-pilot] .dl-quiet { font-size: 13px; color: var(--dl-text-quiet); }
 [data-ui-pilot] .dl-link { color: var(--dl-blue); font-weight: 600; text-align: left; }
 [data-ui-pilot] .dl-link:hover { color: var(--dl-blue-deep); text-decoration: underline; }
@@ -233,8 +234,6 @@
 
 /* A phone: every day stays on the chart, which scrolls inside its own box, and a row with a button stacks (name and facts, then the button). */
 @media (max-width: 639px) {
-  [data-ui-pilot] .dash-look .dl-days { overflow-x: auto; padding-bottom: 6px; }
-  [data-ui-pilot] .dash-look .dl-days > * { flex: 1 0 2.75rem; }
   [data-ui-pilot] .dash-look .dl-row-stack { flex-direction: column; align-items: stretch; gap: 6px; }
   [data-ui-pilot] .dash-look .dl-row-stack .truncate { white-space: normal; overflow-wrap: anywhere; }
   [data-ui-pilot] .dash-look .dl-row-stack .dl-age { text-align: left; }
@@ -244,3 +243,5 @@
 @media (prefers-reduced-motion: reduce) {
   [data-ui-pilot] .dl-state { transition: none; }
 }
+
+[data-ui-pilot] .dash-look .dl-table thead th { background: var(--color-brand-50); }

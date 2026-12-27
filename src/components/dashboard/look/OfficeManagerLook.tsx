@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Users } from 'lucide-react';
+import { NavIcon } from '../../layout/navIcons';
+import { NeedsAttentionStrip } from '../DashboardShell';
+import { OVERVIEW_PERIODS } from '../../../domain/technicalOfficeManagerOverview';
 import { useAuth } from '../../../context/AuthContext';
 import type { OfficeListKey } from '../../../domain/dashboardStates';
 import type { OverviewPeriod } from '../../../domain/technicalOfficeManagerOverview';
@@ -8,7 +10,7 @@ import type { DashboardWorkRow } from '../../../services/dashboardStatesApiServi
 import { quotationFlowLinks, type MarketRegion } from '../../../services/quotationFlowApiService';
 import { BottleneckPanel } from '../../quotation-flow/BottleneckPanel';
 import { FlowActionDialog } from '../../quotation-flow/FlowActionDialog';
-import { ManagerCards, PeriodSwitch, RegionProgressPanel } from '../../quotation-flow/ManagerDashboardParts';
+import { ManagerCards, RegionProgressPanel } from '../../quotation-flow/ManagerDashboardParts';
 import { PERIOD_WORDS, engineerIncomingLink } from '../../quotation-flow/ManagerDashboardModel';
 import { ManagerEngineersPanel } from '../../quotation-flow/ManagerEngineersPanel';
 import { ManagerTodayPanel } from '../../quotation-flow/ManagerTodayPanel';
@@ -16,7 +18,7 @@ import { ManagerPilotFigures } from '../../quotation-flow/TechnicalOfficeManager
 import { attentionLink, managerFollowLink, officeListLink, overviewLinkAccess } from '../dashboardLinks';
 import { useOfficeManagerFigures, useTechnicalOfficeManagerHome } from '../useDashboardData';
 import { LookPage, LookPanel, MoreOnThisPage } from './LookParts';
-import { EngineersToday, LeftOfficeLine, ThreeParts } from './OfficeFlow';
+import { EngineersToday, LeftOfficeLine, ThreeParts, TimeInOffice } from './OfficeFlow';
 import { DaysGrid, NeedsYouNow } from './OfficeWork';
 import { StateCards } from './StateCards';
 
@@ -50,8 +52,11 @@ export const OfficeManagerLook: React.FC = () => {
       })
     : null;
 
+  const inOffice = data?.insights.bottleneck.departments.find((d) => d.department === 'TECHNICAL_OFFICE')?.avgDaysPerQuotation ?? null;
+
   return (
     <LookPage
+      managerHead
       title="Technical Office dashboard"
       note="Days count Sunday to Thursday only"
       testId="to-manager-pilot"
@@ -60,21 +65,27 @@ export const OfficeManagerLook: React.FC = () => {
       loading={dash.loading || look.loading}
       errors={[dash.error, look.error]}
       onRefresh={refresh}
-      attention={attention}
       actions={
         <>
-          <button type="button" className="dl-btn" onClick={() => navigate(managerFollowLink('office'))} data-testid="pilot-whole-office">
-            <Users className="h-3.5 w-3.5" aria-hidden /> Whole office
+          <button type="button" className="eq-btn2" onClick={() => navigate(managerFollowLink('office'))} data-testid="pilot-whole-office">
+            <NavIcon name="team" className="h-[18px] w-[18px]" /> Whole office
           </button>
-          <PeriodSwitch value={period} onChange={setPeriod} />
+          <div className="eq-seg" role="group" aria-label="Period">
+            {OVERVIEW_PERIODS.map((p) => (
+              <button key={p.value} type="button" aria-pressed={period === p.value} onClick={() => setPeriod(p.value)}>
+                {p.label}
+              </button>
+            ))}
+          </div>
         </>
       }
     >
       {notice && <p role="status" className="dl-panel px-4 py-2 text-[13px]">{notice}</p>}
       <StateCards
+        order={['late', 'pending', 'finished']}
         counts={f?.states ?? null}
         how={{
-          finished: `Released, returned or rejected ${PERIOD_WORDS[period]}`,
+          finished: `Released, returned, rejected or replaced ${PERIOD_WORDS[period]}`,
           pending: `In the box, in progress or on hold${f?.states.onHold ? `, ${f.states.onHold} on hold` : ''}${f?.states.onHoldPastLimit ? ` (${f.states.onHoldPastLimit} already past 3 days)` : ''}`,
           late: 'Over 3 working days with the office',
         }}
@@ -83,25 +94,24 @@ export const OfficeManagerLook: React.FC = () => {
       {f && (
         <>
           <LeftOfficeLine left={f.left} period={period} onList={openList} />
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="grid gap-5 lg:grid-cols-[3fr_2fr]">
             <NeedsYouNow groups={f.needs} onList={openList} onOpen={openQuotation} onAssign={setAssigning} />
-            <div className="min-w-0 space-y-4">
-              <LookPanel title="Days with the office" hint="Working days; the limit is 3">
+            <div className="min-w-0 space-y-5">
+              <LookPanel title="Days with the office" sub="Working days, the limit is 3. The number is how many quotations.">
                 <DaysGrid columns={f.days} onOpen={openQuotation} onList={openList} />
               </LookPanel>
               <ThreeParts figures={f} onList={openList} />
+              {data && <TimeInOffice days={inOffice} range={data.insights.bottleneck.days} />}
             </div>
           </div>
-          <EngineersToday figures={f} onEngineer={(id) => navigate(managerFollowLink('engineer', id))} />
         </>
       )}
-      {data && (
-        <>
-          <RegionProgressPanel regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />
-          <BottleneckPanel insights={data.insights} />
-        </>
-      )}
-      <MoreOnThisPage>
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        {f && <EngineersToday figures={f} onEngineer={(id) => navigate(managerFollowLink('engineer', id))} />}
+        {data && <RegionProgressPanel part="table" title={`By region ${PERIOD_WORDS[period]}`} regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />}
+      </div>
+      <MoreOnThisPage title="Engineers’ performance and today’s forecast">
+        {attention && attention.length > 0 && <NeedsAttentionStrip items={attention} />}
         <ManagerPilotFigures dash={dash} period={period} />
         <ManagerCards summary={data?.summary ?? null} onOpen={navigate} />
         {data && (
@@ -116,6 +126,8 @@ export const OfficeManagerLook: React.FC = () => {
               onFollow={(scope, id) => navigate(managerFollowLink(scope, id))}
               onQuotation={openQuotation}
             />
+            <RegionProgressPanel part="meters" regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />
+            <BottleneckPanel insights={data.insights} />
           </>
         )}
       </MoreOnThisPage>

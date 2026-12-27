@@ -23,7 +23,7 @@ import { finishedInquiryIds, officeScopeKey, periodStartYmd, readOfficeWork, ret
 
 /** Quotations shown under each group and each day; the rest are behind "Show all". */
 const SHOWN = 4;
-const MOVES_DAYS = 10;
+const MOVES_DAYS = 5;
 const CACHE_MS = 10_000;
 
 const NEEDS: ReadonlyArray<{ key: OfficeListKey; detail: string }> = [

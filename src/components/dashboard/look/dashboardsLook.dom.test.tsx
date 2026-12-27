@@ -5,7 +5,6 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
-import { readFileSync } from 'node:fs';
 import { installDom, mount, skip, type TestUser } from '../domTestHarness';
 import { EngineerHomePanel } from '../../home/EngineerHomePanel';
 import { SalesTechnicalPathWorkspace } from '../../quotation-flow/SalesTechnicalPathWorkspace';
@@ -136,8 +135,9 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
     assert.match(page.byTestId('needs-late').textContent || '', /Late \(6\).*5 d 3 h.*3\.6 of 3 working days.*Show all 6/);
     assert.match(page.byTestId('needs-close_to_limit').textContent || '', /4 d 20 h.*2\.9 of 3 working days/, 'an age past 4 days that is still on time says why');
     assert.match(page.byTestId('needs-nothing').textContent || '', /On hold over 3 days, Urgent/);
-    assert.match(page.byTestId('day-late').textContent || '', /Late \(6\).*and 5 more/);
-    assert.match(page.byTestId('part-out').textContent || '', /8.*5 to Costing · 1 to Procurement · 2 back to Sales/);
+    assert.match(page.byTestId('day-late').textContent || '', /Late\s*6 quotations.*Show 5 more/);
+    assert.match(page.byTestId('part-out').textContent || '', /8/);
+    assert.match(page.byTestId('moves-where').textContent || '', /Where the 8 went.*To Costing5To Procurement1Back to Sales2/);
     const rows = page.all('[data-testid="engineer-today-row"]').map((r) => r.textContent);
     assert.deepEqual(rows, ['Omar Engineer · Local3122', 'Hana Engineer · Local0000']);
     assert.equal(page.byTestId('engineer-today-office').textContent, 'The office4122');
@@ -167,51 +167,15 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
     assert.ok(page.button('Reassign', page.byTestId('needs-late')), 'work someone has reads Reassign');
   });
 
-  // R13-16: jsdom lays nothing out, so this pins the structure the phone rules of pilot-tokens.css act on.
-  it('Technical Office manager on a phone: every day stays on the chart in its own box, and the rows with a button stack', async () => {
+  it('Technical Office manager on a phone: every working day has its line in the table, and each row keeps its button last', async () => {
     const page = await start(officeScreen, true);
-    const box = page.byTestId('moves-days');
-    assert.ok(box.classList.contains('dl-days'));
-    assert.equal(box.children.length, officeManager.moves.days.length, 'no day is dropped');
+    assert.equal(page.byTestId('moves-days').querySelectorAll('tbody tr').length, officeManager.moves.days.length, 'no day is dropped');
     const rows = page.all('[data-testid="needs-you-now"] [data-testid="work-row"]');
     assert.ok(rows.length > 0);
     for (const row of rows) {
-      assert.ok(row.classList.contains('dl-row-stack'));
       assert.ok(row.lastElementChild?.matches('button.dl-btn'), 'the button comes after the name and the facts');
       assert.ok(row.querySelector('.dl-age'));
     }
-    const css = readFileSync('src/components/ui/pilot/pilot-tokens.css', 'utf8');
-    const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
-    assert.match(phone, /\.dash-look \.dl-days \{ overflow-x: auto;/);
-    assert.match(phone, /\.dash-look \.dl-row-stack \{ flex-direction: column;/);
-    assert.match(phone, /\.dash-look \.dl-days > \* \{ flex: 1 0 2\.75rem; \}/, 'a day keeps a readable width');
-    assert.match(phone, /\.dash-look \.dl-row-stack > \.dl-btn \{[^}]*min-height: 40px;/, 'a finger can press Assign');
-    assert.ok(!css.slice(0, css.indexOf('@media (max-width: 639px)')).includes('.dl-days'), 'a wide screen is as before');
-  });
-
-  it('Technical Office manager: the days box opens at the newest day, scrolls only itself, and a refresh leaves it where the reader put it', async () => {
-    env = installDom(officeScreen.user, server(officeScreen.scope, { newLook: true }));
-    // jsdom lays nothing out: give every element a width to scroll, and remember what is scrolled.
-    const proto = (globalThis as unknown as { window: { HTMLElement: { prototype: object } } }).window.HTMLElement.prototype;
-    const scrolled = new Map<HTMLElement, number>();
-    Object.defineProperty(proto, 'scrollWidth', { configurable: true, get: () => 720 });
-    Object.defineProperty(proto, 'scrollLeft', {
-      configurable: true,
-      get(this: HTMLElement) { return scrolled.get(this) ?? 0; },
-      set(this: HTMLElement, v: number) { scrolled.set(this, v); },
-    });
-    ui = await mount(officeScreen.element, officeScreen.url);
-    const page = ui;
-    await page.waitFor(() => page.all('[data-testid="moves-days"]').length === 1 && !page.text().includes('Loading…'), 'the chart');
-    const box = page.byTestId('moves-days');
-    assert.equal(box.scrollLeft, 720, 'at the newest day');
-    assert.deepEqual([...scrolled.keys()], [box], 'nothing else was scrolled');
-    box.scrollLeft = 100;
-    const reads = () => env!.calls.filter((c) => c.url.includes('manager-states')).length;
-    const before = reads();
-    await page.click(page.button('Refresh'));
-    await page.waitFor(() => reads() > before && !page.text().includes('Loading…'), 'the refresh');
-    assert.equal(page.byTestId('moves-days').scrollLeft, 100);
   });
 
   it('a row with no button (the engineer\'s own list) does not stack', async () => {
@@ -231,12 +195,12 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
 
   it('Technical Office engineer: my quotations oldest first, or by day', async () => {
     const page = await start(SCREENS[3], true);
-    assert.deepEqual(page.all('[data-testid="work-row"] .dl-link').map((b) => b.textContent), ['Q26-00001 V1', 'Q26-00003 V1', 'Q26-00004 V1']);
+    assert.deepEqual(page.all('[data-testid="work-row"] .dl-link').map((b) => b.textContent), ['Q26-00001', 'Q26-00003', 'Q26-00004']);
     assert.match(page.byTestId('to-at-a-glance').textContent || '', /Q26-00001 · 5 d 3 h/);
     await page.click(page.button('By day'));
     assert.equal(page.all('[data-testid="work-row"]').length, 0);
     assert.match(page.byTestId('day-day3').textContent || '', /Q26-00003\s*4 d 20 h/);
-    await page.click(page.button('Oldest first'));
+    await page.click(page.button(/Oldest first/));
     assert.equal(page.all('[data-testid="work-row"]').length, 3);
   });
 

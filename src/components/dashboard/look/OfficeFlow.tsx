@@ -1,9 +1,9 @@
 /** What came to the Technical Office, what is there and what left it, and each engineer's day (R13-15). Counts are the server's. */
-import React, { useCallback } from 'react';
+import React from 'react';
 import type { DashboardState, OfficeListKey, StatePeriod } from '../../../domain/dashboardStates';
 import { STATE_PERIOD_WORDS } from '../../../domain/dashboardStates';
 import type { OfficeManagerFigures } from '../../../services/dashboardStatesApiService';
-import { ChartFrame, dayLabel } from '../DashboardCharts';
+import { CAME_IN, DayTable } from '../DashboardCharts';
 import { LookPanel } from './LookParts';
 
 /** Left the Technical Office: at Procurement now, and released or returned in the period. Each opens its list. */
@@ -25,86 +25,86 @@ export const LeftOfficeLine: React.FC<{ left: OfficeManagerFigures['left']; peri
   );
 };
 
+const WENT_OUT_LIGHT = '#9cb8d9';
+/** "Sun 20", as the design writes a day in its table. */
+const shortDay = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', timeZone: 'UTC' });
+const longDay = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).replace(',', '');
+
 const OUT_WORDS: Array<{ key: keyof OfficeManagerFigures['moves']['out']; label: string }> = [
-  { key: 'costing', label: 'to Costing' },
-  { key: 'procurement', label: 'to Procurement' },
-  { key: 'sales', label: 'back to Sales' },
-  { key: 'rejected', label: 'rejected' },
-  { key: 'replaced', label: 'replaced by a new version' },
+  { key: 'costing', label: 'To Costing' },
+  { key: 'procurement', label: 'To Procurement' },
+  { key: 'sales', label: 'Back to Sales' },
+  { key: 'rejected', label: 'Rejected' },
+  { key: 'replaced', label: 'Replaced by a new version' },
 ];
 
-const Bar: React.FC<{ value: number; top: number; tone: 'dl-in' | 'dl-out'; hint: string }> = ({ value, top, tone, hint }) => (
-  <span className="flex h-full w-1/2 flex-col items-center justify-end" title={hint} tabIndex={0} aria-label={hint}>
-    <span className="text-[10px] tabular-nums">{value > 0 ? value : ''}</span>
-    <span className={`block w-full max-w-[14px] rounded-t-[3px] ${tone}`} style={{ height: value > 0 ? `${Math.max(4, (value / top) * 80)}%` : '1px' }} />
-  </span>
-);
-
-/** Three parts: came in, there now, went out, with a pair of bars per working day. */
+/** Came in, there now, went out; one line per working day with both bars; and where the ones that left went. */
 export const ThreeParts: React.FC<{ figures: OfficeManagerFigures; onList: (list: DashboardState) => void }> = ({ figures, onList }) => {
   const { moves, withTheOffice, states } = figures;
-  const top = Math.max(1, ...moves.days.flatMap((d) => [d.cameIn, d.wentOut]));
-  const newest = moves.days[moves.days.length - 1]?.day;
-  // On a phone the days scroll inside their box, which opens at the newest day. Only the box moves, and only when it is first shown or a new
-  // day arrives, so a refresh leaves the reader where they were. On a wide screen there is nothing to scroll.
-  const openAtNewest = useCallback((box: HTMLDivElement | null) => {
-    if (box) box.scrollLeft = box.scrollWidth;
-  }, [newest]);
+  const gone = OUT_WORDS.filter((o) => moves.out[o.key] > 0);
   return (
-    <LookPanel title="In and out of the Technical Office" hint={moves.days.length ? `Since ${dayLabel(moves.days[0].day)}` : undefined} testId="three-parts">
-      <div className="grid gap-2 sm:grid-cols-3">
-        <div className="dl-part" data-testid="part-in">
-          <p className="text-[12px] font-semibold">Came in</p>
-          <p className="dl-part-count">{moves.cameIn}</p>
-          <p className="dl-quiet">from Sales, or back from Procurement</p>
+    <LookPanel title="In and out of the Technical Office" sub={moves.days.length ? `Since ${longDay(moves.days[0].day)}` : undefined} testId="three-parts">
+      <div className="eq-trio">
+        <div data-testid="part-in">
+          <p><i style={{ background: CAME_IN }} aria-hidden />Came in</p>
+          <b>{moves.cameIn}</b>
+          <span>from Sales, or back from Procurement</span>
         </div>
-        <div className="dl-part" data-testid="part-now">
-          <p className="text-[12px] font-semibold">There now</p>
-          <p className="dl-part-count">{withTheOffice}</p>
-          <p className="text-[12px]">
-            <button type="button" className="dl-link" onClick={() => onList('pending')}>{states.pending} pending</button> ·{' '}
-            <button type="button" className="dl-link" onClick={() => onList('late')}>{states.late} late</button>
-          </p>
+        <div data-testid="part-now">
+          <p>There now</p>
+          <b>{withTheOffice}</b>
+          <span>
+            <button type="button" className="hover:underline" onClick={() => onList('pending')}>{states.pending} pending</button> ·{' '}
+            <button type="button" className="hover:underline" onClick={() => onList('late')}>{states.late} late</button>
+          </span>
         </div>
-        <div className="dl-part" data-testid="part-out">
-          <p className="text-[12px] font-semibold">Went out</p>
-          <p className="dl-part-count">{moves.wentOut}</p>
-          <p className="dl-quiet">{OUT_WORDS.filter((o) => moves.out[o.key] > 0).map((o) => `${moves.out[o.key]} ${o.label}`).join(' · ') || 'Nothing left'}</p>
+        <div data-testid="part-out">
+          <p><i style={{ background: WENT_OUT_LIGHT }} aria-hidden />Went out</p>
+          <b>{moves.wentOut}</b>
         </div>
       </div>
-      <ChartFrame
-        className="mt-3"
-        title="Came in and went out per working day"
-        rows={moves.days.map((d) => ({ label: dayLabel(d.day), value: `${d.cameIn} in, ${d.wentOut} out` }))}
-        valueHead="In, out"
-        testId="moves-per-day"
-      >
-        <p className="mb-2 flex gap-4 text-[12px]">
-          <span className="inline-flex items-center gap-1"><span className="dl-in inline-block h-2.5 w-2.5" aria-hidden /> Came in</span>
-          <span className="inline-flex items-center gap-1"><span className="dl-out inline-block h-2.5 w-2.5" aria-hidden /> Went out</span>
-        </p>
-        <div ref={openAtNewest} className="dl-days flex gap-2" data-testid="moves-days">
-          {moves.days.map((d) => (
-            <div key={d.day} className="min-w-0 flex-1 text-center">
-              <div className="flex h-24 items-end justify-center gap-[2px]">
-                <Bar value={d.cameIn} top={top} tone="dl-in" hint={`${dayLabel(d.day)}: ${d.cameIn} came in`} />
-                <Bar value={d.wentOut} top={top} tone="dl-out" hint={`${dayLabel(d.day)}: ${d.wentOut} went out`} />
+      <div className="mt-4" data-testid="moves-per-day">
+        <DayTable testId="moves-days" plain leftColour={WENT_OUT_LIGHT} days={moves.days.map((d) => ({ key: d.day, label: shortDay(d.day), came: d.cameIn, left: d.wentOut }))} />
+      </div>
+      {gone.length > 0 && (
+        <div className="mt-3 border-t border-line pt-3" data-testid="moves-where">
+          <p className="text-[14px] font-semibold text-ink">Where the {moves.wentOut} went</p>
+          <dl className="mt-1 grid grid-cols-2 gap-x-7">
+            {gone.map((o) => (
+              <div key={o.key} className="flex justify-between gap-2 py-1 text-[14px]">
+                <dt className="text-muted">{o.label}</dt>
+                <dd className="font-semibold tabular-nums text-ink">{moves.out[o.key]}</dd>
               </div>
-              <p className="dl-quiet mt-1 text-[10px] leading-tight">{dayLabel(d.day)}</p>
-            </div>
-          ))}
+            ))}
+          </dl>
         </div>
-      </ChartFrame>
+      )}
     </LookPanel>
   );
 };
+
+/** How long one quotation stays in the office: one number and one line up to the limit of 3 working days. */
+export const TimeInOffice: React.FC<{ days: number | null; range: number }> = ({ days, range }) => (
+  <LookPanel title="Time in the Technical Office" sub={`Average for one quotation, last ${range} days, in working days`} testId="time-in-office">
+    {days === null ? (
+      <p className="text-[14px] text-muted">Nothing measured yet.</p>
+    ) : (
+      <>
+        <p className="text-[14px] text-muted"><b className="text-[24px] font-semibold tabular-nums text-ink">{days.toFixed(1)}</b> of 3 working days</p>
+        <div className="mt-2 h-2 overflow-hidden rounded-full bg-brand-50" aria-hidden>
+          <i className="block h-full bg-brand-500" style={{ width: `${Math.min(100, (days / 3) * 100)}%` }} />
+        </div>
+      </>
+    )}
+  </LookPanel>
+);
 
 /** Each engineer's day: what came today, how much of it is finished, and what was finished that came earlier. The rows add up to the office. */
 export const EngineersToday: React.FC<{ figures: OfficeManagerFigures; onEngineer: (userId: string) => void }> = ({ figures, onEngineer }) => {
   const { engineers, office, nobodyYet } = figures;
   const cell = (n: number) => <td className="dl-num">{n}</td>;
   return (
-    <LookPanel title="Engineers today" hint="A quotation counts for the engineer who finished it, or has it now" testId="engineers-today">
+    <LookPanel title="Engineers today" sub="A quotation counts for the engineer who finished it, or has it now" testId="engineers-today">
       <div className="overflow-x-auto">
         <table className="dl-table">
           <thead>
@@ -121,7 +121,7 @@ export const EngineersToday: React.FC<{ figures: OfficeManagerFigures; onEnginee
               <tr key={e.id} data-testid="engineer-today-row">
                 <td>
                   <button type="button" className="dl-link" onClick={() => onEngineer(e.id)} title={`Follow-up of ${e.name}`}>{e.name}</button>
-                  {e.teamName && <span className="dl-quiet"> · {e.teamName}</span>}
+                  {e.teamName && <span className="dl-quiet block">{e.teamName.replace(/^Technical Office:\s*/, '')}</span>}
                 </td>
                 {cell(e.came)}
                 {cell(e.finishedOfCame)}

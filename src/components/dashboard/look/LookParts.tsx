@@ -1,16 +1,21 @@
 /** The frame and the small pieces the four new dashboards share (R13-15). Looks live in pilot-tokens.css under .dash-look. */
 import React from 'react';
-import { RefreshCw } from 'lucide-react';
 import { formatElapsed, workingDaysOfLimit } from '../../../domain/elapsedFormat';
 import type { DashboardWorkRow } from '../../../services/dashboardStatesApiService';
 import { LateBadge } from '../../quotation-flow/LateBadge';
 import { agoText } from '../../quotation-flow/ToFlowModel';
 import { ErrorState } from '../../ui/ErrorState';
 import { PilotProvider } from '../../ui/pilot';
+import { NavIcon } from '../../layout/navIcons';
 import { NeedsAttentionStrip, type AttentionChip } from '../DashboardShell';
 
+/**
+ * What the home page puts on the head of a dashboard: its title, its one line, and its own buttons. Null away from home.
+ */
+export const HomeHead = React.createContext<{ title?: string; line?: string; buttons?: React.ReactNode } | null>(null);
+
 export const LookPage: React.FC<{
-  /** Left out where the page above already names the dashboard (the Sales home). */
+  /** Left out where the home page names the dashboard. */
   title?: string;
   note?: string;
   testId: string;
@@ -23,25 +28,42 @@ export const LookPage: React.FC<{
   refreshTestId?: string;
   attention?: AttentionChip[] | null;
   actions?: React.ReactNode;
+  /** The manager's head, as drawn: "Updated", a round refresh, the actions, then the home button. */
+  managerHead?: boolean;
   children: React.ReactNode;
-}> = ({ title, note, testId, generatedAt, nowMs, loading, errors, onRefresh, refreshTestId, attention, actions, children }) => {
+}> = ({ title, note, testId, generatedAt, nowMs, loading, errors, onRefresh, refreshTestId, attention, actions, managerHead, children }) => {
+  const home = React.useContext(HomeHead);
   const failed = [...new Set(errors.filter((e): e is string => Boolean(e)))];
+  const updated = generatedAt ? `Updated ${agoText(generatedAt, nowMs)}` : loading ? 'Loading…' : 'Not loaded yet';
+  const heading = home?.title ?? title;
+  const line = managerHead ? [home?.line, note && `${note}.`].filter(Boolean).join(' ') : [note, updated, home?.line].filter(Boolean).join(note ? '. ' : ' · ');
   return (
     <PilotProvider enabled>
-      <div className="dash-look space-y-4 pt-4" data-testid={testId}>
-        <header className="flex flex-wrap items-end justify-between gap-3">
+      <div className="dash-look space-y-5" data-testid={testId}>
+        <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            {title && <h2 className="text-[18px] font-bold">{title}</h2>}
-            <p className="dl-quiet" aria-live="polite">
-              {generatedAt ? `Updated ${agoText(generatedAt, nowMs)}` : loading ? 'Loading…' : 'Not loaded yet'}
-              {note ? ` · ${note}` : ''}
-            </p>
+            {heading && (home ? <h1 className="eq-dash-title">{heading}</h1> : <h2 className="eq-dash-title">{heading}</h2>)}
+            <p className="eq-dash-sub" aria-live="polite">{line}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {actions}
-            <button type="button" className="dl-btn" onClick={onRefresh} disabled={loading} data-testid={refreshTestId}>
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden /> Refresh
-            </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {managerHead ? (
+              <>
+                <span className="text-[14px] text-muted">{updated}</span>
+                <button type="button" className="eq-dash-icon" onClick={onRefresh} disabled={loading} data-testid={refreshTestId} aria-label="Refresh" title="Refresh">
+                  <NavIcon name="refresh" className={`h-[18px] w-[18px] ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+                </button>
+                {actions}
+                {home?.buttons}
+              </>
+            ) : (
+              <>
+                {actions}
+                {home?.buttons}
+                <button type="button" className="eq-btn2" onClick={onRefresh} disabled={loading} data-testid={refreshTestId}>
+                  <NavIcon name="refresh" className={`h-[18px] w-[18px] ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} /> Refresh
+                </button>
+              </>
+            )}
           </div>
         </header>
         {failed.map((e) => (
@@ -54,10 +76,13 @@ export const LookPage: React.FC<{
   );
 };
 
-export const LookPanel: React.FC<{ title: string; hint?: string; testId?: string; actions?: React.ReactNode; children: React.ReactNode }> = ({ title, hint, testId, actions, children }) => (
-  <section className="dl-panel p-4" aria-label={title} data-testid={testId}>
-    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-      <h3 className="dl-title">{title}</h3>
+export const LookPanel: React.FC<{ title: string; hint?: string; sub?: string; testId?: string; actions?: React.ReactNode; children: React.ReactNode }> = ({ title, hint, sub, testId, actions, children }) => (
+  <section className="dl-panel p-5" aria-label={title} data-testid={testId}>
+    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+      <div>
+        <h3 className="dl-title">{title}</h3>
+        {sub && <p className="text-[14px] text-muted">{sub}</p>}
+      </div>
       {actions ?? (hint && <span className="dl-quiet">{hint}</span>)}
     </div>
     {children}
