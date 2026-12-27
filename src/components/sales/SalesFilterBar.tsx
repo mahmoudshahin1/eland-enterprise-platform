@@ -35,19 +35,19 @@ export const SalesFilterBar: React.FC<Props> = ({
 }) => (
   <div className="space-y-3">
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-      <div className="flex min-w-0 flex-1 items-center gap-2 lg:max-w-lg">
-        <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+      <div className="relative min-w-0 flex-1 lg:max-w-lg">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
         <input
           type="search"
           value={search}
           onChange={(e) => onSearch(e.target.value)}
           placeholder="Search by INQ #, TCR #, customer, cable code or description..."
           aria-label="Search Sales requests"
-          className="eq-input w-full"
+          className="eq-input w-full !rounded-full !border-transparent !bg-brand-50 !pl-10"
         />
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+        <label className="eq-label">
           Sales Rep
           <select
             value={repFilter}
@@ -83,8 +83,8 @@ export const SalesFilterBar: React.FC<Props> = ({
           type="button"
           onClick={() => onPill(id)}
           aria-pressed={pill === id}
-          className={`min-h-[34px] rounded-btn border px-3.5 text-[13px] font-semibold tabular-nums transition-colors ${
-            pill === id ? 'border-brand-500 bg-brand-500 text-white' : 'border-line-strong bg-white text-ink hover:bg-tint'
+          className={`min-h-[34px] rounded-field px-3.5 text-[13px] font-semibold tabular-nums transition-colors ${
+            pill === id ? 'bg-brand-500 text-white' : 'bg-brand-50 text-ink hover:bg-tint'
           }`}
         >
           {label}

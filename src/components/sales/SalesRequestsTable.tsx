@@ -32,6 +32,8 @@ export const SalesRequestState: React.FC<{ request: Pick<SalesRequestDto, 'state
   </span>
 );
 
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
 /** Every request that reached Sales, one raised row each; a row opens the request in its window. */
 export const SalesRequestsTable: React.FC<{
   requests: SalesRequestDto[];
@@ -43,7 +45,7 @@ export const SalesRequestsTable: React.FC<{
   ageOf: (iso: string) => string;
   actionsFor: (r: SalesRequestDto) => React.ReactNode;
 }> = ({ requests, openId, onRowClick, onOpen, valueOf, ageOf, actionsFor }) => (
-  <Table raised minWidth={1060} className="!border-0 !p-0 !shadow-none">
+  <Table raised minWidth={940} className="eq-stack-phone !border-0 !p-0 !shadow-none max-sm:[&_table]:!block max-sm:[&_table]:!min-w-0 max-sm:[&_td]:!px-1 max-[1599px]:[&_td]:!px-2 max-[1599px]:[&_th]:!px-2 max-[1599px]:[&_td]:text-[13px]">
     <THead>
       <tr>
         <Th>INQ # · TCR #</Th>
@@ -75,25 +77,32 @@ export const SalesRequestsTable: React.FC<{
           }}
           className={`cursor-pointer ${openId === r.id ? '[&>td]:!bg-tint' : ''}`}
         >
-          <Td>
-            <RowNumber>{r.inquiryNumber}</RowNumber>
+          <Td data-label="INQ # · TCR #">
+            <RowNumber className="!text-ink">{r.inquiryNumber}</RowNumber>
             <span className="block text-[13px] text-muted">{r.tcrNumbers.join(', ') || '—'}</span>
           </Td>
-          <Td className="min-w-[130px] break-words">{r.customerName}</Td>
-          <Td>
+          <Td data-label="Customer" className="min-w-[110px] break-words">{r.customerName}</Td>
+          <Td data-label="Type">
             <ProcessBadge processCode={r.vip ? 'VIP_FAST_TRACK' : 'STANDARD_WORKFLOW'} />
           </Td>
-          <Td className="min-w-[180px] max-w-[280px] break-words">
+          <Td data-label="Cable" className="min-w-[150px] max-w-[280px] break-words">
             {r.cableSummary || '—'}
             {r.lineCount > 0 && <span className="block text-[13px] text-muted">{r.lineCount} cable line{r.lineCount === 1 ? '' : 's'}</span>}
           </Td>
-          <Td numeric className="whitespace-nowrap">{valueOf(r)}</Td>
-          <Td className="break-words">{r.assigneeName ?? 'Unassigned'}</Td>
-          <Td>
+          <Td data-label="Value" numeric className="whitespace-nowrap">{valueOf(r)}</Td>
+          <Td data-label="Sales Rep" className="break-words">
+            <span className="flex items-center gap-2 max-sm:justify-end">
+              {r.assigneeName && (
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-tint text-[12px] font-semibold text-brand-500" aria-hidden>{initials(r.assigneeName)}</span>
+              )}
+              <span>{r.assigneeName ?? 'Unassigned'}</span>
+            </span>
+          </Td>
+          <Td data-label="Status" className="max-sm:[&>span]:justify-end">
             <SalesRequestState request={r} />
           </Td>
-          <Td numeric className="whitespace-nowrap text-muted">{ageOf(r.receivedAt)}</Td>
-          <Td>{actionsFor(r)}</Td>
+          <Td data-label="In Sales" numeric className="whitespace-nowrap">{ageOf(r.receivedAt)}</Td>
+          <Td data-label="Actions" className="max-sm:[&>div]:justify-end max-sm:[&:has(>div:empty)]:!hidden">{actionsFor(r)}</Td>
         </Tr>
       ))}
     </TBody>
