@@ -16,6 +16,9 @@ import { parseHolder, parseYmd } from '../dashboard/dashboardLinks';
 import { cairoYmd } from '../../domain/technicalOfficeMetrics';
 import { REGION_LABEL } from '../../domain/quotationFlow';
 
+/** Small counts are written out, as the design writes them. */
+const COUNT_WORD: Record<number, string> = { 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine', 10: 'ten' };
+
 /** One filter a dashboard link set: what it keeps, and Clear. */
 const LinkFilter: React.FC<{ icon: LucideIcon; testId: string; text: string; onClear: () => void }> = ({ icon: Icon, testId, text, onClear }) => (
   <li className="flex flex-wrap items-center gap-3 py-2.5" data-testid={testId}>
@@ -93,7 +96,11 @@ export const TechnicalOfficeIncomingPage: React.FC<{ headerActions?: React.React
         className="mb-0"
         breadcrumbs={received || holder || sentBefore ? [{ label: 'Home', onClick: () => navigate('/internal') }, { label: 'Incoming', onClick: () => navigate('/internal/technical-office?tab=incoming') }, { label: received ? RECEIVED_TITLE[received] : 'Filtered by the dashboard' }] : undefined}
         title="Incoming"
-        description="Sales quotations and VIP requests that came to the office"
+        description={
+          received === 'today_open' && page.data && page.data.total > 1
+            ? `The ${COUNT_WORD[page.data.total] ?? page.data.total} quotations that arrived today and are still open`
+            : 'Sales quotations and VIP requests that came to the office'
+        }
         actions={
           <>
             {headerActions}
