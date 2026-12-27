@@ -92,7 +92,8 @@ export async function seedGovernedElandCustomer(): Promise<void> {
       type: 'EPC_CUSTOMER',
       status: 'ACTIVE',
       defaultCurrency: 'USD',
-      defaultIncoterm: 'FOB',
+      // One of the customer's approved delivery combinations (customerDeliveryCombination.ts); FOB is in none of them, so no destination could be chosen.
+      defaultIncoterm: 'CIF',
       paymentTerms: 'LC at sight',
       deliveryTerms: 'CIF Alexandria',
       allowedQuotationCurrencies: ['USD', 'EUR'],

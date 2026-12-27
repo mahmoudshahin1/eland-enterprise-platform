@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import { disconnectPrisma, getPrisma } from '../src/server/db';
 import { ELAND_APPROVED_DELIVERY_COMBINATIONS, planElandDeliveryMasterLoad } from '../src/domain/customerDeliveryCombination';
 import { createDestinationPort, createIncoterm } from '../src/server/shippingCostRepository';
+import { upsertCountry } from '../src/server/masterReferenceRepository';
 import type { RequestActor } from '../src/server/auth';
 
 dotenv.config();
@@ -19,6 +20,12 @@ async function main() {
     throw new Error('DATABASE_URL is not set.');
   }
   const customer = await prisma.customer.findUnique({ where: { code: 'C-ELAND' } });
+  // A destination port needs its country in the master first; a fresh database has none yet.
+  const countryName = (label: string) => (label === 'UK' ? 'United Kingdom' : label === 'NETHERLANDS' ? 'Netherlands' : label);
+  for (const row of ELAND_APPROVED_DELIVERY_COMBINATIONS) {
+    const code = row.countryCode.toUpperCase();
+    if (!(await prisma.country.findUnique({ where: { code } }))) await upsertCountry(ACTOR, { code, name: countryName(row.countryLabel) });
+  }
   const ports = await prisma.destinationPort.findMany({ select: { code: true, name: true, countryCode: true } });
   const incoterms = await prisma.incoterm.findMany({ select: { code: true, name: true } });
   const existingCombinations = customer
