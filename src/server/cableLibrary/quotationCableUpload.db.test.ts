@@ -11,7 +11,7 @@ import type { RequestActor } from '../auth';
 import { ensureIdentitySeed } from '../identityService';
 import { deleteTestInquiries, ensureCostingReferenceData, removeCostingReferenceData, testPerson } from '../costingDoneTestFixture';
 import { runQuotationFlowAction, linesWithNewCableAwaitingApproval } from '../quotationFlowService';
-import { getTechnicalOfficeQuotation } from '../quotationFlowTechnicalRepository';
+import { getTechnicalOfficeQuotation, removeTechnicalOffer, uploadTechnicalOffer } from '../quotationFlowTechnicalRepository';
 import { getCostingPreview } from '../costingPreviewService';
 import { copyInquiryToNewVersion } from '../inquiryPortalLifecycleRepository';
 import { createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from '../v2QuotationRepository';
@@ -148,6 +148,32 @@ describe('cables uploaded on a quotation', { skip: !hasDb && 'DATABASE_URL not s
     const after1 = await offer();
     assert.deepEqual([after1.cableVersionId, String(after1.pricingSnapshot!.finalSellingPrice)], [before.cableVersionId, String(before.pricingSnapshot!.finalSellingPrice)]);
     assert.equal((await getTechnicalOfficeQuotation(id, people.manager)).lines[0].masterState, null);
+  });
+
+  it('a TDS put on the line later enters the master with its cable, the last one only, and the next quotation shows it', async () => {
+    const prisma = getPrisma()!;
+    const id = await quotation();
+    const { added } = await add(id, [ready(await readOne(id, file(60)))]);
+    const lineId = added[0].lineId;
+    const send = (fileName: string, mark: string) => uploadTechnicalOffer(id, lineId, { fileName, mimeType: 'application/pdf', contentBase64: Buffer.from(`%PDF-1.4\n% ${stamp} ${mark}\n%%EOF\n`).toString('base64') }, people.engineer);
+    const waiting = async () => (await prisma.cableImportTds.findMany({ where: { rowId: (await batchOf(lineId)).id, status: 'PENDING_APPROVAL' } })).map((f) => f.fileName);
+    await send('datasheet old.pdf', 'old');
+    await send('datasheet.pdf', 'new');
+    assert.deepEqual(await waiting(), ['datasheet.pdf'], 'one file, so the approval is not stopped');
+    const offer = await prisma.commercialInquiryLineAttachment.findFirstOrThrow({ where: { inquiryLineId: lineId, kind: 'TECHNICAL_OFFER' } });
+    await removeTechnicalOffer(id, lineId, offer.id, people.engineer);
+    assert.deepEqual(await waiting(), [], 'taken off the line, it does not enter the master');
+    await send('datasheet.pdf', 'new');
+    const done = await toMaster(lineId);
+    assert.deepEqual([done.createdCables, done.tdsFiles], [[no(60)], 1]);
+
+    const next = await quotation();
+    const found = (await reviewCableNumbers(next, { numbers: no(60) }, people.engineer)).cables[0];
+    assert.equal(found.state, 'IN_MASTER');
+    const again = await add(next, [{ ...found, useBom: 'MASTER', lengthMeters: 500 }]);
+    const line = again.technical.lines.find((l) => l.id === again.added[0].lineId)!;
+    assert.equal(line.approvedTds?.fileName, 'datasheet.pdf');
+    assert.deepEqual(await bomOfLine(line.id, 60), { [code(1)]: 60, [code(2)]: 23, [code(4)]: 1 });
   });
 
   it('another BOM of a cable in the master: this quotation reads the file, every other one the master, until a manager adds it as the next version', async () => {

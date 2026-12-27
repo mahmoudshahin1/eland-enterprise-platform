@@ -72,6 +72,7 @@ import {
 } from '../domain/technicalOfficeLine';
 import { assertAddedLineSpec, technicalLineSpecView, writeAddedLineSpec } from './cableLibrary/technicalLineSpec';
 import { canUseCableLibrary } from './cableLibrary/cableLibraryAccess';
+import { stageLineTds, unstageLineTds } from './cableLibrary/lineTdsToImport';
 import { lineMasterStates, quotationWaitsForMaster } from './cableLibrary/quotationCableUse';
 import { cableMasterRightsOf, type CableMasterRights } from './cableLibrary/cableMasterRights';
 import { buildersOf } from './cableLibrary/quotationCablesWaiting';
@@ -1107,6 +1108,11 @@ export async function uploadTechnicalOffer(inquiryId: string, lineId: string, bo
     { roleChecked: writer === 'COSTING_FOR_URGENT' }
   );
   await recordTechnicalActivity(line.inquiryId, actor, 'TDS_UPLOADED', `Line ${line.lineNumber}: technical offer ${String(body.fileName || '')} uploaded.`);
+  if (writer !== 'COSTING_FOR_URGENT') {
+    await stageLineTds(lineId, body, actor).catch((err) => {
+      throw new QuotationFlowError(`Line ${line.lineNumber}: the TDS is saved on the quotation, but it will not enter the Cable Master with the cable. ${err instanceof Error ? err.message : ''}`.trim(), 'CONFLICT');
+    });
+  }
   return getTechnicalOfficeQuotation(line.inquiryId, actor);
 }
 
@@ -1115,6 +1121,7 @@ export async function removeTechnicalOffer(inquiryId: string, lineId: string, at
   const line = await assertLineOfInquiry(inquiryId, lineId);
   const writer = await requireTechnicalOfferWriter(actor, line.inquiryId);
   assertWritable(line.inquiry, actor);
+  if (writer !== 'COSTING_FOR_URGENT') await unstageLineTds(lineId, (await getInquiryLineAttachmentContent(lineId, attachmentId, { only: LINE_ATTACHMENT_KIND_TECHNICAL_OFFER })).content, actor);
   await deleteInquiryLineAttachment(lineId, attachmentId, actor, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, { roleChecked: writer === 'COSTING_FOR_URGENT' });
   await recordTechnicalActivity(line.inquiryId, actor, 'TDS_REMOVED', `Line ${line.lineNumber}: technical offer removed.`);
   return getTechnicalOfficeQuotation(line.inquiryId, actor);

@@ -30,7 +30,6 @@ import { TWICE_REASON, missingFigures, readCableFiles, sourceOfCables, storedMat
 import { currentBomLinesOf, stagedBomOf } from './cableImportLive';
 import { addNewMaterials, createImportedCables, replaceWaitingCable } from './cableImportNewCables';
 import { stageCableImport } from './cableImportService';
-import { addImportTds, matchImportTds } from './cableImportTdsService';
 import { writeProposedVersion } from './quotationCableMaster';
 import { chosenLine, lineOfCableView, linesOfCables, lockUploadsOf, readLineChoice, updateLineInTx, updatedLineWords, withdrawReplaced, type LineChoice, type LineOfCable, type LineOfCableView, type UpdatedLine } from './quotationLineUpdate';
 import { replaceBuiltCable, tellBuiltCableWaits } from './quotationNewCableService';
@@ -480,14 +479,9 @@ export async function addReviewedCables(inquiryId: string, body: { cables?: unkn
 export async function addCableTds(inquiryId: string, lineId: string, body: { fileName?: unknown; contentBase64?: unknown }, actor: RequestActor) {
   requireEngineer(actor);
   const inquiry = await loadWritableInquiry(inquiryId, actor);
-  const line = await db().commercialInquiryLine.findFirst({ where: { id: lineId, inquiryId: inquiry.id }, select: { id: true, cableImportRow: { select: { id: true, batchId: true, status: true } } } });
+  const line = await db().commercialInquiryLine.findFirst({ where: { id: lineId, inquiryId: inquiry.id }, select: { id: true } });
   if (!line) throw issue('NOT_FOUND', 'That cable line is not on this quotation.');
   if (!/^JVBER/.test(String(body.contentBase64 ?? '').replace(/^data:[^;]+;base64,/, ''))) throw issue('VALIDATION_FAILED', `${String(body.fileName ?? 'The file')} is not a PDF file.`);
   const technical = await uploadTechnicalOffer(inquiry.id, line.id, { ...body, mimeType: 'application/pdf' }, actor);
-  const row = line.cableImportRow;
-  if (row?.status === 'PENDING_APPROVAL') {
-    const staged = await addImportTds(row.batchId, body, actor);
-    if (staged.rowId !== row.id && !staged.unchanged) await matchImportTds(row.batchId, staged.id, { rowId: row.id }, actor);
-  }
   return { technical };
 }
