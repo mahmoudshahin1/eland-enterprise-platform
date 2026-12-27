@@ -5,6 +5,16 @@ import {
 
 export type CableMasterAttachmentDto = InquiryLineAttachmentSummary;
 
+/** The TDS a manager approved for the cable's version in force: opened here, never changed here. */
+export interface CableApprovedTdsDto {
+  id: string;
+  fileName: string;
+  byteSize: number;
+  versionNo: number;
+  approvedByName: string | null;
+  approvedAt: string;
+}
+
 function authHeaders(token: string): HeadersInit {
   return {
     Authorization: `Bearer ${token}`,
@@ -37,13 +47,13 @@ async function fileToBase64(file: File): Promise<string> {
 export async function listCableMasterAttachments(
   token: string,
   materialNumber: string
-): Promise<CableMasterAttachmentDto[]> {
+): Promise<{ attachments: CableMasterAttachmentDto[]; approvedTds: CableApprovedTdsDto | null }> {
   const res = await fetch(
     `/api/master/cables/${encodeURIComponent(materialNumber)}/attachments`,
     { headers: authHeaders(token) }
   );
-  const data = await parseJson<{ attachments: CableMasterAttachmentDto[] }>(res);
-  return data.attachments || [];
+  const data = await parseJson<{ attachments: CableMasterAttachmentDto[]; approvedTds?: CableApprovedTdsDto | null }>(res);
+  return { attachments: data.attachments || [], approvedTds: data.approvedTds ?? null };
 }
 
 export async function uploadCableMasterAttachment(
@@ -85,7 +95,7 @@ export async function deleteCableMasterAttachment(
 export async function downloadCableMasterAttachment(
   token: string,
   materialNumber: string,
-  attachment: CableMasterAttachmentDto
+  attachment: Pick<CableMasterAttachmentDto, 'id' | 'fileName'>
 ): Promise<void> {
   const res = await fetch(
     `/api/master/cables/${encodeURIComponent(materialNumber)}/attachments/${encodeURIComponent(attachment.id)}`,

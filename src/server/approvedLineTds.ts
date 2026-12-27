@@ -44,6 +44,12 @@ export async function approvedTdsOfLines(db: Db, lines: ReadonlyArray<LineCable 
   return new Map(lines.map((l) => [l.id, approvedTdsOfLine(l, versions, current)]));
 }
 
+/** The TDS approved for the version of this cable in force now, as the Cable Master shows it. Null when there is none. */
+export async function approvedTdsOfCable(db: Db, materialNumber: string): Promise<ApprovedTdsFile | null> {
+  const row = await db.cableTds.findFirst({ where: { cableMaterialNumber: materialNumber, status: 'CURRENT', cableVersion: { validTo: null } }, include: FILE_INCLUDE });
+  return row ? toFile(row) : null;
+}
+
 /** "Line 2: Approved TDS is for version 1; this line uses version 2." for each of these lines it applies to; '' when none. */
 export async function approvedTdsVersionNotes(inquiryId: string, lineNumbers: readonly number[], db: Db | null = getPrisma()): Promise<string> {
   if (!db || lineNumbers.length === 0) return '';

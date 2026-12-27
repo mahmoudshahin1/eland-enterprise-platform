@@ -6,9 +6,12 @@ import { assertCanApproveMappingInOrg, isMappingSupervisor, sanitizeRequestedMap
 import { listIdenticalBomPairs } from './bomIdenticalRepository';
 import { Router } from 'express';
 import { DomainError } from '../platform/errors/domainError';
-import { resolveRequestActor } from './auth';
+import { resolveRequestActor, type RequestActor } from './auth';
+import { approvedTdsOfCable } from './approvedLineTds';
+import { readStoredFile } from './fileStorage';
+import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER } from '../domain/inquiryLineAttachments';
 import { sendHttpError } from './httpErrorMapper';
-import { checkDatabase } from './db';
+import { checkDatabase, getPrisma } from './db';
 import { enqueueJob } from './jobs/jobQueue';
 import { listConfiguratorCatalogForCustomer } from './configuratorCatalogRepository';
 import {
@@ -371,6 +374,15 @@ masterDataRouter.put('/cables/:materialNumber', async (req, res) => {
   }
 });
 
+const APPROVED_TDS_ID = 'approved-tds';
+
+/** The cable's approved TDS for staff who may open its technical offers. A customer gets the TDS of an issued offer only, never this one. */
+async function approvedTdsFor(actor: RequestActor, materialNumber: string) {
+  const prisma = getPrisma();
+  if (!prisma || actor.userType === 'customer' || !mayOpenCableFile(actor, LINE_ATTACHMENT_KIND_TECHNICAL_OFFER)) return null;
+  return approvedTdsOfCable(prisma, materialNumber);
+}
+
 masterDataRouter.get('/cables/:materialNumber/attachments', async (req, res) => {
   const actor = await requireMasterReadAuth(req, res, 'Sign in is required to view Cable Master.', 'CABLES');
   if (!actor) return;
@@ -380,7 +392,11 @@ masterDataRouter.get('/cables/:materialNumber/attachments', async (req, res) => 
     });
     if (!cable) return res.status(404).json({ error: 'Cable not found.' });
     const attachments = await listCableMasterAttachments(req.params.materialNumber);
-    res.json({ attachments: attachments.filter((a) => mayOpenCableFile(actor, a.kind)) });
+    const tds = await approvedTdsFor(actor, req.params.materialNumber);
+    res.json({
+      attachments: attachments.filter((a) => mayOpenCableFile(actor, a.kind)),
+      approvedTds: tds ? { id: APPROVED_TDS_ID, fileName: tds.fileName, byteSize: tds.byteSize, versionNo: tds.versionNo, approvedByName: tds.approvedByName, approvedAt: tds.approvedAt.toISOString() } : null,
+    });
   } catch (err) {
     pgError(res, err);
   }
@@ -408,6 +424,14 @@ masterDataRouter.get('/cables/:materialNumber/attachments/:attachmentId', async 
       customerMasterIds: actor.userType === 'customer' ? actor.customerMasterIds ?? [] : null,
     });
     if (!cable) return res.status(404).json({ error: 'Cable not found.' });
+    if (req.params.attachmentId === APPROVED_TDS_ID) {
+      const tds = await approvedTdsFor(actor, req.params.materialNumber);
+      if (!tds) return res.status(404).json({ error: 'Attachment not found.' });
+      const { content } = await readStoredFile({ userType: 'internal', name: 'approved-tds-reader' } as RequestActor, tds.storedFileId);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', attachmentDisposition(tds.fileName));
+      return res.send(Buffer.from(content));
+    }
     const row = await getCableMasterAttachmentContent(req.params.materialNumber, req.params.attachmentId);
     if (!mayOpenCableFile(actor, row.kind)) return res.status(404).json({ error: 'Attachment not found.' });
     res.setHeader('Content-Type', row.mimeType);

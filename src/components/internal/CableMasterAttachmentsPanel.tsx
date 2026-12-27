@@ -8,6 +8,7 @@ import {
   lineHasRequiredTechnicalOffer,
 } from '../../domain/inquiryLineAttachments';
 import {
+  CableApprovedTdsDto,
   CableMasterAttachmentDto,
   deleteCableMasterAttachment,
   downloadCableMasterAttachment,
@@ -38,6 +39,7 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
   onClose,
 }) => {
   const [attachments, setAttachments] = useState<CableMasterAttachmentDto[]>([]);
+  const [approvedTds, setApprovedTds] = useState<CableApprovedTdsDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,7 +48,9 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
     setLoading(true);
     setError(null);
     try {
-      setAttachments(await listCableMasterAttachments(jwtToken, materialNumber));
+      const files = await listCableMasterAttachments(jwtToken, materialNumber);
+      setAttachments(files.attachments);
+      setApprovedTds(files.approvedTds);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load attachments');
     } finally {
@@ -99,6 +103,20 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
 
       {error && <Note tone="error">{error}</Note>}
 
+      {approvedTds && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-line px-3 py-2.5" data-testid="cable-approved-tds">
+          <div className="min-w-0 flex-1 basis-56">
+            <p className="break-words text-[14px] font-semibold text-ink">{approvedTds.fileName}</p>
+            <p className="eq-muted">
+              Approved TDS · version {approvedTds.versionNo}{approvedTds.approvedByName ? ` · approved by ${approvedTds.approvedByName}` : ''}
+            </p>
+          </div>
+          {jwtToken && (
+            <Button variant="tertiary" size="sm" leadingIcon={Download} aria-label={`Download ${approvedTds.fileName}`} title="Download" onClick={() => void downloadCableMasterAttachment(jwtToken, materialNumber, approvedTds)} />
+          )}
+        </div>
+      )}
+
       {canEdit && jwtToken && (
         <Field label="Upload Technical Offer default" htmlFor="cable-default-file" hint="Max 8 MB per file.">
           <input
@@ -116,7 +134,7 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
       )}
 
       {loading && attachments.length === 0 && <LoadingState inline text="Loading…" />}
-      {!loading && !error && attachments.length === 0 && <EmptyState title="No default attachments configured." />}
+      {!loading && !error && attachments.length === 0 && !approvedTds && <EmptyState title="No default attachments configured." />}
       {attachments.length > 0 && (
         <ul className="divide-y divide-line border-y border-line">
           {attachments.map((att) => (
@@ -140,7 +158,7 @@ export const CableMasterAttachmentsPanel: React.FC<CableMasterAttachmentsPanelPr
         </ul>
       )}
 
-      {!hasOffer && <Note tone="warning">Recommended: attach a Technical Offer default for inquiry auto-copy.</Note>}
+      {!hasOffer && !approvedTds && <Note tone="warning">Recommended: attach a Technical Offer default for inquiry auto-copy.</Note>}
     </Modal>
   );
 };

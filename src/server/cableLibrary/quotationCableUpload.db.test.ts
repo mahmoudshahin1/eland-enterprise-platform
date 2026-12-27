@@ -12,6 +12,7 @@ import { ensureIdentitySeed } from '../identityService';
 import { deleteTestInquiries, ensureCostingReferenceData, removeCostingReferenceData, testPerson } from '../costingDoneTestFixture';
 import { runQuotationFlowAction, linesWithNewCableAwaitingApproval } from '../quotationFlowService';
 import { getTechnicalOfficeQuotation, removeTechnicalOffer, uploadTechnicalOffer } from '../quotationFlowTechnicalRepository';
+import { approvedTdsOfCable } from '../approvedLineTds';
 import { getCostingPreview } from '../costingPreviewService';
 import { copyInquiryToNewVersion } from '../inquiryPortalLifecycleRepository';
 import { createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from '../v2QuotationRepository';
@@ -167,6 +168,7 @@ describe('cables uploaded on a quotation', { skip: !hasDb && 'DATABASE_URL not s
     const done = await toMaster(lineId);
     assert.deepEqual([done.createdCables, done.tdsFiles], [[no(60)], 1]);
 
+    assert.equal((await approvedTdsOfCable(prisma, no(60)))?.fileName, 'datasheet.pdf', 'the Cable Master shows it');
     const next = await quotation();
     const found = (await reviewCableNumbers(next, { numbers: no(60) }, people.engineer)).cables[0];
     assert.equal(found.state, 'IN_MASTER');
