@@ -3,6 +3,8 @@
  * Costing enters the transport and insurance amounts, Admin and Costing give the VAT rate. Every field is optional:
  * with nothing chosen the figures are exactly what they were before. VIP requests never come here. Pure domain.
  */
+import { sameCurrency } from './currencyConversion';
+import { quotationFreightTotal } from './costing/quotationFreight';
 
 export type DeliveryChoice = 'COLLECT' | 'SITE_INSIDE' | 'SITE_SEPARATE';
 export type VatMode = 'INCLUDED' | 'ADDED';
@@ -22,6 +24,7 @@ export interface SalesTerms {
 export const NO_SALES_TERMS: SalesTerms = { delivery: null, vatMode: null, incoterm: null };
 export const SALES_TERMS_META_KEY = 'salesTerms';
 export const QUOTATION_VAT_META_KEY = 'quotationVat';
+export const INSURANCE_META_KEY = 'quotationInsurance';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const oneOf = <T extends string>(v: unknown, list: readonly T[]): T | null => (list.includes(v as T) ? (v as T) : null);
@@ -137,4 +140,61 @@ export function applySalesTerms(input: TermsInput): TermsResult {
     grandTotal,
     reminders,
   };
+}
+
+/** The insurance Costing entered, in the quotation's currency; null when none (never read as free). */
+export function readQuotationInsurance(metadata: unknown, currency?: string | null): number | null {
+  const raw = isRecord(metadata) && isRecord(metadata[INSURANCE_META_KEY]) ? (metadata[INSURANCE_META_KEY] as Record<string, unknown>) : null;
+  if (!raw || typeof raw.amount !== 'number' || !Number.isFinite(raw.amount) || raw.amount < 0) return null;
+  if (currency && raw.currency && !sameCurrency(String(raw.currency), currency)) return null;
+  return raw.amount;
+}
+
+export interface QuotationVat {
+  ratePercent: number;
+  /** COSTING: typed for this quotation only; the others are copied from the settings when it is priced. */
+  source: 'GENERAL' | 'CUSTOMER' | 'COSTING';
+  by?: string;
+  at?: string;
+}
+
+export function readQuotationVat(metadata: unknown): QuotationVat | null {
+  const raw = isRecord(metadata) && isRecord(metadata[QUOTATION_VAT_META_KEY]) ? (metadata[QUOTATION_VAT_META_KEY] as Record<string, unknown>) : null;
+  const rate = raw ? vatRate(raw.ratePercent) : null;
+  return raw && rate !== null ? ({ ...raw, ratePercent: rate } as unknown as QuotationVat) : null;
+}
+
+/** Whether Sales chose anything: with nothing chosen every figure and word stays as before. */
+export const hasSalesTerms = (terms: SalesTerms) => Boolean(terms.delivery || terms.vatMode || terms.incoterm);
+
+/**
+ * The choices applied to a quotation read from its metadata. Sales saves an incoterm only on an export quotation and
+ * delivery and VAT only on a Local one, so the incoterm tells which of the two it is.
+ */
+export function quotationTermsResult(lineTotals: readonly number[], metadata: unknown, currency?: string | null, fallbackTransport: number | null = null): TermsResult {
+  const terms = readSalesTerms(metadata);
+  return applySalesTerms({
+    marketRegion: terms.incoterm ? 'EXPORT' : 'LOCAL',
+    terms,
+    lineTotals,
+    transport: quotationFreightTotal(metadata, currency) ?? fallbackTransport,
+    insurance: readQuotationInsurance(metadata, currency),
+    vatRatePercent: readQuotationVat(metadata)?.ratePercent ?? null,
+  });
+}
+
+/**
+ * What comes on top of the cables' priced total: transport, insurance and VAT. With nothing chosen it is Costing's
+ * freight alone, as before (null when none was entered).
+ */
+export function quotationExtrasTotal(cables: number, metadata: unknown, currency?: string | null): number | null {
+  if (!hasSalesTerms(readSalesTerms(metadata))) return quotationFreightTotal(metadata, currency);
+  return (cents(quotationTermsResult([cables], metadata, currency).grandTotal) - cents(cables)) / 100;
+}
+
+/** The metadata without Costing's freight: an order of a quotation whose freight another of its orders carries. */
+export function withoutFreightEntry(metadata: unknown): unknown {
+  if (!isRecord(metadata)) return metadata;
+  const { quotationFreight: _freight, ...rest } = metadata;
+  return rest;
 }

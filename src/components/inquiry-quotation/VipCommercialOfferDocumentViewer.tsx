@@ -368,7 +368,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                       {currency} {resolvedProductsTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
-                  <tr className="border-t border-slate-200">
+                  <tr className="border-t border-slate-200" hidden={offerDoc.hideShipping}>
                     <td colSpan={5} className="py-2.5 px-3 font-semibold text-slate-700 text-right">
                       {offerDoc.shippingLabel}
                     </td>
@@ -378,6 +378,14 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                         : `${currency} ${freightCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                     </td>
                   </tr>
+                  {(offerDoc.extraRows ?? []).map((row) => (
+                    <tr key={row.label} className="border-t border-slate-200">
+                      <td colSpan={5} className="py-2.5 px-3 font-semibold text-slate-700 text-right">{row.label}</td>
+                      <td colSpan={2} className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900">
+                        {currency} {row.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                    </tr>
+                  ))}
                   <tr className="bg-tint font-semibold text-ink">
                     <td colSpan={5} className="py-3 px-3 font-semibold text-right text-[14px]">
                       {offerDoc.grandTotalLabel}

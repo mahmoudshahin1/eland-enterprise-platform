@@ -1,4 +1,4 @@
-import { quotationFreightTotal } from '../../domain/costing/quotationFreight';
+import { quotationExtrasTotal } from '../../domain/salesTerms';
 import { inquiryCommercialFiguresPending } from '../../domain/inquiryGrandTotal';
 import type { CommercialInquiryDto } from '../../services/commercialInquiryApiService';
 
@@ -23,7 +23,7 @@ export function inquiryVersionValue(version: CommercialInquiryDto): number | nul
   if (raw == null) return null;
   const value = Number(raw);
   // With the freight Costing entered: what the offer charges.
-  return Number.isFinite(value) ? value + (quotationFreightTotal(version.commercialMetadata, version.currency) ?? 0) : null;
+  return Number.isFinite(value) ? value + (quotationExtrasTotal(value, version.commercialMetadata, version.currency) ?? 0) : null;
 }
 
 export function inquiryVersionValueLabel(version: CommercialInquiryDto): string {

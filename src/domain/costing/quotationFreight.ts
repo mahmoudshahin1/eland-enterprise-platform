@@ -41,6 +41,17 @@ export interface CostPreviewFreight {
   note: string | null;
   /** False when the cables' own cost already carries the freight: a second one is not taken. */
   canEnter: boolean;
+  /** Sales' delivery choice, Costing's insurance and the VAT rate of this quotation (src/domain/salesTerms.ts). */
+  terms?: {
+    local: boolean;
+    delivery: string | null;
+    vatMode: string | null;
+    incoterm: string | null;
+    insurance: number | null;
+    vatRatePercent: number | null;
+    vatSource: 'GENERAL' | 'CUSTOMER' | 'COSTING' | null;
+    reminders: string[];
+  };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

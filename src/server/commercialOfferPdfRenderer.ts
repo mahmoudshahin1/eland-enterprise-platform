@@ -369,7 +369,8 @@ export function renderCommercialOfferPdfWithGeometry(offerInput: IssuedCommercia
 
     const totals = [
       [offer.productsTotalLabel, formatDocumentMoney(offer.productsTotal, offer.currency), false],
-      [presentText(offer.shippingLabel), offerShipmentValueText(offer), false],
+      ...(offer.hideShipping ? [] : [[presentText(offer.shippingLabel), offerShipmentValueText(offer), false] as const]),
+      ...(offer.extraRows ?? []).map((row) => [row.label, formatDocumentMoney(row.value, offer.currency), false] as const),
       [presentText(offer.grandTotalLabel), formatDocumentMoney(offer.grandTotal, offer.currency), true],
     ] as const;
     const totalsBlock = { x: 300, width: 267 };

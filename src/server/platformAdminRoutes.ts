@@ -22,6 +22,7 @@ import { ADMIN_SETTING_DEFINITIONS, listAdminSettings, setAdminSetting, type Adm
 import { getUiPilotR13ForActor, setUiPilotR13ForActor } from './uiPilotService';
 import { listBackgroundJobs, requestJobCancellation, retryFailedJob } from './jobs/jobQueue';
 import { appendServerAudit } from './serverAudit';
+import { getAdminVatRates, setAdminVatRates } from './costing/salesTermsService';
 import { listSquareMetreMaterials, setKgPerSquareMetre } from './costing/squareMetreMaterials';
 
 export const platformAdminRouter = Router();
@@ -59,6 +60,25 @@ platformAdminRouter.put('/settings/:key', async (req, res) => {
     });
     res.json({ setting });
   } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.get('/vat-rates', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    res.json(await getAdminVatRates(actor));
+  } catch (err) {
+    return handleAuthError(err, res);
+  }
+});
+
+platformAdminRouter.put('/vat-rates', async (req, res) => {
+  const actor = await actorFromRequest(req);
+  try {
+    res.json(await setAdminVatRates(req.body, actor));
+  } catch (err) {
+    if ((err as { code?: string }).code === 'VALIDATION_FAILED') return res.status(400).json({ error: (err as Error).message, code: 'VALIDATION_FAILED' });
     return handleAuthError(err, res);
   }
 });

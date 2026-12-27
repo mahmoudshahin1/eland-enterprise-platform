@@ -1,6 +1,6 @@
 /** Read models of the Sales workbench (internal projection only; customers never reach these endpoints). */
 
-import { quotationFreightTotal } from '../domain/costing/quotationFreight';
+import { quotationExtrasTotal } from '../domain/salesTerms';
 import { getInquiryProcessCode } from '../domain/inquiryProcessCommands';
 import { deriveSalesState, salesActionsFor, salesActionsOnPath, type SalesActionFlags, type SalesActor, type SalesWorkbenchState } from '../domain/salesWorkbench';
 import { isCustomerRequestOnPath } from '../domain/customerRequest';
@@ -75,7 +75,7 @@ export function toSalesRequestRow(row: SalesInquiryRow, names: Map<string, strin
     cableSummary: first ? `${first.cableDescription}${row.lines.length > 1 ? ` (+${row.lines.length - 1} more)` : ''}` : '',
     cableCodes: row.lines.map((l) => l.materialNumber).filter((m): m is string => Boolean(m)),
     lineCount: row.lines.length,
-    value: quotation?.sellingPrice != null ? Number(quotation.sellingPrice) + (quotationFreightTotal(row.commercialMetadata, quotation.currency) ?? 0) : null,
+    value: quotation?.sellingPrice != null ? Number(quotation.sellingPrice) + (quotationExtrasTotal(Number(quotation.sellingPrice), row.commercialMetadata, quotation.currency) ?? 0) : null,
     currency: quotation?.currency ?? row.currency ?? null,
     assigneeUserId: row.salesAssigneeUserId,
     assigneeName: row.salesAssigneeUserId ? names.get(row.salesAssigneeUserId) ?? null : null,

@@ -12,6 +12,7 @@
 
 import type { OfferFreightCoverage } from './offerFreightCoverage';
 import { quotationFreightTotal } from './costing/quotationFreight';
+import { hasSalesTerms, quotationTermsResult, readSalesTerms } from './salesTerms';
 import { CUSTOMER_FREIGHT_IN_CABLE_PRICES } from './financialOfferCustomerProjection';
 
 export interface InquiryCommercialTotals {
@@ -155,7 +156,13 @@ export function withoutEstimatedFreight(totals: InquiryCommercialTotals): Inquir
 
 /** The totals of a quotation Sales made: the products, and the freight Costing entered for the whole quotation (when it did). */
 export function salesQuotationTotals(estimated: InquiryCommercialTotals, metadata: unknown, currency?: string | null): InquiryCommercialTotals {
-  return withFreight(withoutEstimatedFreight(estimated), quotationFreightTotal(metadata, currency));
+  const totals = withoutEstimatedFreight(estimated);
+  // Sales' delivery / VAT choices: the grand total is theirs.
+  if (hasSalesTerms(readSalesTerms(metadata)) && totals.productsTotal != null) {
+    const result = quotationTermsResult([totals.productsTotal], metadata, currency);
+    return { ...totals, freightTotal: result.transportLine ?? 0, grandTotal: result.grandTotal };
+  }
+  return withFreight(totals, quotationFreightTotal(metadata, currency));
 }
 
 /** The totals with this freight on top, unless the cable prices already hold it. */

@@ -4,6 +4,7 @@
  */
 
 import { quotationFreightTotal } from './costing/quotationFreight';
+import { applyTermsToOfferDocument } from './offerSalesTerms';
 import {
   ENERGYA_COMMERCIAL_OFFER_TEMPLATE,
   NOT_SET,
@@ -122,6 +123,10 @@ export interface IssuedCommercialOfferDocument {
   productsTotalLabel?: string;
   grandTotalLabel: string;
   shippingLabel: string;
+  /** Delivery choice: there is no transport line to print. */
+  hideShipping?: boolean;
+  /** Lines between transport and the grand total (insurance, VAT added on top). */
+  extraRows?: Array<{ label: string; value: number }>;
   priceAdjustment: PriceAdjustmentSnapshot;
   terms: CommercialTermSnapshot[];
   notes?: string[];
@@ -927,7 +932,7 @@ export function resolveCommercialOfferDisplayDocument(
     draft: true,
   });
 
-  const hydrated = hydrateCommercialOfferDocument(built);
+  const hydrated = hydrateCommercialOfferDocument(applyTermsToOfferDocument(built, meta));
   return {
     source: 'LIVE_DRAFT',
     document: hydrated,

@@ -4,6 +4,7 @@
  */
 
 import { quotationFreightTotal } from '../../../../domain/costing/quotationFreight';
+import { quotationExtrasTotal } from '../../../../domain/salesTerms';
 import { WAITING_FOR_SALES_MANAGER_TEXT } from '../../../../domain/salesPricingApproval';
 import { salesOfferOwnerBlockedReason, type SalesOfferOwnerView } from '../../../../domain/salesOfferOwnerRule';
 
@@ -221,7 +222,7 @@ export const offerFreight = (quotation: OfferMoney): number | null => quotationF
 export function offerTotalWithFreight(quotation: OfferMoney): number | null {
   if (quotation.sellingPrice === null || quotation.sellingPrice === undefined || quotation.sellingPrice === '') return null;
   const cables = Number(quotation.sellingPrice);
-  return Number.isFinite(cables) ? Math.round((cables + (offerFreight(quotation) ?? 0)) * 100) / 100 : null;
+  return Number.isFinite(cables) ? Math.round((cables + (quotationExtrasTotal(cables, quotation.inquiry?.commercialMetadata, quotation.currency) ?? 0)) * 100) / 100 : null;
 }
 
 export function moneyLabel(value: unknown, currency: string | null | undefined): string | null {

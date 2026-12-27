@@ -17,7 +17,7 @@
  * Writes only CRM tables (and, on lead conversion, one inactive prospect Customer record). Never writes
  * inquiries, quotations, orders, costing or pricing.
  */
-import { quotationFreightTotal } from '../domain/costing/quotationFreight';
+import { quotationExtrasTotal } from '../domain/salesTerms';
 import { Router } from 'express';
 import { rowsInSalesScope } from './salesRecordScope';
 import { DRAFT_QUOTATION_NUMBER_PREFIX, internalOfferNumberLabel } from '../domain/quotationDraftNumber';
@@ -271,7 +271,7 @@ crmModuleRouter.get('/opportunities/:id', async (req, res) => {
     res.json({
       opportunity: { ...o, estimatedValue: toNum(o.estimatedValue), priceGapPct: toNum(o.priceGapPct), effectiveProbability: stageProbability(o.stage, o.probability, settings) },
       inquiry: found && inquiry,
-      quotations: quotations.map((q) => ({ ...q, quotationNumber: internalOfferNumberLabel(q), sellingPrice: q.sellingPrice == null ? toNum(q.sellingPrice) : Number(q.sellingPrice) + (quotationFreightTotal(commercialMetadata, q.currency) ?? 0) })),
+      quotations: quotations.map((q) => ({ ...q, quotationNumber: internalOfferNumberLabel(q), sellingPrice: q.sellingPrice == null ? toNum(q.sellingPrice) : Number(q.sellingPrice) + (quotationExtrasTotal(Number(q.sellingPrice), commercialMetadata, q.currency) ?? 0) })),
       finance: finance ? financeView(finance) : null,
       settings,
     });

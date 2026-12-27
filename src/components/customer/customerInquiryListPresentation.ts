@@ -1,7 +1,7 @@
 import { csvSafeText } from '../../domain/csvCell';
 import type { BadgeTone } from '../ui';
 import { rowTone, type RowTone } from '../ui/rowTone';
-import { quotationFreightTotal } from '../../domain/costing/quotationFreight';
+import { quotationExtrasTotal } from '../../domain/salesTerms';
 import { customerRequestStageListLabel } from '../../domain/customerRequestStage';
 import {
   displayInquiryNumber,
@@ -334,7 +334,7 @@ export function sanitizeCustomerQuotationListItem(
     now
   );
   const currency = quotation.currency || 'USD';
-  const selling = quotation.sellingPrice != null ? Number(quotation.sellingPrice) + (quotationFreightTotal(quotation.inquiry?.commercialMetadata, currency) ?? 0) : NaN;
+  const selling = quotation.sellingPrice != null ? Number(quotation.sellingPrice) + (quotationExtrasTotal(Number(quotation.sellingPrice), quotation.inquiry?.commercialMetadata, currency) ?? 0) : NaN;
   return {
     id: quotation.id,
     inquiryId: quotation.inquiryId,

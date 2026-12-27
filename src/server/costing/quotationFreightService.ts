@@ -22,6 +22,9 @@ import { CONCURRENT_CHANGE_MESSAGE, QuotationFlowError, assertStillWithCosting, 
 import { resolveShippingCostRateOn } from '../shippingCostRepository';
 import { loadFingerprintLines, readContainerStudyStamp, stampIsStale, technicalDrumFingerprint, type ContainerStudyStamp } from '../technicalContainerStamp';
 import { currentContainerInputsHash } from '../containerStudy/containerInputsHash';
+import { QUOTATION_VAT_META_KEY, quotationTermsResult, readQuotationInsurance, readSalesTerms } from '../../domain/salesTerms';
+import { setCostingTerms } from './salesTermsService';
+import { appliedVat, readVatRates } from './vatRateStore';
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -62,7 +65,7 @@ async function knownRatesOf(
 /** True when a shipment study already gave this quotation its freight: it is in the cable prices or in the financial offer. */
 export const freightFromShipmentStudy = async (db: Pick<Prisma.TransactionClient, 'shipmentCostSnapshot'>, inquiryId: string) => (await db.shipmentCostSnapshot.count({ where: { inquiryId } })) > 0;
 
-const HEADER = { currency: true, incoterms: true, inquiryDate: true, commercialMetadata: true } as const;
+const HEADER = { currency: true, incoterms: true, inquiryDate: true, commercialMetadata: true, marketRegion: true, customerId: true, customerMasterId: true } as const;
 
 export async function loadCostPreviewFreight(inquiryId: string): Promise<CostPreviewFreight> {
   const prisma = prismaOrThrow();
@@ -76,7 +79,24 @@ export async function loadCostPreviewFreight(inquiryId: string): Promise<CostPre
       ? Promise.all([loadFingerprintLines(prisma, inquiryId), stamp.record?.inputsHash ? currentContainerInputsHash(prisma, inquiryId) : null]).then(([lines, hash]) => stampIsStale(stamp, technicalDrumFingerprint(lines), hash))
       : false,
   ]);
-  return costPreviewFreight({ metadata: header.commercialMetadata, inquiryId, currency: header.currency.toUpperCase(), containers, planStale, knownRates, insideCables });
+  const preview = costPreviewFreight({ metadata: header.commercialMetadata, inquiryId, currency: header.currency.toUpperCase(), containers, planStale, knownRates, insideCables });
+  const currency = header.currency.toUpperCase();
+  const vat = appliedVat(await readVatRates(prisma), header);
+  const metadata = { ...record(header.commercialMetadata), ...(vat ? { [QUOTATION_VAT_META_KEY]: vat } : {}) };
+  const terms = readSalesTerms(metadata);
+  return {
+    ...preview,
+    terms: {
+      local: header.marketRegion === 'LOCAL',
+      delivery: terms.delivery,
+      vatMode: terms.vatMode,
+      incoterm: terms.incoterm,
+      insurance: readQuotationInsurance(metadata, currency),
+      vatRatePercent: vat?.ratePercent ?? null,
+      vatSource: vat?.source ?? null,
+      reminders: quotationTermsResult([0], metadata, currency).reminders,
+    },
+  };
 }
 
 /** Saves the freight Costing entered, or takes it away ({ mode: 'CLEAR' }). */
@@ -122,4 +142,12 @@ export async function setQuotationFreight(inquiryId: string, body: unknown, acto
       if (isConcurrentChangeAbort(err)) throw new QuotationFlowError(CONCURRENT_CHANGE_MESSAGE, 'CONFLICT');
       throw err;
     });
+}
+
+/** Costing's insurance amount and the VAT rate of this quotation only, under the same rule as the freight. */
+export async function setQuotationCostingTerms(inquiryId: string, body: unknown, actor: RequestActor): Promise<CostPreviewFreight> {
+  const version = await loadVersionWithCosting(inquiryId, actor);
+  const { currency } = await prismaOrThrow().commercialInquiry.findUniqueOrThrow({ where: { id: version.id }, select: { currency: true } });
+  await setCostingTerms(version.id, body, currency, actor);
+  return loadCostPreviewFreight(version.id);
 }

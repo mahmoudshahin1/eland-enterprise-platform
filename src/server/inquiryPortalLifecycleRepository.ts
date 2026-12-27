@@ -5,7 +5,7 @@
  * A new version is a new row that keeps the same display number.
  */
 
-import { quotationFreightTotal } from '../domain/costing/quotationFreight';
+import { quotationExtrasTotal } from '../domain/salesTerms';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { assertCustomerActiveForQuoting } from './customerCompanyStatus';
@@ -1065,7 +1065,7 @@ async function acceptIssuedOffer(inquiryId: string, actor: RequestActor, fulfill
     });
   }
   if (announceToSales) {
-    const total = Number(quotation.sellingPrice) + (quotationFreightTotal(current.commercialMetadata, current.currency) ?? 0);
+    const total = Number(quotation.sellingPrice) + (quotationExtrasTotal(Number(quotation.sellingPrice), current.commercialMetadata, current.currency) ?? 0);
     // After the commit; never throws and never rolls the approval back.
     await notifyWorkflowTransition('CUSTOMER_ACCEPTED_TO_SALES', {
       inquiryId: current.id,

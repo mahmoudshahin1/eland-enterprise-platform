@@ -30,7 +30,8 @@ import {
 import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { resolveInquiryCommercialTotals, withFreight, withoutEstimatedFreight } from '../domain/inquiryGrandTotal';
+import { resolveInquiryCommercialTotals, salesQuotationTotals } from '../domain/inquiryGrandTotal';
+import { withoutFreightEntry } from '../domain/salesTerms';
 import { isOrdinaryQuotation } from '../domain/customerRequest';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
@@ -985,7 +986,7 @@ async function decorateSalesOrdersForDisplay<
         : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;
     // An ordinary quotation: its offer's prices and the freight Costing entered, never the estimated container freight.
-    const totals = isOrdinaryQuotation(inquiry) ? withFreight(withoutEstimatedFreight(estimated), carriers.has((order as { id?: string }).id ?? '') ? quotationFreightTotal(inquiry?.commercialMetadata, (order as { currency?: string | null }).currency) : null) : estimated;
+    const totals = isOrdinaryQuotation(inquiry) ? salesQuotationTotals(estimated, carriers.has((order as { id?: string }).id ?? '') ? inquiry?.commercialMetadata : withoutFreightEntry(inquiry?.commercialMetadata), (order as { currency?: string | null }).currency) : estimated;
     return {
       ...order,
       inquiryId: order.inquiryId || inquiryId,

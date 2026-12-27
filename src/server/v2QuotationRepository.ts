@@ -16,6 +16,8 @@ import {
   withOfferLineTolerance,
   type OfferToleranceLine,
 } from '../domain/commercialOfferDocument';
+import { applyTermsToOfferDocument } from '../domain/offerSalesTerms';
+import { stampQuotationVat } from './costing/vatRateStore';
 import { commercialOfferTemplateFor } from '../domain/commercialOfferTemplate';
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { approvedTdsVersionNotes, attachApprovedLineTds } from './approvedLineTds';
@@ -970,6 +972,8 @@ export async function persistV2QuotationPricing(
   const writeHeader = async (db: Prisma.TransactionClient, source: { commercialOfferSnapshot: Prisma.JsonValue | null }) => {
     // A Sales quotation records who priced it: that person does not approve the pricing (owner decision 18 Dec).
     const pricedBySnapshot = options?.vipCalculateSnapshot ? null : withSalesPricedBy(inquiry, source.commercialOfferSnapshot, actor, new Date(), withinLimits);
+    // The VAT rate this price is made with stays on the quotation.
+    if (salesPrice) await stampQuotationVat(db, inquiry.id);
     const updated = await db.commercialQuotation.update({
       where: { id: quotation.id },
       data: {
@@ -1455,7 +1459,7 @@ async function buildIssuedOfferForQuotation(
       ? meta.ownerEmail
       : null;
 
-  return buildIssuedCommercialOfferDocument({
+  return applyTermsToOfferDocument(buildIssuedCommercialOfferDocument({
     quotationNumber: quotation.quotationNumber,
     versionNo: quotation.versionNo,
     currency: quotation.currency,
@@ -1488,7 +1492,7 @@ async function buildIssuedOfferForQuotation(
     customerCountry: customerCountry,
     template: commercialOfferTemplateFor(inquiry.marketRegion),
     lines: mappedLines,
-  });
+  }), meta);
 }
 
 /** Current quotation data for a draft preview. Reads only — does not issue, freeze, or email. */
