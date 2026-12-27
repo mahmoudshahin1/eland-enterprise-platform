@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { GitBranch } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { quotationFlowApi, type QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { Modal } from '../ui/Modal';
 import { WorkflowPanel } from './WorkflowPanel';
+import { FlowIcon } from './DesignIcons';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Could not load the workflow.');
 
@@ -59,7 +59,7 @@ export const WorkflowButton: React.FC<{ inquiryId: string; label?: string; compa
         data-testid="workflow-button"
         title="Where this quotation came from, where it went and who has it now"
       >
-        <GitBranch className={`${compact ? '' : 'mr-1 '}inline h-4 w-4`} aria-hidden />
+        <FlowIcon className={`${compact ? '' : 'mr-1 '}inline h-4 w-4`} />
         {/* On a list row (`compact`) only the picture shows; the word stays for screen readers. */}
         <span className={compact ? 'sr-only' : undefined}>{label}</span>
       </button>

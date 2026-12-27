@@ -1,9 +1,10 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Hand, Hourglass, Inbox, PauseCircle, Users } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Hand, Hourglass, PauseCircle, Users } from 'lucide-react';
 import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import type { EngineerDashboard } from '../../services/quotationFlowApiService';
 import { workingDays, type EngineerCard } from './ToFlowModel';
+import { TrayIcon } from './DesignIcons';
 
 type CardProps = { selected?: boolean; onViewAll?: () => void; viewAllLabel?: string };
 
@@ -13,7 +14,7 @@ type CardProps = { selected?: boolean; onViewAll?: () => void; viewAllLabel?: st
  */
 export const EngineerBoxCards: React.FC<{ stats: EngineerDashboard | null; cardProps: (card: EngineerCard) => CardProps }> = ({ stats: s, cardProps: pick }) => (
   <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" data-testid="to-box-counters">
-    <DashboardStatCard size="compact" icon={Inbox} label="In the box" value={s?.inBox ?? '—'} subtitle={s && s.urgentInBox > 0 ? <span>{s.urgentInBox} urgent</span> : undefined} {...pick('inBox')} />
+    <DashboardStatCard size="compact" icon={TrayIcon} label="In the box" value={s?.inBox ?? '—'} subtitle={s && s.urgentInBox > 0 ? <span>{s.urgentInBox} urgent</span> : undefined} {...pick('inBox')} />
     <DashboardStatCard size="compact" icon={Hand} label="My work" value={s?.myWork ?? '—'} subtitle={s ? <span>{s.mineInProgress} in progress · {s.mineAtProcurement} at Procurement</span> : undefined} {...pick('myWork')} />
     <DashboardStatCard size="compact" icon={PauseCircle} label="On hold" value={s?.onHold ?? '—'} subtitle={s ? <span>Mine: {s.mineOnHold}</span> : undefined} {...pick('onHold')} />
     <DashboardStatCard size="compact" icon={Hourglass} label="Mine close to the limit" value={s?.mineNearLimit ?? '—'} subtitle={<span>Within a day of {TECHNICAL_OFFICE_DUE_WORKING_DAYS} days</span>} {...pick('nearLimit')} />

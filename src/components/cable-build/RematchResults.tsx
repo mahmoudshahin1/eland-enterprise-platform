@@ -37,7 +37,7 @@ export const RematchResults: React.FC<RematchResultsProps> = ({ candidates, onUs
           const key = candidateKey(c);
           return (
             <li key={key} className={`flex flex-wrap items-center gap-3 px-1 py-2.5 text-[13px] ${chosenKey === key ? 'bg-brand-surface' : ''}`} data-testid="rematch-candidate">
-              <span className="grid h-9 w-9 flex-none place-items-center rounded-lg bg-tint text-brand-500" aria-hidden>
+              <span className="grid h-9 w-9 flex-none place-items-center rounded-field bg-tint text-brand-500" aria-hidden>
                 <CableIcon className="h-4 w-4" />
               </span>
               <div className="min-w-[220px] flex-1">

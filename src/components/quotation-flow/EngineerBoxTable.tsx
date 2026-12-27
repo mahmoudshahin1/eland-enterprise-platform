@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Eye, GitBranch, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Eye, UserRound } from 'lucide-react';
 import { ACTION_LABEL, type FlowAction, type FlowListRow } from '../../services/quotationFlowApiService';
 import { Badge, type BadgeTone } from '../ui/Badge';
 import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
@@ -8,6 +8,7 @@ import { Pager, PriorityBadge } from './FlowBits';
 import { shortDate } from './ToFlowModel';
 import type { ToTakeColumn } from './ToFlowParts';
 import { WorkflowModal } from './WorkflowButton';
+import { FlowIcon } from './DesignIcons';
 
 const STATUS_TONE: Record<string, BadgeTone> = { IN_BOX: 'info', IN_PROGRESS: 'info', ON_HOLD: 'near', AT_PROCUREMENT: 'info', RELEASED: 'success', RETURNED_TO_SALES: 'near', REJECTED: 'error' };
 const ACTION_ICON: Partial<Record<FlowAction, React.ComponentType<{ className?: string }>>> = { assign: UserRound, delegate: ArrowRight, return_to_box: ArrowLeft };
@@ -134,7 +135,7 @@ export const EngineerBoxTable: React.FC<{
                               </button>
                             )}
                             <button type="button" role="menuitem" className={ROW_MENU_ITEM} data-testid="workflow-button" onClick={() => setFlowOf(row.inquiryId)}>
-                              <GitBranch className="h-4 w-4" aria-hidden /> Workflow
+                              <FlowIcon className="h-4 w-4" /> Workflow
                             </button>
                             {actionsOf(row).map((a) => {
                               const Icon = ACTION_ICON[a];

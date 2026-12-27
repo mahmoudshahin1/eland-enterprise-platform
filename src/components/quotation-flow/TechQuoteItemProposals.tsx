@@ -121,7 +121,7 @@ export const TechQuoteItemProposals: React.FC<{
       </button>
     </>
   );
-  const tile = 'grid h-9 w-9 flex-none place-items-center rounded-lg bg-tint text-brand-500';
+  const tile = 'grid h-9 w-9 flex-none place-items-center rounded-field bg-tint text-brand-500';
 
   const body = (
     <div className="space-y-3 text-[13px]">

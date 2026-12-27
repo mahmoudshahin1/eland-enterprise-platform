@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, BarChart3, Check, Clock, Inbox, RotateCw, User, Users } from 'lucide-react';
+import { AlertTriangle, BarChart3, Check, Clock, RotateCw, User, Users } from 'lucide-react';
+import { TrayIcon } from './DesignIcons';
 import { VIP_CABLES_PATH } from '../../domain/technicalOfficeTabs';
 import { useAuth } from '../../context/AuthContext';
 import { ErrorState } from '../ui/ErrorState';
@@ -136,7 +137,7 @@ export const EngineerQuotationBox: React.FC<{
       {actions.banner}
 
       <div className="grid grid-cols-2 gap-5 max-md:gap-3 md:grid-cols-3 xl:grid-cols-6 max-md:[&_.eq-stat-icon]:hidden [&_.eq-stat-icon]:!h-9 [&_.eq-stat-icon]:!w-9 [&_.eq-stat-icon]:!rounded-[10px] [&>div]:!border-transparent [&>div]:cursor-pointer [&>div]:relative [&_.eq-link]:hidden [&_.eq-stat-value]:after:absolute [&_.eq-stat-value]:after:inset-0" data-testid="to-box-counters">
-        <DashboardStatCard {...open_('inBox')} icon={Inbox} tone="info" label="In the box" value={s?.inBox ?? '—'} subtitle={s && s.urgentInBox > 0 ? <span>{s.urgentInBox} urgent</span> : undefined} />
+        <DashboardStatCard {...open_('inBox')} icon={TrayIcon} tone="info" label="In the box" value={s?.inBox ?? '—'} subtitle={s && s.urgentInBox > 0 ? <span>{s.urgentInBox} urgent</span> : undefined} />
         <DashboardStatCard {...open_('myWork')} icon={User} tone="done" label="My work" value={s?.myWork ?? '—'} subtitle={s ? <span>{s.mineInProgress} in progress · {s.mineAtProcurement} at Procurement</span> : undefined} />
         <DashboardStatCard {...open_('onHold')} icon={Clock} tone="honey" label="On hold" value={s?.onHold ?? '—'} subtitle={s ? <span>Mine: {s.mineOnHold}</span> : undefined} />
         <DashboardStatCard {...open_('nearLimit')} icon={Clock} tone="near" label="Mine close to the limit" value={s?.mineNearLimit ?? '—'} subtitle={<span>Within a day of {TECHNICAL_OFFICE_DUE_WORKING_DAYS} days</span>} />
@@ -194,8 +195,8 @@ export const EngineerQuotationBox: React.FC<{
       <aside className="min-w-0 space-y-5" aria-label="My work at a glance and the office">
         {s && (
           <section className="eq-panel space-y-3 p-5 text-[14px]" data-testid="to-at-a-glance">
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="eq-h2">My work at a glance</h3>
+            <div className="flex flex-wrap items-center justify-between gap-3 max-sm:flex-col max-sm:items-start">
+              <h3 className="eq-h2 whitespace-nowrap">My work at a glance</h3>
               {followUp}
             </div>
             <p className={fact}>

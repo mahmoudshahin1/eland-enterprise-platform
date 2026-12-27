@@ -58,7 +58,7 @@ export const LineCableVersion: React.FC<{
   return (
     <div className="rounded-panel border border-line bg-white px-4 py-2.5 text-[13px]" data-testid="line-cable-version" data-line-number={line.lineNumber}>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid h-9 w-9 flex-none place-items-center rounded-lg bg-tint text-brand-500" aria-hidden>
+        <span className="grid h-9 w-9 flex-none place-items-center rounded-field bg-tint text-brand-500" aria-hidden>
           <CableGlyph className="h-4 w-4" />
         </span>
         <div className="min-w-[200px] flex-1">

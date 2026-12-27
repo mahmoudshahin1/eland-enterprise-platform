@@ -100,7 +100,7 @@ const NewCableSection: React.FC<{
     <div className="space-y-2 rounded-panel border border-line bg-white p-4 shadow-sm" data-testid="techquote-new-cable">
       <p className="text-[15px] font-semibold text-ink">New cable</p>
       <div className="flex flex-wrap items-center gap-3 text-[13px]">
-        <span className="grid h-9 w-9 flex-none place-items-center rounded-lg bg-tint text-brand-500" aria-hidden>
+        <span className="grid h-9 w-9 flex-none place-items-center rounded-field bg-tint text-brand-500" aria-hidden>
           {pending ? <Clock className="h-4 w-4" /> : <CableIcon className="h-4 w-4" />}
         </span>
         {pending ? (
