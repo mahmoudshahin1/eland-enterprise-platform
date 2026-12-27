@@ -29,6 +29,18 @@ export function isRoleLandingPath(pathname: string, search: string, roles: reado
   return true;
 }
 
+/** What opens one record or a sub page inside a section: such an address keeps Back. */
+const OPENED_KEYS = ['inquiry', 'order', 'request', 'follow', 'id', 'approvePricing'];
+
+function isMenuPage(path: string, search: string): boolean {
+  if (!/^\/internal\/[^/]+$/.test(path) || path === '/internal/profile') return false;
+  const tab = internalTabFromPath(path);
+  // The Costing configuration keeps it: its pages are reached from one another.
+  if (!tab || tab === 'overview' || tab === 'costing_pricing' || internalPathForTab(tab) !== path) return false;
+  const query = new URLSearchParams(search);
+  return !OPENED_KEYS.some((key) => query.has(key));
+}
+
 export function isBackHiddenForPath(
   pathname: string,
   platformMode: PlatformMode,
@@ -37,6 +49,8 @@ export function isBackHiddenForPath(
   const path = normalizeAppPath(pathname);
   if (platformMode === 'customer') return CUSTOMER_HOME_PATHS.has(path);
   if (INTERNAL_HOME_PATHS.has(path)) return true;
+  // A page of the side menu has no Back (the design): /internal/<section> with nothing opened on it.
+  if (isMenuPage(path, landing?.search ?? '')) return true;
   return Boolean(landing?.roles && isRoleLandingPath(path, landing.search ?? '', landing.roles));
 }
 

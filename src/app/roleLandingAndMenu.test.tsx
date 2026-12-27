@@ -147,7 +147,8 @@ describe('Every seeded account sees only its own menu (items 19, 26, 28, 29)', (
       const user = accountFor(email, role);
       const html = renderAs(user, '/internal', sidebar('overview'));
       assert.deepEqual(navKeys(html), EXPECTED[role].menu);
-      assert.match(html, />Profile</, 'Profile stays in the menu');
+      // The approved design: Profile is in the account menu of the header, not in the side menu.
+      assert.doesNotMatch(html, />Profile</);
       // Every entry opens a page the user holds the permission for.
       for (const item of internalMenuItems([role], (k) => Boolean(user.permissions[k]))) {
         const tab = internalTabFromPath(item.path.split('?')[0]);
@@ -202,11 +203,10 @@ describe('Every seeded account sees only its own menu (items 19, 26, 28, 29)', (
     }
   });
 
-  it('Costing users keep the main menu and Profile beside the Costing navigation (item 29)', () => {
+  it('Costing users keep the main menu beside the Costing navigation (item 29)', () => {
     const html = renderAs(accountFor('k.salem@energya.com', 'COSTING_MANAGER'), '/internal/costing?tab=quotation_box', sidebar('costing_pricing'));
     assert.match(html, />Main menu</);
     assert.deepEqual(navKeys(html), EXPECTED.COSTING_MANAGER.menu);
-    assert.match(html, />Profile</);
   });
 
   it('the V2 Platform is no longer in any menu, and its old address opens the home page with the line that says so', () => {

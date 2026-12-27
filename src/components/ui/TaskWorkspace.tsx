@@ -50,7 +50,7 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
   return (
     <div role="dialog" aria-modal="true" aria-label={ariaLabel} data-testid={testId} className="fixed inset-0 z-40 flex flex-col bg-brand-surface">
       <header className="shrink-0 border-b border-line bg-white">
-        <div className="mx-auto flex max-w-[1440px] items-start justify-between gap-3 px-5 py-3.5">
+        <div className="flex items-start justify-between gap-3 px-[clamp(16px,2vw,44px)] py-3.5">
           <div className="min-w-0">
             <button type="button" onClick={onClose} className="eq-link text-[13px]">
               ← Back to queue
@@ -75,12 +75,12 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
 
       {actionBar ? (
         <div className="shrink-0 border-b border-line bg-white">
-          <div className="mx-auto max-w-[1440px] px-5">{actionBar}</div>
+          <div className="px-[clamp(16px,2vw,44px)]">{actionBar}</div>
         </div>
       ) : null}
 
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[1440px] px-5 py-4">
+        <div className="px-[clamp(16px,2vw,44px)] py-4">
           {sections && sections.length > 1 && (
             <nav aria-label="Sections" className="mb-4 flex flex-wrap gap-1.5">
               {sections.map((s) => (
@@ -107,7 +107,7 @@ export function TaskWorkspace({ testId, ariaLabel, kicker, title, subtitle, badg
 
       {footer ? (
         <footer className="shrink-0 border-t border-line bg-white">
-          <div className="mx-auto max-w-[1440px] px-5 py-3">{footer}</div>
+          <div className="px-[clamp(16px,2vw,44px)] py-3">{footer}</div>
         </footer>
       ) : null}
     </div>

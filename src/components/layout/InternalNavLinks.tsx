@@ -1,45 +1,30 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import {
-  BarChart3,
-  Building2,
-  ClipboardCheck,
-  Coins,
-  Cpu,
-  DollarSign,
-  FilePlus2,
-  FileSpreadsheet,
-  FileUp,
-  History,
-  Inbox,
-  LifeBuoy,
-  PackageCheck,
-  ShoppingCart,
-  Truck,
-  Users,
-  Warehouse,
-} from 'lucide-react';
 import { isInternalMenuItemActive, type InternalMenuIcon, type InternalMenuItem } from '../../app/internalNavMenu';
+import { NavIcon, type NavIconName } from './navIcons';
 
-const ICONS: Record<InternalMenuIcon, React.ElementType> = {
-  dashboard: BarChart3,
-  company_overview: Building2,
-  technical_office: Cpu,
-  quotations: FileSpreadsheet,
-  customer_requests: Inbox,
-  new_quotation: FilePlus2,
-  costing: DollarSign,
-  crm: Users,
-  customer_service: LifeBuoy,
-  sales_orders: ShoppingCart,
-  procurement: Warehouse,
-  planning: ClipboardCheck,
-  order_release: PackageCheck,
-  logistics: Truck,
-  master_data: FileUp,
-  audit_trail: History,
-  administration: Users,
+const ICONS: Record<InternalMenuIcon, NavIconName> = {
+  dashboard: 'home',
+  company_overview: 'home',
+  technical_office: 'cable',
+  quotations: 'doc',
+  customer_requests: 'inbox',
+  new_quotation: 'plus',
+  costing: 'coin',
+  crm: 'team',
+  customer_service: 'desk',
+  sales_orders: 'cart',
+  procurement: 'bag',
+  planning: 'plan',
+  order_release: 'release',
+  logistics: 'truck',
+  master_data: 'data',
+  audit_trail: 'log',
+  administration: 'team',
 };
+
+/** As in the design: section titles only on a long menu (an administrator's), and never one over Home. */
+const GROUPED_FROM = 11;
 
 /** The internal menu entries, grouped under their section titles (also shown beside the Costing navigation). */
 export const InternalNavLinks: React.FC<{
@@ -54,9 +39,9 @@ export const InternalNavLinks: React.FC<{
   return (
     <>
       {items.map((item, idx) => {
-        const Icon = ICONS[item.icon] || Coins;
+        const icon: NavIconName = item.key === 'to_incoming' ? 'inbox' : ICONS[item.icon] || 'doc';
         const group = groupTitle ?? item.group;
-        const showGroupHeader = !collapsed && (idx === 0 || (groupTitle === undefined && items[idx - 1].group !== item.group));
+        const showGroupHeader = !collapsed && (groupTitle !== undefined ? idx === 0 : items.length >= GROUPED_FROM && idx > 0 && items[idx - 1].group !== item.group);
         const active = isInternalMenuItemActive(item, location.pathname, location.search);
         const badge = item.badge ? badges[item.badge] : undefined;
         return (
@@ -72,7 +57,7 @@ export const InternalNavLinks: React.FC<{
               data-nav-key={item.key}
               className="eq-side-item"
             >
-              <Icon />
+              <NavIcon name={icon} />
               {!collapsed && <span className="eq-side-text">{item.label}</span>}
               {!collapsed && badge && <span className="eq-chip tabular-nums">{badge}</span>}
             </Link>

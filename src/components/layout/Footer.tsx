@@ -30,11 +30,8 @@ export const Footer: React.FC<FooterProps> = ({ platformMode }) => {
   }
 
   return (
-    <footer className="mt-6 text-[12px] text-muted">
-      <div className="w-full px-4 sm:px-6 lg:px-7 py-4 flex flex-col md:flex-row items-center justify-between gap-3">
-        <p>Energya Quotation · Energya Business Platform</p>
-        <p>© 2026 Energya Cables. All rights reserved.</p>
-      </div>
+    <footer className="eq-main !py-0 !pb-5">
+      <p className="border-t border-line pt-3.5 text-[12px] text-muted">Energya Quotation · Energya Business Platform</p>
     </footer>
   );
 };

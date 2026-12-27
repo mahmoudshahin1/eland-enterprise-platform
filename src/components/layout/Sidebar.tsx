@@ -1,32 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { PlatformMode, CustomerPortalTab, InternalPortalTab } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
-import { customerPathForTab, profilePathForUser } from '../../app/shellRoutes';
+import { customerPathForTab } from '../../app/shellRoutes';
 import { internalMenuItems } from '../../app/internalNavMenu';
 import { CUSTOMER_HOME_NAV_ITEMS } from '../../app/customerPortalNav';
 import { InternalNavLinks } from './InternalNavLinks';
+import { NavIcon, type NavIconName } from './navIcons';
 import { COSTING_BOX_NAV_KEY, COSTING_NAV_GROUPS, COSTING_TAB_EVENT, CostingTabNavigation, CostingV3Page, costingNavKeyFor, isCostingV3Page, parseCostingTabEvent } from '../costing/v3/costingV3Nav';
 import { flowActorRoles } from '../../domain/quotationFlow';
 import { BrandLogo } from '../BrandLogo';
 import { ENABLE_AI_QUOTATION_ASSISTANT } from '../../config/featureFlags';
 import {
-  FileCheck,
-  FileText,
   ChevronDown,
   ChevronUp,
   Bot,
-  PanelLeftClose,
-  PanelLeftOpen,
   X,
-  ShoppingCart,
-  UserRound,
-  LayoutGrid,
-  Home,
-  FolderOpen,
-  Cable,
-  LifeBuoy,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -130,15 +120,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [activeInternalTab, location.search, location.key]);
   const canSeeCostingBox = flowActorRoles({ roles: currentUser?.roles || [], role: currentUser?.role || '' }).costing;
 
-  const customerNavIcons: Record<(typeof CUSTOMER_HOME_NAV_ITEMS)[number]['id'], React.ElementType> = {
-    home: Home,
-    products: LayoutGrid,
-    my_inquiries: FolderOpen,
-    cable_requests: Cable,
-    quotations: FileCheck,
-    orders: ShoppingCart,
-    documents: FileText,
-    support: LifeBuoy,
+  const customerNavIcons: Record<(typeof CUSTOMER_HOME_NAV_ITEMS)[number]['id'], NavIconName> = {
+    home: 'home',
+    products: 'grid',
+    my_inquiries: 'folder',
+    cable_requests: 'edit',
+    quotations: 'doc',
+    orders: 'cart',
+    documents: 'doc',
+    support: 'help',
   };
 
   // The internal menu is role-driven (internalNavPolicy) and permission-checked (internalNavMenu).
@@ -184,7 +174,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           aria-expanded={!isCollapsed}
           className="eq-side-item eq-side-toggle max-lg:hidden"
         >
-          {isCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+          <NavIcon name="panel" />
           {!isCollapsed && <span className="eq-side-text">Close menu</span>}
         </button>
 
@@ -192,7 +182,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {/* CUSTOMER PORTAL ITEMS */}
           {customerChrome &&
             CUSTOMER_HOME_NAV_ITEMS.map((item) => {
-              const Icon = customerNavIcons[item.id];
+              const icon = customerNavIcons[item.id];
               const isQuotedItem = item.id === 'quotations';
               const isInquiryList = item.id === 'my_inquiries';
               const path = isQuotedItem ? '/customer/quotations' : customerPathForTab(item.tab);
@@ -227,7 +217,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                   className="eq-side-item"
                 >
-                  <Icon />
+                  <NavIcon name={icon} />
                   {showText && <span className="eq-side-text">{item.label}</span>}
                 </button>
               );
@@ -314,17 +304,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             />
           )}
 
-          {currentUser && platformMode !== 'customer' && (
-            <NavLink
-              to={profilePathForUser(currentUser)}
-              onClick={() => setIsOpenMobile(false)}
-              title="Profile"
-              className="eq-side-item"
-            >
-              <UserRound />
-              {showText && <span className="eq-side-text">Profile</span>}
-            </NavLink>
-          )}
         </div>
 
         {ENABLE_AI_QUOTATION_ASSISTANT && onOpenAiModal && !costingNavy && !customerChrome && (

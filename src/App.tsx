@@ -345,10 +345,10 @@ function AuthenticatedShell() {
           ? 'p-4 sm:p-6 lg:px-6 lg:py-5 space-y-6 bg-brand-surface pb-20 md:pb-6 overflow-x-clip'
           : internalTab === 'costing_pricing' && !onProfile
             ? 'p-0 bg-brand-surface'
-            : 'p-4 sm:p-5 lg:px-6 lg:py-5 space-y-5 bg-brand-surface'
+            : 'eq-main space-y-5 bg-brand-surface'
       }`}
     >
-      <div className={costingWorkspace ? '' : 'w-full mx-auto max-w-[1680px]'}>
+      <div className={costingWorkspace ? '' : 'w-full'}>
         <BackButton
           platformMode={shellMode}
           className={costingWorkspace && !onProfile ? 'px-4 pt-3 sm:px-5 lg:px-7' : 'mb-3'}

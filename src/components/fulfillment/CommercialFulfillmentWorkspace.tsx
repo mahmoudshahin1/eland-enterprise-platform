@@ -107,7 +107,7 @@ export const CommercialFulfillmentWorkspace: React.FC = () => {
   const detailCrumbs: Breadcrumb[] = [home, { label: pageName, onClick: clearDetail }];
 
   return (
-    <div className="p-4 sm:p-6 max-w-[1200px] mx-auto space-y-[18px]">
+    <div className="space-y-[18px]">
       {/* An open order or agreement is a page of its own, with its number as the title. */}
       {!detail && (
         <>

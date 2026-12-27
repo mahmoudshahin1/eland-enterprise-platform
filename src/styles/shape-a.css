@@ -102,14 +102,17 @@
   .eq-side-toggle { min-height: 40px; margin-bottom: 6px; border-bottom: 1px solid var(--color-line); border-radius: 14px 14px 0 0; font-weight: 500; }
   .eq-side-list { display: grid; gap: 3px; align-content: start; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
   .eq-side[data-closed="true"] .eq-side-item { justify-content: center; padding: 0; }
+  /* The page uses the whole window, as drawn: the same side margin for the header, the menu and the content. */
+  .eq-main { padding: 22px clamp(16px, 2vw, 44px) 28px; }
+  .eq-top { margin-inline: clamp(16px, 2vw, 44px); }
   @media (min-width: 1024px) {
-    .eq-side { position: sticky; top: 90px; width: 266px; max-height: calc(100dvh - 104px); margin: 14px 0 14px 16px; padding: 8px; border: 1px solid var(--color-line); border-radius: 22px; box-shadow: var(--panel-shadow); }
+    .eq-side { position: sticky; top: 90px; width: 266px; max-height: calc(100dvh - 104px); margin: 14px 0 14px clamp(16px, 2vw, 44px); padding: 8px; border: 1px solid var(--color-line); border-radius: 22px; box-shadow: var(--panel-shadow); }
     .eq-side[data-closed="true"] { width: 62px; }
-    .eq-top { margin-inline: 16px; }
+    .eq-main { padding-left: 20px; }
   }
-  @media (min-width: 1536px) {
-    .eq-top { margin-inline: 32px; }
-    .eq-side { margin-left: 32px; }
+  @media (max-width: 760px) {
+    .eq-top { margin-inline: 8px; }
+    .eq-main { padding: 14px 14px 40px; }
   }
   .eq-tip { position: fixed; z-index: 70; padding: 6px 11px; border-radius: 9px; background: var(--color-ink); color: #ffffff; font-size: 13px; font-weight: 600; white-space: nowrap; pointer-events: none; }
 

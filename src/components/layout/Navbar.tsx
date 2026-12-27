@@ -9,19 +9,19 @@ import { customerHeaderName, customerInitials } from '../../app/customerPortalNa
 import type { CustomerBranding } from '../../app/customerBranding';
 import { UserIdentityText } from '../common/UserIdentityText';
 import { NotificationCenter } from './NotificationCenter';
+import { NavIcon } from './navIcons';
+import { HeaderSearch } from './HeaderSearch';
 import {
   useCustomerTourGuideVisible,
   replayCustomerTourForPage,
 } from '../customer/tour/CustomerTourHost';
 import { resolveTourPageKey } from '../customer/tour/tourSteps';
 import {
-  LogOut,
   KeyRound,
   Menu,
   Bell,
   Mail,
   FileText,
-  UserRound,
   CircleHelp,
   ChevronDown,
   Search,
@@ -71,7 +71,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="eq-top" style={isCustomer && customerBranding ? { borderBottomColor: customerBranding.primary } : undefined}>
-      <div className="max-w-full py-2 pl-3 pr-2 sm:pl-5 sm:pr-3.5">
+      <div className="max-w-full py-2 pl-3 pr-2 sm:pl-5 sm:pr-3.5 min-h-[62px] grid content-center">
         <div className="relative flex items-center justify-between gap-3">
           {/* Mobile Sidebar Toggle & Logo */}
           <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -92,14 +92,16 @@ export const Navbar: React.FC<NavbarProps> = ({
                 src={isCustomer && customerBranding?.logoUrl ? customerBranding.logoUrl : '/brand/energya-logo-header.png'}
                 alt={isCustomer && currentUser?.companyName ? currentUser.companyName : 'Energya Cables, Elsewedy Helal'}
                 draggable={false}
-                className="h-9 w-auto object-contain"
+                className="h-[46px] w-auto object-contain max-sm:h-9"
               />
             </Link>
 
-            <div className="hidden sm:block border-s border-line ps-3.5 min-w-0">
-              <p className="font-bold text-[15px] leading-tight truncate" style={isCustomer && customerBranding ? { color: customerBranding.primary } : undefined}>{isCustomer && currentUser?.companyName ? currentUser.companyName : PRODUCT_NAME}</p>
-              <p className="text-[12px] leading-tight truncate" style={isCustomer && customerBranding ? { color: customerBranding.secondary } : undefined}>{isCustomer && customerBranding?.tagline ? customerBranding.tagline : PLATFORM_NAME}</p>
-            </div>
+            {isCustomer && (
+              <div className="hidden sm:block border-s border-line ps-3.5 min-w-0">
+                <p className="font-bold text-[15px] leading-tight truncate" style={customerBranding ? { color: customerBranding.primary } : undefined}>{currentUser?.companyName || PRODUCT_NAME}</p>
+                <p className="text-[12px] leading-tight truncate" style={customerBranding ? { color: customerBranding.secondary } : undefined}>{customerBranding?.tagline || PLATFORM_NAME}</p>
+              </div>
+            )}
           </div>
 
           {/* Right Header Controls (Notification Bell, Theme Toggle & Logged In User) */}
@@ -144,6 +146,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </label>
               </form>
             )}
+            {!isCustomer && currentUser && <HeaderSearch />}
             {/* Notification Center: All / Unread / Action required, one "Open & Act" per row */}
             <NotificationCenter
               notifications={notifications}
@@ -181,9 +184,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         className="grid h-8 w-8 place-items-center rounded-full bg-tint text-[12.5px] font-semibold text-brand-500"
                         style={isCustomer && customerBranding ? { backgroundColor: customerBranding.primary, color: '#ffffff' } : undefined}
                     >
-                      {currentUser.userType === 'customer'
-                        ? customerInitials(currentUser.fullName)
-                        : currentUser.fullName.charAt(0)}
+                      {customerInitials(currentUser.fullName)}
                     </div>
                     <div className="text-start text-xs leading-tight max-w-[180px] truncate hidden sm:block">
                       <UserIdentityText
@@ -203,24 +204,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                       role="menu"
                       className="absolute end-0 top-full z-50 mt-2 w-72 rounded-panel border border-line bg-white p-1.5 text-[14px] shadow-overlay"
                     >
-                      <div className="mb-1.5 border-b border-line px-2.5 pb-2.5 pt-2">
+                      <div className="mb-1.5 flex items-center gap-2.5 border-b border-line px-2.5 pb-2.5 pt-2">
+                        <span aria-hidden className="grid h-8 w-8 flex-none place-items-center rounded-full bg-tint text-[12.5px] font-semibold text-brand-500">{customerInitials(currentUser.fullName)}</span>
                         <UserIdentityText
                           fullName={currentUser.fullName}
                           jobTitle={currentUser.jobTitle}
                           role={currentUser.role}
                           roles={currentUser.roles}
-                          className="w-full"
+                          className="min-w-0 flex-1"
                           nameClassName="text-[14px] font-semibold text-ink"
-                          titleClassName="mt-0.5 text-[12px] text-muted"
+                          titleClassName="text-[12px] text-muted"
                         />
-                        <p className="mt-1 truncate text-[12px] text-muted">{currentUser.email}</p>
-                        {currentUser.companyName || currentUser.department ? (
-                          <p className="mt-0.5 text-[12px] text-muted">
-                            {currentUser.userType === 'customer'
-                              ? currentUser.companyName
-                              : currentUser.department}
-                          </p>
-                        ) : null}
                       </div>
                       <Link
                         to={profilePathForUser(currentUser)}
@@ -228,9 +222,20 @@ export const Navbar: React.FC<NavbarProps> = ({
                         onClick={() => setShowUserMenu(false)}
                         className="flex min-h-10 w-full items-center gap-2.5 rounded-field px-2.5 text-start font-medium text-ink hover:bg-tint"
                       >
-                        <UserRound className="h-4 w-4" />
+                        <NavIcon name="user" className="h-[18px] w-[18px] text-muted" />
                         <span>Profile</span>
                       </Link>
+                      {isCustomer && (
+                        <Link
+                          to={customerPathForTab('support')}
+                          role="menuitem"
+                          onClick={() => setShowUserMenu(false)}
+                          className="flex min-h-10 w-full items-center gap-2.5 rounded-field px-2.5 text-start font-medium text-ink hover:bg-tint"
+                        >
+                          <NavIcon name="help" className="h-[18px] w-[18px] text-muted" />
+                          <span>Help & Support</span>
+                        </Link>
+                      )}
                       <button
                         type="button"
                         role="menuitem"
@@ -238,9 +243,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                           setShowUserMenu(false);
                           void logout();
                         }}
-                        className="flex min-h-10 w-full items-center gap-2.5 rounded-field px-2.5 text-start font-medium text-ink hover:bg-tint"
+                        className="mt-1.5 flex min-h-10 w-full items-center gap-2.5 rounded-field border-t border-line px-2.5 text-start font-medium text-late hover:bg-tint"
                       >
-                        <LogOut className="h-4 w-4" />
+                        <NavIcon name="out" className="h-[18px] w-[18px]" />
                         <span>Logout</span>
                       </button>
                     </div>
