@@ -33,11 +33,10 @@ interface VipContainerStudyPlannerProps {
   /** Saves the selection right away (no separate confirm step). */
   onSelectContainerType: (type: ContainerType, containerCount: number) => void;
   /**
-   * A calculated price is on screen: opening the study saves nothing, because a saved container change makes the
-   * server ask for Calculate again. The study's own choice is only shown (onShowContainerType); a click still saves.
+   * The sea freight of the calculated price on the page. When given, the study shows the container that price uses
+   * (selectedContainerType) and these figures, and opening it changes nothing; only a click saves another container.
    */
-  holdAutomaticSave?: boolean;
-  onShowContainerType?: (type: ContainerType, containerCount: number) => void;
+  calculatedFreight?: { freightTotal: number | null; freightIncludedInPrices?: boolean } | null;
   isEditable?: boolean;
   lines?: any[];
   inquiry?: any;
@@ -64,8 +63,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   hasSavedSelection = false,
   savedContainerCount = null,
   onSelectContainerType,
-  holdAutomaticSave = false,
-  onShowContainerType,
+  calculatedFreight = null,
   isEditable = true,
   lines,
   inquiry,
@@ -203,18 +201,20 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
     [drumInputs, stuffingMethod]
   );
 
-  // 3. Selection: the saved choice, or the optimal container when nothing is saved yet.
+  // 3. Selection: the saved choice (or the one the calculated price uses), else the optimal container.
+  const priced = calculatedFreight != null;
+  const followPage = hasSavedSelection || priced;
   const initialType: ContainerType =
-    hasSavedSelection && selectedContainerType && CONTAINER_SPECS[selectedContainerType]
+    followPage && selectedContainerType && CONTAINER_SPECS[selectedContainerType]
       ? selectedContainerType
       : studySummary.optimalContainerType;
   const [activeType, setActiveType] = useState<ContainerType>(initialType);
 
   useEffect(() => {
-    if (hasSavedSelection && selectedContainerType && CONTAINER_SPECS[selectedContainerType]) {
+    if (followPage && selectedContainerType && CONTAINER_SPECS[selectedContainerType]) {
       setActiveType(selectedContainerType);
     }
-  }, [selectedContainerType, hasSavedSelection]);
+  }, [selectedContainerType, followPage]);
 
   // rc7: one plan per container type, every container of that type (the header, the 3D view and the count all
   // follow the SELECTED type; the engine's own mix stays the "Optimal" suggestion).
@@ -302,11 +302,10 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   // A saved plan keeps its container type, but its count follows the drums (e.g. after the cable weight
   // or the drum schedule changed), so freight and totals never use a stale count.
   useEffect(() => {
-    if (autoMode || !hasSavedSelection || !isEditable || drumInputs.length === 0) return;
+    if (priced || autoMode || !hasSavedSelection || !isEditable || drumInputs.length === 0) return;
     if (jwtToken && materialKey && !catalogLoaded) return;
     if (savedContainerCount != null && savedContainerCount === currentDetails.containersRequired) return;
-    if (holdAutomaticSave) onShowContainerType?.(activeType, currentDetails.containersRequired);
-    else onSelectContainerType(activeType, currentDetails.containersRequired);
+    onSelectContainerType(activeType, currentDetails.containersRequired);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSavedSelection, isEditable, catalogLoaded, activeType, currentDetails.containersRequired, savedContainerCount]);
 
@@ -329,17 +328,10 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   // The count is a dependency too: it can change (Drum Master sizes arriving) while the type and drum rows do not.
   const bestCount = getContainerDetails(bestType).containersRequired;
   useEffect(() => {
-    if (!autoMode || !isEditable || drumInputs.length === 0) return;
+    if (priced || !autoMode || !isEditable || drumInputs.length === 0) return;
     if (jwtToken && materialKey && !catalogLoaded) return;
     const details = getContainerDetails(bestType);
     if (activeType === bestType && hasSavedSelection && savedContainerCount === details.containersRequired) return;
-    if (holdAutomaticSave) {
-      // A saved container stays as it was calculated; with none saved the best one is shown, not stored.
-      if (hasSavedSelection) return;
-      setActiveType(bestType);
-      onShowContainerType?.(bestType, details.containersRequired);
-      return;
-    }
     setActiveType(bestType);
     onSelectContainerType(bestType, details.containersRequired);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -350,13 +342,17 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   const freightInCablePrices = Boolean(freightCoverage?.allGroupsCosted);
   const productsKnown = productsTotal != null && Number.isFinite(productsTotal);
   // The chips' freight: the selected plan's estimate, without the freight already inside the cable prices.
-  const chipFreight = resolveInquiryFreight({
-    containerType: activeType,
-    destination,
-    containerCount: currentDetails.containersRequired,
-    defaultUnitFreightUsd: currentDetails.spec?.freightEst || 4200,
-    freightCoverage,
-  });
+  // For the container of a calculated price the study shows the page's own freight, never a second figure.
+  const pageFreight = calculatedFreight?.freightTotal != null && activeType === selectedContainerType ? calculatedFreight : null;
+  const chipFreight = pageFreight
+    ? { freightTotal: pageFreight.freightTotal as number, freightIncludedInPrices: Boolean(pageFreight.freightIncludedInPrices) }
+    : resolveInquiryFreight({
+        containerType: activeType,
+        destination,
+        containerCount: currentDetails.containersRequired,
+        defaultUnitFreightUsd: currentDetails.spec?.freightEst || 4200,
+        freightCoverage,
+      });
 
   return (
     <div className="space-y-6">
@@ -504,7 +500,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
               <span>•</span>
               <span>
                 Estimated Sea Freight:{' '}
-                <strong className="text-brand-800 tabular-nums font-semibold">${currentDetails.totalFreight.toLocaleString()} USD</strong>
+                <strong className="text-brand-800 tabular-nums font-semibold">${(pageFreight ? chipFreight.freightTotal : currentDetails.totalFreight).toLocaleString()} USD</strong>
                 {freightInCablePrices && (
                   <span className="ml-1 text-[12px] text-muted" data-testid="planner-freight-in-prices">
                     (in cable prices)

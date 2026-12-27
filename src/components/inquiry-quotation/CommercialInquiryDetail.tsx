@@ -4054,11 +4054,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   selectedContainerType={preferredContainerType}
                   hasSavedSelection={containerSelectionSaved}
                   savedContainerCount={preferredContainerCount}
-                  holdAutomaticSave={portalLifecycle === 'NOT_SUBMITTED'}
-                  onShowContainerType={(t, count) => {
-                    setPreferredContainerType(t);
-                    setPreferredContainerCount(count);
-                  }}
+                  calculatedFreight={portalLifecycle === 'OPEN' ? null : commercialTotals}
                   productsTotal={submittedProductsTotal}
                   currency={inquiry.currency}
                   freightCoverage={inquiry.commercialFreightCoverage ?? null}

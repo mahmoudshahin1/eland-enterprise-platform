@@ -64,6 +64,16 @@ describe('Container study of a VIP customer: opening it (jsdom)', { skip }, () =
     assert.deepEqual(writes(calls), []);
   });
 
+  it('with a calculated price and no container saved: the total does not move, and the study shows the container the total uses', async () => {
+    const { shown, calls } = await open({ portalLifecycle: 'NOT_SUBMITTED', deliveryDestination: 'Rotterdam' });
+    assert.deepEqual(writes(calls), []);
+    // 12,500 of cables and the 2,000 of a 40 ft container: not the 1,800 of the 20 ft one that would also hold the drum.
+    assert.match(shown, /Grand Total \(CIF\)\s*14,500\.00/);
+    assert.doesNotMatch(shown, /14,300/);
+    assert.match(shown, /Shipping Plan: [^(]*\(40HQ\)/);
+    assert.match(shown, /Estimated Sea Freight:\s*\$2,000 USD/);
+  });
+
   it('before Calculate the best container is still saved by itself', async () => {
     const { calls } = await open({ portalLifecycle: 'OPEN' });
     const saved = calls.find((c) => c.method === 'PATCH' && c.url.startsWith('/api/inquiries/inq-1'));
