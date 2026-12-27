@@ -108,7 +108,8 @@ describe('TechQuoteAddCable in the browser', { skip }, () => {
 
   it('Specs & Rematch: Rematch shows match % and differences; Use this and Keep as new add the cable', async () => {
     const { ui } = await render();
-    await ui.click(ui.button('Specs & Rematch'));
+    // Owner's rule: the window opens on the cable list; the specs are on the upload view.
+    await ui.click(ui.byTestId('techquote-upload-design'));
     const rematch = ui.byTestId('cable-rematch') as HTMLButtonElement;
     assert.equal(rematch.disabled, true, 'nothing to rematch before any spec');
     await ui.type(ui.host.querySelector('[aria-label="Cores"]') as HTMLElement, '4');
@@ -137,7 +138,7 @@ describe('TechQuoteAddCable in the browser', { skip }, () => {
     assert.equal(sent.use, null);
     assert.deepEqual({ cores: sent.params.cores, sizeMm2: sent.params.sizeMm2 }, { cores: 3, sizeMm2: 185 });
 
-    // Use this on a Cable Master match chooses it on the All cables tab, ready to add.
+    // Use this on a Cable Master match chooses it on the cable list, ready to add.
     await ui.type(ui.host.querySelector('[aria-label="Cores"]') as HTMLElement, '4');
     await ui.click(ui.byTestId('cable-rematch'));
     await ui.click(ui.byTestId('rematch-use-0'));

@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { Check, Plus, SlidersHorizontal, Upload } from 'lucide-react';
+import { ArrowLeft, Check, Plus, SlidersHorizontal, Upload } from 'lucide-react';
 import { Modal } from '../ui/Modal';
-import { Tabs } from '../ui/Tabs';
 import { flowErrorMessage, type CableSearchResult, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { cableLibraryApi, filesToUpload, type BulkCableInput, type UploadedCableFile } from '../../services/cableLibraryApiService';
 import type { CableRecordV2 } from '../cable-configurator/v2/types';
@@ -13,7 +12,8 @@ import { QuotationCableUpload } from './cable-upload/QuotationCableUpload';
 import { specDraftFrom, type CableSpecDraft } from '../cable-build/CableSpecForm';
 
 type CableHit = CableSearchResult['cables'][number];
-type Tab = 'all' | 'specs' | 'file';
+/** The window opens on the cable list; uploading a file or building by specs is the other view. */
+export type AddCableView = 'all' | 'upload';
 
 // The parameter configurator is large; it loads only when the engineer opens it.
 const CableConfiguratorV2 = lazy(() =>
@@ -47,17 +47,25 @@ export interface TechQuoteAddCableProps {
   onClose: () => void;
   /** Inside a dialog that has the title and the close button. */
   inWindow?: boolean;
+  /** "Upload cable file" opens the window straight on the upload. */
+  initialView?: AddCableView;
+  /** The window's title follows the view. */
+  onViewChange?: (view: AddCableView) => void;
 }
 
 /**
- * Add cable / Build cable. Choose from every Cable Master cable; or enter the specs (tolerance included),
+ * Add cable / Build cable. Choose from every Cable Master cable (the window opens on that list); or leave it to enter the specs (tolerance included),
  * Rematch against the whole library with match % and differences and use a match or keep it as a new cable;
  * or upload files, in bulk (each cable a line) or one design file per cable. C2 cables takes the BOM and TDS files C2 made, or cables of the
  * master by their numbers. Build via Parameters opens the
  * configurator. Only technical fields are shown.
  */
-export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inquiryId, adverseConnected, onAdded, onClose, inWindow }) => {
-  const [tab, setTab] = useState<Tab>('file');
+export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inquiryId, adverseConnected, onAdded, onClose, inWindow, initialView = 'all', onViewChange }) => {
+  const [tab, setTabState] = useState<AddCableView>(initialView);
+  const setTab = (next: AddCableView) => {
+    setTabState(next);
+    onViewChange?.(next);
+  };
   const [picked, setPicked] = useState<{ materialNumber: string; description: string } | null>(null);
   const [draft, setDraft] = useState<CableSpecDraft>({});
   const [description, setDescription] = useState('');
@@ -125,17 +133,21 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
           <button type="button" className="eq-btn2" onClick={onClose} disabled={adding}>Close</button>
         </div>
       )}
-      <Tabs
-        label="Add cable from"
-        activeId={tab}
-        onChange={(id) => setTab(id as Tab)}
-        items={[
-          { id: 'file', label: 'Import files' },
-          { id: 'specs', label: 'By specs' },
-          { id: 'all', label: 'All cables' },
-        ]}
-      />
-      {tab !== 'file' && <div className="flex flex-wrap items-end gap-3 text-[13px]">
+      {tab === 'upload' && (
+        <>
+          <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setTab('all')} data-testid="techquote-back-to-list">
+            <ArrowLeft className="h-4 w-4" aria-hidden /> Back to the cable list
+          </button>
+          {/* The complete file (cables with their BOMs and TDS) comes first: it is what an engineer usually has. */}
+          <QuotationCableUpload token={token} inquiryId={inquiryId} onAdded={onAdded} />
+          <section className="space-y-2 border-t border-line pt-3" aria-label="Design files">
+            <h4 className="text-[14px] font-bold text-ink">Design files or a cable list</h4>
+            <CableFileImport token={token} inquiryId={inquiryId} busy={adding} onAdd={async (cables, files) => void (await addCables(cables, files))} />
+          </section>
+          <h4 className="border-t border-line pt-3 text-[14px] font-bold text-ink">By specs</h4>
+        </>
+      )}
+      <div className="flex flex-wrap items-end gap-3 text-[13px]">
         <label>
           <span className="block font-semibold text-ink">Required length (m)</span>
           <input type="number" min={1} aria-label="Required length" className="eq-input mt-1.5 w-64 tabular-nums" value={length} onChange={(e) => setLength(e.target.value)} />
@@ -144,7 +156,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
           <span className="block font-semibold text-ink">Tolerance (%)</span>
           <input type="number" min={0} max={100} aria-label="Length tolerance" className="eq-input mt-1.5 w-64 tabular-nums" value={tolerance} onChange={(e) => setTolerance(e.target.value)} />
         </label>
-      </div>}
+      </div>
 
       {tab === 'all' && (
         <>
@@ -158,7 +170,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
         </>
       )}
 
-      {tab === 'specs' && (
+      {tab === 'upload' && (
         <div className="space-y-2" data-testid="techquote-custom-cable">
           <div className="flex flex-wrap items-end gap-3 text-[13px]">
             <label className="min-w-[280px] flex-1">
@@ -191,20 +203,9 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
         </div>
       )}
 
-      {tab === 'file' && (
-        <>
-          {/* The complete file (cables with their BOMs and TDS) comes first: it is what an engineer usually has. */}
-          <QuotationCableUpload token={token} inquiryId={inquiryId} onAdded={onAdded} />
-          <section className="space-y-2 border-t border-line pt-3" aria-label="Design files">
-            <h4 className="text-[14px] font-bold text-ink">Design files or a cable list</h4>
-            <CableFileImport token={token} inquiryId={inquiryId} busy={adding} onAdd={async (cables, files) => void (await addCables(cables, files))} />
-          </section>
-        </>
-      )}
-
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3" data-testid="techquote-not-in-master">
         <p className="mr-auto max-w-[360px] text-[13px] text-muted">
-          Not in the Cable Master? Build it via parameters or upload its design file.
+          Not in the Cable Master? Build it via parameters or upload its cable and BOM file.
           {adverseNotConnected && <span data-testid="techquote-adverse-note"> Adverse cable source is not connected yet.</span>}
         </p>
         {tab === 'all' && picked && (
@@ -215,9 +216,11 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
         <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setBuilderOpen(true)} disabled={adding}>
           <SlidersHorizontal className="h-4 w-4" aria-hidden /> Build via Parameters
         </button>
-        <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setTab('file')} disabled={adding} data-testid="techquote-upload-design">
-          <Upload className="h-4 w-4" aria-hidden /> Upload design file
-        </button>
+        {tab === 'all' && (
+          <button type="button" className="eq-btn2 inline-flex items-center gap-1.5 !border-brand-500 !bg-tint font-bold" onClick={() => setTab('upload')} disabled={adding} data-testid="techquote-upload-design">
+            <Upload className="h-4 w-4" aria-hidden /> Upload cables and BOM file
+          </button>
+        )}
         {inWindow && (
           <button type="button" className="eq-btn2" onClick={onClose} disabled={adding}>
             Close
@@ -239,7 +242,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
               onAddToQueue={({ construction }) => {
                 setDescription(construction);
                 setDraft(specDraftFrom(readCableParameters(construction)));
-                setTab('specs');
+                setTab('upload');
                 setBuilderOpen(false);
               }}
               queueLabels={{ add: 'Use as custom cable', anyway: 'Use as custom cable anyway' }}

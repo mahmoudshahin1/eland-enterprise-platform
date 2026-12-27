@@ -1,10 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Modal } from '../ui/Modal';
-import { ChevronDown, HelpCircle, MoreHorizontal, Plus, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, HelpCircle, MoreHorizontal, Plus, RefreshCw, Search, Upload } from 'lucide-react';
 import { quotationFlowApi, type RecalculateLineResult } from '../../services/quotationFlowApiService';
 import { cableLibraryApi } from '../../services/cableLibraryApiService';
 import { CombinedOfferPanel } from './CombinedOfferPanel';
-import { TechQuoteAddCable } from './TechQuoteAddCable';
+import { TechQuoteAddCable, type AddCableView } from './TechQuoteAddCable';
 import { TechQuoteCableSearch } from './TechQuoteCableSearch';
 import { TechQuoteItemProposals } from './TechQuoteItemProposals';
 import { TechQuoteCableGrid } from './TechQuoteCableGrid';
@@ -35,6 +35,8 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
     setConfirm, recalculateAll, activityKey, bumpActivity, setTechnical, setNotice, setOpError, busyLineId, lineOp, onCableChanged,
     reorderLines, saveTolerance, download, setCuttingUnsaved, confirmDiscard, cuttingResetKey,
   } = page;
+  // "Upload cable file" under More opens the add window on its upload.
+  const [addCableView, setAddCableView] = useState<AddCableView>('all');
   const secondary = pilot ? 'pilot-btn pilot-btn--secondary' : 'eq-btn2';
   const onProposalBound = (next: Parameters<typeof setTechnical>[0], text: string) => {
     setTechnical(next);
@@ -59,7 +61,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
             TDS {tds.done} of {tds.total}
           </span>
           {canEdit && !addingCable && (
-            <button type="button" className={`${secondary} inline-flex items-center gap-1 !border-transparent !bg-tint`} onClick={() => setAddingCable(true)} data-testid="techquote-open-add-cable">
+            <button type="button" className={`${secondary} inline-flex items-center gap-1 !border-transparent !bg-tint`} onClick={() => { setAddCableView('all'); setAddingCable(true); }} data-testid="techquote-open-add-cable">
               <Plus className="h-3.5 w-3.5" /> Add cable
             </button>
           )}
@@ -71,6 +73,18 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           <DownloadAllSheetsButton token={token} inquiryId={detail.inquiryId} lines={technical.lines} zipName={`${detail.inquiryNumber}-V${detail.versionNo}-TDS-and-sheets.zip`} onError={setOpError} />
           {canEdit && (
             <RowMenu label="More cable actions" text={<><MoreHorizontal className="h-4 w-4" aria-hidden /> More <ChevronDown className="h-4 w-4" aria-hidden /></>}>
+              <button
+                type="button"
+                role="menuitem"
+                className={ROW_MENU_ITEM}
+                data-testid="techquote-upload-cable-file"
+                onClick={() => {
+                  setAddCableView('upload');
+                  setAddingCable(true);
+                }}
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden /> Upload cable file
+              </button>
               <button
                 type="button"
                 role="menuitem"
@@ -139,12 +153,14 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
   const adders = (
     <>
       {canEdit && addingCable && (
-        <Modal open onClose={() => setAddingCable(false)} title="Add or build a cable" widthClassName="max-w-[1180px]" keepOnOutsidePress>
+        <Modal open onClose={() => setAddingCable(false)} title={addCableView === 'upload' ? 'Upload cables and BOM file' : 'Add or build a cable'} widthClassName="max-w-[1180px]" keepOnOutsidePress>
         <TechQuoteAddCable
           inWindow
           token={token}
           inquiryId={detail.inquiryId}
           adverseConnected={technical.adverseConnected}
+          initialView={addCableView}
+          onViewChange={setAddCableView}
           onClose={() => setAddingCable(false)}
           onAdded={(next) => {
             setTechnical(next);
