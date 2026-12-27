@@ -839,3 +839,7 @@ src/components/custom-cable/CustomCableRequestDrawer.salesReturn.dom.test.tsx
 src/server/customCableTakeAndSalesReturn.db.test.ts
 src/server/customCableSalesReturnAccess.test.ts
 src/server/customCableSalesReturnOwner.db.test.ts
+src/domain/costing/costSheetDrumCurrency.test.ts
+src/server/accountRegions.db.test.ts
+src/domain/salesTerms.test.ts
+src/domain/offerSalesTerms.test.ts
