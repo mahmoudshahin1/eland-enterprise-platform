@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ErrorState } from '../ui/ErrorState';
 import { TechnicalOfficeLoading } from './TechnicalOfficeLoading';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, BarChart3, CheckCircle2, RefreshCw, ShieldAlert, Users } from 'lucide-react';
+import { AlertTriangle, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
@@ -116,17 +116,20 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
       {/* Aggregate-only cross-department KPIs (zero Costing prices/margins, zero Assign controls) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <DashboardStatCard
-          icon={Users}
+          picture="team"
+          subtitle="requests"
           label={`Technical Office (24h target) · Avg ${data?.departmentSummary?.technicalOffice?.avgAgeHours ?? 0}h`}
           value={data?.departmentSummary?.technicalOffice?.count ?? 0}
         />
         <DashboardStatCard
-          icon={BarChart3}
+          picture="chart"
+          subtitle="requests"
           label={`Costing Aggregate (48h target) · Avg ${data?.departmentSummary?.costing?.avgAgeHours ?? 0}h`}
           value={data?.departmentSummary?.costing?.count ?? 0}
         />
         <DashboardStatCard
-          icon={CheckCircle2}
+          picture="folder"
+          subtitle="requests"
           label={`Sales Stage Aggregate · Avg ${data?.departmentSummary?.sales?.avgAgeHours ?? 0}h`}
           value={data?.departmentSummary?.sales?.count ?? 0}
         />

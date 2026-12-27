@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Hammer, RefreshCw, Search, UserPlus } from 'lucide-react';
+import { RefreshCw, Search, UserPlus } from 'lucide-react';
+import { NavIcon } from '../layout/navIcons';
 import { useAuth } from '../../context/AuthContext';
 import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
 import { listCustomCableWorkbench } from '../../services/customCableRequestApiService';
@@ -223,8 +224,8 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                     </span>
                   </td>
                   <td>
-                    <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" onClick={() => setBuildGroup(g.key)} data-testid="vip-queue-open-build">
-                      <Hammer className="mr-1 inline h-3 w-3" aria-hidden /> Open build page
+                    <button type="button" className="eq-btn2" onClick={() => setBuildGroup(g.key)} data-testid="vip-queue-open-build">
+                      <NavIcon name="edit" className="h-[18px] w-[18px]" /> Open build page
                     </button>
                   </td>
                 </tr>
