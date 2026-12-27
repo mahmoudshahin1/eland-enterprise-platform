@@ -13,6 +13,7 @@ import { DashboardStatCard } from '../common/DashboardStatCard';
 import { Row, RowList, RowNumber } from '../ui/Row';
 import { BarList, ChartFrame, WorkingDayTrend, SERIES_COLORS, StackedBar } from './DashboardCharts';
 import { salesListLink } from './dashboardLinks';
+import { LateBadge } from '../quotation-flow/LateBadge';
 
 /** The four open groups drawn per region, in the fixed series order. */
 const REGION_PARTS: Array<{ key: SalesWhereNow; label: string }> = [
@@ -153,7 +154,7 @@ export const SalesOldest: React.FC<{ d: SalesDashboardData; elapsed?: boolean }>
                 {o.customerName} · {o.whereNow}
               </span>
             </span>
-            {o.late && <span className="eq-chip" data-tone="late">Late</span>}
+            <LateBadge late={o.late} />
             <span className="text-[13px] tabular-nums text-muted">
               {elapsed && o.ageMs != null ? `${formatElapsed(o.ageMs)} · ${o.days} working days` : `${o.days} working days`} since sent
             </span>

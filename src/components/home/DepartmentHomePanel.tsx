@@ -82,6 +82,7 @@ const FinanceQueue: React.FC<{ token: string; stamp: string | undefined; onOpen:
                   {o.totalValue != null && ` · ${o.currency} ${o.totalValue.toLocaleString('en-US')}`}
                 </span>
               </span>
+              {o.late && <span className="eq-chip" data-tone="late">Late</span>}
               <span className="text-[13px] tabular-nums text-muted">In Finance {formatElapsed(o.hoursInStage * 3_600_000)}</span>
             </Row>
           ))}
