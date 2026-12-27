@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { ACTION_LABEL as ACTION_DONE_LABEL } from '../../domain/quotationFlow';
-import type { FlowListRow, SalesFlowListRow } from '../../services/quotationFlowApiService';
-import { PriorityBadge, StatusText, TechnicalOfficeCounter, toStatusTone } from './FlowBits';
+import type { FlowCounters, FlowListRow, SalesFlowListRow } from '../../services/quotationFlowApiService';
+import { PriorityBadge, StatusText, toStatusTone } from './FlowBits';
 import { TakeOwnershipButton } from './TakeOwnershipButton';
 import { salesCreatedDay } from './salesPathFilters';
 import { LateBadge } from './LateBadge';
@@ -48,6 +48,33 @@ const toneOf = (r: SalesFlowListRow): RowTone =>
 /** Two facts of one row in one cell: the second one quieter, under the first. */
 const Under: React.FC<{ children: React.ReactNode }> = ({ children }) => <span className="block text-[13px] font-normal text-muted">{children}</span>;
 
+/** The owner's initials in the round mark beside the name. */
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
+const TO_NOTE = { ON_TIME: 'On time', LATE: 'Late', DONE: 'Done on time', DONE_LATE: 'Done late', PAUSED: 'Paused', NOT_STARTED: 'Not started' } as const;
+
+/** The Technical Office counter as in the list design: a bar of the days used, the days, and the state under them. */
+const OfficeDays: React.FC<{ counters: FlowCounters }> = ({ counters }) => {
+  const used = counters.technicalOfficeWorkingDays;
+  const due = counters.technicalOfficeDueDays;
+  const late = counters.technicalOfficeTone === 'LATE' || counters.technicalOfficeTone === 'DONE_LATE';
+  return (
+    <span title="Technical Office working days. Hold and time with Sales are not counted.">
+      <span className="flex items-center gap-2.5 max-sm:justify-end">
+        {used > 0 && due > 0 && (
+          <span className="h-[7px] w-14 shrink-0 overflow-hidden rounded-full bg-brand-50" aria-hidden>
+            <span className={`block h-full rounded-full ${late ? 'bg-late' : 'bg-brand-500'}`} style={{ width: `${Math.min(100, (used / due) * 100)}%` }} />
+          </span>
+        )}
+        <span data-nowrap className={`whitespace-nowrap font-semibold tabular-nums ${late ? 'text-late' : ''}`}>
+          {Number.isInteger(used) ? used : used.toFixed(1)} d / {due}
+        </span>
+      </span>
+      <Under>{TO_NOTE[counters.technicalOfficeTone]}</Under>
+    </span>
+  );
+};
+
 /** Take on a row (B1): the reader's session and what happens after a take. */
 export interface SalesPathTake {
   token: string;
@@ -67,7 +94,9 @@ export const SalesPathTable: React.FC<{
   defaultExpanded?: string[];
   /** Take on unowned rows the server marked as takeable for the reader. */
   take?: SalesPathTake;
-}> = ({ rows, selectedId, onSelect, defaultExpanded, take }) => {
+  /** The pager, inside the table's card under the rows. */
+  footer?: React.ReactNode;
+}> = ({ rows, selectedId, onSelect, defaultExpanded, take, footer }) => {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(defaultExpanded ?? []));
   const toggle = (inquiryId: string) =>
     setExpanded((prev) => {
@@ -83,8 +112,8 @@ export const SalesPathTable: React.FC<{
     }
   };
   return (
-    <div data-testid="sales-path-table">
-      <Table raised minWidth={960} className="max-[1599px]:[&_td]:!px-2 max-[1599px]:[&_th]:!px-2 max-[1599px]:[&_td]:text-[13px] max-[1599px]:[&_td]:!whitespace-normal max-[1599px]:[&_td_*]:!whitespace-normal">
+    <div className={footer ? 'eq-panel' : undefined} data-testid="sales-path-table">
+      <Table raised minWidth={960} className="eq-stack-phone !border-0 !shadow-none max-sm:!px-2 max-sm:[&_table]:!block max-sm:[&_table]:!min-w-0 max-sm:[&_td]:!px-1 max-[1599px]:[&_td]:!px-2 max-[1599px]:[&_th]:!px-2 max-[1599px]:[&_td]:text-[13px] max-[1599px]:[&_td]:!whitespace-normal max-[1599px]:[&_td_*:not([data-nowrap])]:!whitespace-normal">
         <THead>
           <tr>
             <Th>Quotation · Created</Th>
@@ -116,10 +145,10 @@ export const SalesPathTable: React.FC<{
                   className={`cursor-pointer ${selected ? '[&>td]:!bg-tint' : ''}`}
                   data-late={r.late ? 'true' : undefined}
                 >
-                  <Td>
-                    <span className="flex items-start gap-2">
+                  <Td data-label="Quotation">
+                    <span className="flex items-start gap-2 max-sm:justify-end">
                       <span className="min-w-0">
-                        <RowNumber>
+                        <RowNumber className="!text-ink">
                           {r.inquiryNumber} V{r.versionNo}
                         </RowNumber>
                         {r.isUpdate && <span className="ml-1.5 text-[12px] text-brand-500">update</span>}
@@ -145,12 +174,17 @@ export const SalesPathTable: React.FC<{
                       )}
                     </span>
                   </Td>
-                  <Td className="min-w-[170px] break-words">
+                  <Td data-label="Customer · Project" className="min-w-[170px] break-words">
                     <b className="font-semibold">{r.customerName ?? '—'}</b>
                     <Under>{r.projectName ?? '—'}</Under>
                   </Td>
-                  <Td className="whitespace-nowrap">
-                    <span data-testid="sales-path-owner">
+                  <Td data-label="Owner · Region" className="whitespace-nowrap">
+                    <span className="flex items-center gap-2.5 max-sm:justify-end">
+                    {r.salesOwnerName && !(r.canTakeOwnership && take) && (
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-tint text-[12px] font-semibold text-brand-500" aria-hidden>{initials(r.salesOwnerName)}</span>
+                    )}
+                    <span>
+                    <span data-testid="sales-path-owner" data-nowrap className="whitespace-nowrap">
                       {r.canTakeOwnership && take ? (
                         <TakeOwnershipButton
                           compact
@@ -165,22 +199,24 @@ export const SalesPathTable: React.FC<{
                       )}
                     </span>
                     <Under>{r.marketRegionLabel ?? <span className="text-accent-700">Not set</span>}</Under>
+                    </span>
+                    </span>
                   </Td>
-                  <Td><PriorityBadge priority={r.priority} /></Td>
-                  <Td><StatusText label={salesWhereNow(r)} tone={toStatusTone(r.toStatus)} /><LateBadge late={r.late} lateDepartment={r.lateDepartment} /></Td>
-                  <Td className="whitespace-nowrap tabular-nums">
+                  <Td data-label="Priority">{r.priority === 'URGENT' ? <PriorityBadge priority={r.priority} /> : 'Normal'}</Td>
+                  <Td data-label="Where now"><StatusText label={salesWhereNow(r)} tone={toStatusTone(r.toStatus)} /><LateBadge late={r.late} lateDepartment={r.lateDepartment} /></Td>
+                  <Td data-label="Department now" className="whitespace-nowrap tabular-nums">
                     {r.departmentNow?.label ? (
                       <>
-                        <span className="text-muted">{r.departmentNow.label}</span>{' '}
-                        <span className="font-semibold">{fmtDays(r.departmentNow.workingDays)}</span>
+                        <span>{r.departmentNow.label}</span>{' '}
+                        <span data-nowrap className="whitespace-nowrap">{fmtDays(r.departmentNow.workingDays)}</span>
                       </>
                     ) : (
                       '—'
                     )}
                   </Td>
-                  <Td className="whitespace-nowrap"><TechnicalOfficeCounter counters={r.counters} /></Td>
-                  <Td numeric>{fmtDays(r.counters.totalWorkingDays)}</Td>
-                  <Td className="whitespace-nowrap">
+                  <Td data-label="Technical Office" className="whitespace-nowrap"><OfficeDays counters={r.counters} /></Td>
+                  <Td data-label="Total" numeric>{fmtDays(r.counters.totalWorkingDays)}</Td>
+                  <Td data-label="Last action" className="whitespace-nowrap">
                     {action ?? 'Created'}
                     <Under>{when(r.lastActionAt ?? r.versionCreatedAt ?? null)}</Under>
                   </Td>
@@ -208,6 +244,7 @@ export const SalesPathTable: React.FC<{
           })}
         </TBody>
       </Table>
+      {footer}
     </div>
   );
 };

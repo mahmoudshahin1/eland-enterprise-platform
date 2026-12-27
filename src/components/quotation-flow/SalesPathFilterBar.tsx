@@ -7,17 +7,17 @@ import type { SalesPathList } from './useSalesPathList';
 export const SalesPathFilterBar: React.FC<{ list: SalesPathList }> = ({ list }) => {
   const { filters, updateFilter } = list;
   return (
-    <div className="eq-panel eq-panel-pad flex flex-wrap items-end gap-3">
+    <div className="eq-panel eq-panel-pad flex flex-wrap items-end gap-3 max-sm:[&>*]:w-full">
       <div className="eq-label">
         <span aria-hidden>Whose quotations</span>
-        <div role="radiogroup" aria-label="Whose quotations" className="flex rounded-btn border border-line-strong p-[3px]">
+        <div role="radiogroup" aria-label="Whose quotations" className="eq-seg self-start">
         {(['mine', 'all'] as const).map((s) => (
           <button
             key={s}
             type="button"
             role="radio"
             aria-checked={filters.scope === s}
-            className={`min-h-[34px] rounded-btn px-4 text-[14px] ${filters.scope === s ? 'bg-brand-500 font-semibold text-white' : 'text-ink hover:bg-tint'}`}
+            className={`min-h-[34px] rounded-btn px-4 text-[14px] font-semibold ${filters.scope === s ? 'bg-white text-brand-500 shadow' : 'text-muted hover:text-brand-500'}`}
             onClick={() => updateFilter({ scope: s })}
           >
             {s === 'mine' ? 'Mine' : 'All'}
@@ -57,12 +57,12 @@ export const SalesPathFilterBar: React.FC<{ list: SalesPathList }> = ({ list }) 
           e.preventDefault();
           void list.openByNumber();
         }}
-        className="flex items-end gap-2"
+        className="flex items-end gap-2 max-sm:[&>label]:flex-1"
       >
         <label className="eq-label">
           <span>Open by number</span>
           <input
-            className="eq-input w-44"
+            className="eq-input w-44 max-sm:w-full"
             placeholder="Quotation number"
             value={list.openNumber}
             onChange={(e) => list.setOpenNumber(e.target.value)}

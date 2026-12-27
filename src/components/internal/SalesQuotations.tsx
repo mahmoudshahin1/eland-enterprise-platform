@@ -1,7 +1,7 @@
 import { PageHeader } from '../ui/PageHeader';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FilePlus2 } from 'lucide-react';
+import { Inbox, Plus } from 'lucide-react';
 import { INTERNAL_NEW_INQUIRY_PATH, internalPathForTab, isInternalNewInquiryPath } from '../../app/shellRoutes';
 import { salesListSearch, salesQuotationSearch, salesStateInquirySearch, salesViewSearch, salesWorkspaceRoute, type SalesView } from '../../app/salesWorkspaceRoute';
 import { RfqIntakeWorkspace } from '../inquiry-quotation/RfqIntakeWorkspace';
@@ -119,12 +119,13 @@ export const SalesQuotations: React.FC<SalesQuotationsProps> = ({ onAddNotificat
           description={onRequests ? 'The customer requests that wait for Sales, and the custom cables back from Costing.' : 'Your quotations with where each one is now, and the customer requests waiting for Sales.'}
           actions={
             <>
-              <button type="button" className="eq-btn" onClick={openNewQuotation} data-testid="sales-new-inquiry">
-                <FilePlus2 className="h-4 w-4" aria-hidden />
+              <button type="button" className="eq-btn max-sm:w-full max-sm:justify-center" onClick={openNewQuotation} data-testid="sales-new-inquiry">
+                <Plus className="h-4 w-4" aria-hidden />
                 New Quotation
               </button>
               {!onRequests && (
                 <button type="button" className="eq-btn2" onClick={() => selectView('requests')} data-testid="sales-open-requests">
+                  <Inbox className="h-4 w-4" aria-hidden />
                   {requestsLabel}
                 </button>
               )}

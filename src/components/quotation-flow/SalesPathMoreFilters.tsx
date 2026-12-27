@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ChevronRight, X } from 'lucide-react';
 import { TRANSACTION_TYPE_OPTIONS } from '../../domain/salesQuotationListFilters';
 import { CustomerPicker } from '../inquiry-quotation/new-quotation/CustomerPicker';
 import type { SalesPathList } from './useSalesPathList';
@@ -31,10 +31,13 @@ export const SalesPathMoreFilters: React.FC<{ list: SalesPathList }> = ({ list }
   };
   const set = NAMES.filter((n) => isSet[n]);
   return (
-    <details className="eq-panel" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="sales-more-filters">
-      <summary className="cursor-pointer px-[18px] py-3 text-[14px]">
-        <b className="font-semibold text-brand-500">{set.length ? set.join(', ') : 'More filters'}</b>
-        <span className="ml-2 text-[13px] text-muted">{NAMES.filter((n) => (n !== 'Sales owner' || list.isManager) && !set.includes(n)).join(', ')}</span>
+    <details className="eq-panel group" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="sales-more-filters">
+      <summary className="flex cursor-pointer list-none items-center gap-3 px-[18px] py-3 text-[14px] [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="h-4 w-4 shrink-0 text-ink group-open:rotate-90" aria-hidden />
+        <span className="min-w-0">
+          <b className="block font-semibold text-ink">{set.length ? set.join(', ') : 'More filters'}</b>
+          <span className="block text-[13px] text-muted">{NAMES.filter((n) => (n !== 'Sales owner' || list.isManager) && !set.includes(n)).join(', ')}</span>
+        </span>
       </summary>
       <div className="flex flex-wrap items-end gap-3 border-t border-line px-[18px] py-4">
       <label className="eq-label">

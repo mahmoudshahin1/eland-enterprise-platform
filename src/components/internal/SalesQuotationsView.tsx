@@ -174,11 +174,11 @@ export const SalesQuotationsView: React.FC<SalesQuotationsViewProps> = ({
     return (
       <div className="space-y-2" data-testid="sales-quotations-list">
         <SalesTechnicalPathWorkspace initialInquiryId={listInquiryId ?? undefined} initialFilters={salesFiltersFromSearch(search)} onOpenQuotation={onEdit} />
-        <p className="text-[13px] text-muted">
-          Looking for an older record that is not in this list?{' '}
+        <p className="eq-panel flex flex-wrap items-center gap-x-4 gap-y-1 px-[18px] py-4 text-[14px] text-ink">
           <button type="button" className="eq-link" onClick={() => onEdit(null)} data-testid="sales-open-register">
             Search all records
           </button>
+          Looking for an older record that is not in this list?
         </p>
       </div>
     );

@@ -107,7 +107,7 @@ export const StatusDot: React.FC<{ toStatus: string; label: string }> = ({ toSta
  * Previous / Next under a list. `maxPage` is the deepest page the server serves (the Assign screen
  * stops at a fixed depth): the pager stops there and asks to narrow the filter for the rest.
  */
-export const Pager: React.FC<{ page: number; pageSize: number; total: number; onPage: (p: number) => void; maxPage?: number }> = ({ page, pageSize, total, onPage, maxPage }) => {
+export const Pager: React.FC<{ page: number; pageSize: number; total: number; onPage: (p: number) => void; maxPage?: number; extra?: React.ReactNode }> = ({ page, pageSize, total, onPage, maxPage, extra }) => {
   const all = Math.max(1, Math.ceil(total / pageSize));
   const pages = maxPage ? Math.min(all, maxPage) : all;
   return (
@@ -116,6 +116,7 @@ export const Pager: React.FC<{ page: number; pageSize: number; total: number; on
         {total === 0 ? 'No quotations' : `${(page - 1) * pageSize + 1} to ${Math.min(total, page * pageSize)} of ${total}`}
         {pages < all && <span className="ml-2 text-[12px] text-warning-700" data-testid="pager-narrow">Showing the first {pages} pages: narrow the filter to see the rest.</span>}
       </span>
+      {extra && <span className="mr-auto">{extra}</span>}
       <div className="flex gap-2">
         <Button variant="secondary" size="sm" className="!text-muted !bg-brand-50 !border-line" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</Button>
         <span className="self-center tabular-nums">Page {page} of {pages}</span>

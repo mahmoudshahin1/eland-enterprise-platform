@@ -53,6 +53,30 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
   // Filters with their own field show there; the line names only those a dashboard link sets alone.
   const linkFilterText = salesLinkFilterText({ whereNow: filters.whereNow, sentFrom: filters.sentFrom, approval: filters.approval, state: filters.state });
 
+  const pager = page && (
+    <Pager
+      page={page.page}
+      pageSize={page.pageSize}
+      total={page.total}
+      onPage={list.setPage}
+      extra={
+        <label className="flex items-center gap-2 whitespace-nowrap">
+          Rows per page
+          <select
+            className="eq-input"
+            value={String(page.pageSize)}
+            onChange={(e) => updateFilter({ pageSize: Number(e.target.value) })}
+            data-testid="sales-page-size"
+          >
+            {SALES_LIST_PAGE_SIZES.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+      }
+    />
+  );
+
   return (
     <div className="space-y-[14px]" data-testid="sales-technical-path">
       {list.notice && (
@@ -85,29 +109,11 @@ export const SalesTechnicalPathWorkspace: React.FC<SalesTechnicalPathWorkspacePr
           selectedId={initialInquiryId ?? null}
           onSelect={onOpenQuotation}
           take={{ token: list.token, onTaken: list.onTaken, onFailed: list.onTakeFailed }}
+          footer={pager}
         />
       )}
       {!page && list.listLoading && <p className="text-[14px] text-muted">Loading…</p>}
-      {page && (
-        <div className="flex flex-wrap items-center">
-          <div className="min-w-0 flex-1 [&>div]:border-t-0">
-            <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={list.setPage} />
-          </div>
-          <label className="flex items-center gap-2 px-3 py-2 text-[13px] text-muted">
-            Rows per page
-            <select
-              className="eq-input"
-              value={String(page.pageSize)}
-              onChange={(e) => updateFilter({ pageSize: Number(e.target.value) })}
-              data-testid="sales-page-size"
-            >
-              {SALES_LIST_PAGE_SIZES.map((n) => (
-                <option key={n} value={n}>{n}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
+      {rows.length === 0 && pager}
     </div>
   );
 };
