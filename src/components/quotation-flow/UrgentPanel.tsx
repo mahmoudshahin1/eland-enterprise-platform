@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Clock } from 'lucide-react';
 import { flowErrorMessage, quotationFlowApi, type UrgentRequestRow, type UrgentState } from '../../services/quotationFlowApiService';
 
 export const URGENT_STATUS_LABEL: Record<UrgentRequestRow['status'], string> = { PENDING: 'Waiting for approval', APPROVED: 'Approved', REJECTED: 'Rejected' };
@@ -80,8 +81,19 @@ export const UrgentPanel: React.FC<Props> = ({ token, inquiryId, onChanged, relo
 
   return (
     <section className="eq-panel eq-panel-pad space-y-2 break-words text-[14px]" aria-label="Urgent" data-testid="urgent-panel">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-ink">Urgent</span>
+      <h2 className="text-[14px] font-bold text-ink">Urgent</h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="grid h-8 w-8 flex-none place-items-center rounded-field bg-tint text-brand-500" aria-hidden>
+          <Clock className="h-4 w-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          {r && (
+            <p className="font-semibold text-ink" data-testid="urgent-summary">
+              Requested by {r.requestedByName ?? 'Sales'}: {r.reason}
+            </p>
+          )}
+          {text && <p className={r?.status === 'PENDING' ? 'text-near' : 'text-muted'} data-testid="urgent-note">{text}</p>}
+        </div>
         {r ? (
           <span
             className={`rounded-chip px-[9px] py-0.5 text-[12px] font-semibold ${r.status === 'APPROVED' ? 'bg-success-50 text-success-500' : r.status === 'REJECTED' ? 'bg-error-50 text-error-600' : 'bg-near-tint text-near'}`}
@@ -108,12 +120,6 @@ export const UrgentPanel: React.FC<Props> = ({ token, inquiryId, onChanged, relo
           </span>
         )}
       </div>
-      {r && (
-        <p className="text-ink" data-testid="urgent-summary">
-          Requested by {r.requestedByName ?? 'Sales'}: {r.reason}
-        </p>
-      )}
-      {text && <p className={r?.status === 'PENDING' ? 'text-near' : 'text-ink'} data-testid="urgent-note">{text}</p>}
       {!r && state.cannotRequestReason && <p className="text-muted" data-testid="urgent-cannot">{state.cannotRequestReason}</p>}
       {(mode === 'request' || mode === 'reject') && (
         <div className="space-y-2" data-testid={mode === 'request' ? 'urgent-request-form' : 'urgent-reject-form'}>

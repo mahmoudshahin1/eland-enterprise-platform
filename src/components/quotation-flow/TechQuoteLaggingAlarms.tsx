@@ -1,4 +1,5 @@
 import React from 'react';
+import { AlertTriangle } from 'lucide-react';
 import type { TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { formatKg } from './TechQuoteHelpers';
 
@@ -10,35 +11,32 @@ export const TechQuoteLaggingAlarms: React.FC<{ technical: Pick<TechnicalQuotati
   const lagging = technical.lagging;
   if (!lagging || (!lagging.anyLagged && lagging.issues.length === 0)) return null;
   return (
-    <section className="space-y-1 border border-line bg-brand-surface px-3 py-2 text-[12px]" aria-label="Lagging" data-testid="techquote-lagging-alarms">
-      <p className="font-semibold text-ink">
-        Lagging is on for some drums
+    <section className="flex items-start gap-3 rounded-panel bg-warning-50 px-5 py-4 text-[13px] text-ink" aria-label="Lagging" data-testid="techquote-lagging-alarms">
+      <AlertTriangle className="mt-0.5 h-4 w-4 flex-none text-warning-700" aria-hidden />
+      <div>
+        <p className="font-bold text-warning-700">Lagging is on for some drums</p>
         {lagging.grossWeightKg !== null && (
-          <span className="ml-2 font-normal text-slate-700" data-testid="techquote-lagging-gross">
+          <p data-testid="techquote-lagging-gross">
             Gross weight with the lagging used: {formatKg(lagging.grossWeightKg)}
             {lagging.understated ? ' (understated)' : ''}
-          </span>
+          </p>
         )}
-      </p>
-      {lagging.issues.length > 0 && (
-        <ul className="space-y-0.5" data-testid="techquote-lagging-issues">
-          {lagging.issues.map((i) => (
-            <li key={`${i.code}-${i.drumCode}`} className="font-semibold text-accent-700">
-              Alarm: {i.message}
+        <ul className="list-disc pl-5">
+          {lagging.issues.length > 0 && (
+            <li className="list-none">
+              <ul className="list-disc" data-testid="techquote-lagging-issues">
+                {lagging.issues.map((i) => (
+                  <li key={`${i.code}-${i.drumCode}`}>Alarm: {i.message}</li>
+                ))}
+              </ul>
             </li>
-          ))}
+          )}
+          {lagging.understated && (
+            <li data-testid="techquote-lagging-understated">A total is understated: where a lagged value is missing the value without lagging is used. Nothing is estimated.</li>
+          )}
+          {lagging.anyLagged && <li data-testid="techquote-lagging-notpriced">Notice: Lagging is not priced; Costing computes the cost without it.</li>}
         </ul>
-      )}
-      {lagging.understated && (
-        <p className="text-slate-700" data-testid="techquote-lagging-understated">
-          A total is understated: where a lagged value is missing the value without lagging is used. Nothing is estimated.
-        </p>
-      )}
-      {lagging.anyLagged && (
-        <p className="text-slate-700" data-testid="techquote-lagging-notpriced">
-          Notice: Lagging is not priced; Costing computes the cost without it.
-        </p>
-      )}
+      </div>
     </section>
   );
 };
