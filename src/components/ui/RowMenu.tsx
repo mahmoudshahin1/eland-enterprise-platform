@@ -15,8 +15,10 @@ export const RowMenu: React.FC<{
   children: React.ReactNode;
   /** Words on the button instead of the three dots. */
   text?: React.ReactNode;
+  /** The button's look when it has words. */
+  textClassName?: string;
   testId?: string;
-}> = ({ label, children, text, testId }) => {
+}> = ({ label, children, text, textClassName = '', testId }) => {
   const [at, setAt] = useState<React.CSSProperties | null>(null);
   const box = useRef<HTMLSpanElement | null>(null);
   const popup = useRef<HTMLDivElement | null>(null);
@@ -62,7 +64,7 @@ export const RowMenu: React.FC<{
 
   return (
     <span ref={box} className="inline-block" data-row-click="ignore">
-      <button type="button" className="eq-btn2 inline-flex items-center gap-1" aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={toggle} data-testid={testId}>
+      <button type="button" className={text ? `eq-btn2 inline-flex items-center gap-1 ${textClassName}` : 'inline-grid h-9 w-9 place-items-center rounded-btn text-muted hover:bg-tint hover:text-brand-500'} aria-haspopup="menu" aria-expanded={open} aria-label={label} onClick={toggle} data-testid={testId}>
         {text ?? <MoreHorizontal className="h-4 w-4" aria-hidden />}
       </button>
       <div

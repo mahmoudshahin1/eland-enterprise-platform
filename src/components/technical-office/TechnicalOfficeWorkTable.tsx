@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { VersionLabel } from '../ui/VersionLabel';
 import { Badge, type BadgeTone } from '../ui/Badge';
+import { CableFace } from '../ui/art3d/CableFace';
 import { shouldOpenOnRowClick } from '../ui/rowClick';
 import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
 import {
@@ -34,6 +35,8 @@ export const WorkStatusDot: React.FC<{ tone: WorkTone; label: string }> = ({ ton
 function rowToneOf(item: Pick<TechnicalOfficeWorkItem, 'sla' | 'state'>): string {
   const sla = technicalOfficeSlaLabel(item.sla, item.state).tone;
   if (sla === 'error') return 'late';
+  // Back from Costing has its own colour, as drawn.
+  if (item.state === 'RETURNED_TO_TO') return 'returned';
   const status = technicalOfficeStateLabel(item.state).tone;
   if (status === 'error') return 'late';
   if (sla === 'warning') return 'near';
@@ -240,7 +243,10 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                           if (shouldOpenOnRowClick(event)) onOpenRequest(item);
                         }}
                       >
-                        <td className="py-3 ps-12">
+                        <td className="py-3 ps-6">
+                          <div className="flex items-center gap-3">
+                          <CableFace description={item.description} />
+                          <div className="min-w-0">
                           <button
                             type="button"
                             data-testid="to-open-request"
@@ -251,6 +257,8 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                             {item.requestNumber}
                           </button>
                           {item.description && <span className="block text-[12px] text-slate-500">{item.description}</span>}
+                          </div>
+                          </div>
                         </td>
                         <td>{safeCustomerDisplayName({ name: item.customerName || undefined })}</td>
                         <td>{item.sentByName || <span className="eq-muted">Not recorded</span>}</td>

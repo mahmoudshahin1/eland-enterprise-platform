@@ -44,7 +44,7 @@ export const IncomingControls: React.FC<{
           data-testid="incoming-status"
         >
           {INCOMING_STATUSES.map((s) => (
-            <option key={s.view} value={s.view}>{s.label}</option>
+            <option key={s.view} value={s.view}>{s.view === 'open' ? 'Status' : s.label}</option>
           ))}
         </select>
       </label>
@@ -59,7 +59,7 @@ export const IncomingControls: React.FC<{
           data-testid="incoming-due"
         >
           {INCOMING_DUE.map((d) => (
-            <option key={d.value || 'any'} value={d.value}>{d.label}</option>
+            <option key={d.value || 'any'} value={d.value}>{d.value ? d.label : 'Due'}</option>
           ))}
         </select>
       </label>

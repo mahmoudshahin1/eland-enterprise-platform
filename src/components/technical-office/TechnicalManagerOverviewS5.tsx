@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ErrorState } from '../ui/ErrorState';
 import { TechnicalOfficeLoading } from './TechnicalOfficeLoading';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, RefreshCw, ShieldAlert, Check, Plus, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
@@ -175,8 +175,8 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
                   <td className="px-3 py-2.5">{esc.escalatedBy?.fullName || 'Unknown'}</td>
                   <td className="px-3 py-2.5">
                     {esc.canResolveByCurrentActor ? (
-                      <button type="button" className="eq-btn2 px-2.5 py-1 text-[12px]" onClick={() => void handleResolveEscalation(esc.id)}>
-                        Resolve
+                      <button type="button" className="eq-btn2 !border-transparent !bg-tint" onClick={() => void handleResolveEscalation(esc.id)}>
+                        <Check className="h-4 w-4" aria-hidden /> Resolve
                       </button>
                     ) : (
                       <span className="text-[12px] eq-muted">Self-resolution blocked</span>
@@ -224,7 +224,7 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
             placeholder="Delegation reason (English)"
             className="border border-line px-3 py-1.5 text-[13px]"
           />
-          <button type="submit" className="eq-btn">Create All-Owner Delegation</button>
+          <button type="submit" className="eq-btn"><Plus className="h-4 w-4" aria-hidden /> Create All-Owner Delegation</button>
         </form>
 
         <div className="overflow-x-auto">
@@ -249,8 +249,8 @@ export const TechnicalManagerOverviewS5: React.FC = () => {
                   <td className="px-3 py-2">{d.reason}</td>
                   <td className="px-3 py-2">
                     {d.isActive && (
-                      <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" onClick={() => void handleRevoke(d.id)}>
-                        Revoke
+                      <button type="button" className="eq-btn2" onClick={() => void handleRevoke(d.id)}>
+                        <X className="h-4 w-4" aria-hidden /> Revoke
                       </button>
                     )}
                   </td>

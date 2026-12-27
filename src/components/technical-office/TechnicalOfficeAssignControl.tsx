@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { NavIcon } from '../layout/navIcons';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import { assignCustomCableRequestApi } from '../../services/customCableRequestApiService';
 
 /**
@@ -53,11 +55,35 @@ export const TechnicalOfficeAssignControl: React.FC<{
 }> = ({ requestId, requestLabel, engineers, currentAssigneeId, busy, onAssign, compact = true, primary = false }) => {
   const [engineerId, setEngineerId] = useState('');
   const verb = currentAssigneeId ? 'Reassign' : 'Assign';
+  // On a row: one button, as drawn, that opens the engineers; picking one assigns.
+  if (compact) {
+    return (
+      <span data-row-click="ignore" data-testid={`assign-control-${requestId}`}>
+        <RowMenu
+          label={`${verb} engineer for ${requestLabel}`}
+          textClassName={`whitespace-nowrap ${currentAssigneeId ? '' : '!border-transparent !bg-tint'}`}
+          text={
+            <>
+              <NavIcon name="user" className="h-[18px] w-[18px]" /> {busy ? 'Assigning…' : verb}
+            </>
+          }
+        >
+          {engineers
+            .filter((eng) => eng.id !== currentAssigneeId)
+            .map((eng) => (
+              <button key={eng.id} type="button" role="menuitem" className={ROW_MENU_ITEM} disabled={busy} onClick={() => void onAssign(eng.id)}>
+                {eng.fullName}
+              </button>
+            ))}
+        </RowMenu>
+      </span>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-1.5" data-row-click="ignore" data-testid={`assign-control-${requestId}`}>
       <select
         aria-label={`${verb} engineer for ${requestLabel}`}
-        className={`border border-line bg-white ${compact ? 'px-2 py-1 text-[12px]' : 'px-2.5 py-1.5 text-[13px]'}`}
+        className="border border-line bg-white px-2.5 py-1.5 text-[13px]"
         value={engineerId}
         onChange={(e) => setEngineerId(e.target.value)}
       >
@@ -72,7 +98,7 @@ export const TechnicalOfficeAssignControl: React.FC<{
       </select>
       <button
         type="button"
-        className={`${primary ? 'eq-btn' : 'eq-btn2'} ${compact ? 'px-2 py-1 text-[12px]' : ''}`}
+        className={primary ? 'eq-btn' : 'eq-btn2'}
         disabled={busy || !engineerId}
         onClick={async () => {
           await onAssign(engineerId);

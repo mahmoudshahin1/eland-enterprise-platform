@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { RefreshCw, Search, UserPlus } from 'lucide-react';
+import { ChevronRight, RefreshCw, Search } from 'lucide-react';
 import { NavIcon } from '../layout/navIcons';
+import { CableFace } from '../ui/art3d/CableFace';
 import { useAuth } from '../../context/AuthContext';
 import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
 import { listCustomCableWorkbench } from '../../services/customCableRequestApiService';
@@ -133,6 +134,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
       {(notice || assignment.notice) && <div className="border border-line bg-brand-surface px-4 py-2.5 text-[13px] text-brand-500">{notice || assignment.notice}</div>}
 
       <div className="eq-card eq-panel-pad flex flex-wrap items-center justify-between gap-3">
+        <h2 className="eq-h2 w-full">VIP assign</h2>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="h-4 w-4 absolute left-2.5 top-2.5 text-muted" aria-hidden />
@@ -149,7 +151,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
             aria-label="Filter by state"
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value)}
-            className="border border-line px-2.5 py-1.5 text-[13px]"
+            className="rounded-btn border border-line-strong bg-white px-3.5 py-2 text-[14px] font-semibold"
           >
             <option value="ALL">All States ({requests.length})</option>
             {['SUBMITTED_TO_TO', 'TO_IN_REVIEW', 'CABLE_CREATED', 'RETURNED_TO_TO'].map((state) => (
@@ -232,6 +234,8 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                 {g.requests.map((r) => (
                 <tr key={r.id}>
                   <td className="font-semibold">
+                    <span className="flex items-center gap-3">
+                    <CableFace description={r.description} />
                     <button
                       type="button"
                       className="text-brand-500 hover:underline"
@@ -239,6 +243,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                     >
                       {r.requestNumber}
                     </button>
+                    </span>
                   </td>
                   <td>{safeCustomerDisplayName({ name: r.customerName })}</td>
                   <td className="max-w-xs truncate">{r.description}</td>
@@ -261,19 +266,16 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
                           engineers={engineers}
                           currentAssigneeId={r.holderUserId}
                           busy={assignment.busyId === r.id}
-                          onAssign={(engineerId) => {
-            clearMessages();
-            return assignment.assign(r.id, engineerId, r.requestNumber);
-          }}
+                          onAssign={(engineerId) => { clearMessages(); return assignment.assign(r.id, engineerId, r.requestNumber); }}
                         />
                       )}
                       {r.holderUserId && r.state === 'TO_IN_REVIEW' && (
                         <button
                           type="button"
-                          className="eq-btn2 px-2 py-1 text-[12px]"
+                          className="eq-btn2"
                           onClick={() => setDelegateTarget({ reqId: r.id, ownerId: r.holderUserId })}
                         >
-                          <UserPlus className="h-3 w-3 inline mr-1" aria-hidden /> Delegate
+                          <ChevronRight className="h-[18px] w-[18px] inline mr-1" aria-hidden /> Delegate
                         </button>
                       )}
                     </div>

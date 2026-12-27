@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { ClipboardList, Database, Home, Inbox, LayoutDashboard, Layers, ListChecks, ShieldAlert, Wrench } from 'lucide-react';
+import { Database } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useOrgMe } from '../technical-office/useOrgMe';
 import { isTechnicalOfficeEngineerOnly } from '../../domain/technicalOfficeLanding';
@@ -32,18 +32,6 @@ import { TechnicalOfficePackingData } from './packing/TechnicalOfficePackingData
 import { TechnicalOfficeCableImport } from '../technical-office/cable-import/TechnicalOfficeCableImport';
 
 type V3Tab = TechnicalOfficeTabId;
-
-const TAB_ICONS: Partial<Record<V3Tab, React.ComponentType<{ className?: string }>>> = {
-  dashboard: LayoutDashboard,
-  queue: Inbox,
-  overview: ShieldAlert,
-  'my-work': Wrench,
-  quotations: ClipboardList,
-  'manager-dashboard': LayoutDashboard,
-  incoming: ListChecks,
-  'vip-cables': Layers,
-  home: Home,
-};
 
 export const TechnicalOffice: React.FC = () => {
   const { jwtToken, currentUser, hasPermission } = useAuth();
@@ -120,9 +108,11 @@ export const TechnicalOffice: React.FC = () => {
   // The engineer's box is a page of its own in the design: it draws its own title, and the workspace's other pages
   // are in its More menu instead of a tab strip.
   const engineerBox = engineerOnly && activeTab === 'quotations';
+  // A follow-up page draws its own title and way back.
+  const followUp = activeTab === 'quotations' && ['me', 'team'].includes(searchParams.get('follow') ?? '');
   return (
     <div className="space-y-5">
-      {!incomingAlone && !engineerBox && (
+      {!incomingAlone && !engineerBox && !followUp && (
         <>
       {/* Item 10.1: the shared page skeleton (PageHeader, then the shared tab bar, then the page). */}
       <PageHeader
@@ -147,11 +137,10 @@ export const TechnicalOffice: React.FC = () => {
       />
 
       <Tabs
-        className="eq-panel px-1"
         label="Technical Office sections"
         activeId={activeTab}
         onChange={(id) => selectTab(id as V3Tab)}
-        items={technicalOfficeTabs(viewer).map((t) => ({ ...t, icon: TAB_ICONS[t.id] }))}
+        items={technicalOfficeTabs(viewer)}
       />
         </>
       )}

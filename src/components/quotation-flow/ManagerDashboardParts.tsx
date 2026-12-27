@@ -92,7 +92,7 @@ export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: Ov
             </thead>
             <tbody>
               {rows.map(({ key, row, indent, sum, link }) => (
-                <tr key={key} className={`border-t border-line ${sum ? 'bg-brand-surface font-semibold' : ''}`} data-testid="manager-region-row">
+                <tr key={key} className={`border-t border-line ${sum && row.label !== 'Export' ? 'bg-brand-surface font-semibold' : ''}`} data-testid="manager-region-row">
                   <td className={`py-1.5 ${indent ? 'pl-8 pr-4' : 'px-4'}`}>
                     {link ? (
                       <button type="button" className="text-left text-ink hover:underline" onClick={() => onOpen(link)} title={`Open work of ${row.label}`}>

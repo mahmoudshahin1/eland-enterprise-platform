@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ErrorState } from '../ui/ErrorState';
 import { useNavigate } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { Eye, Pencil, RefreshCw } from 'lucide-react';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import { useAuth } from '../../context/AuthContext';
 import { internalPathForTab } from '../../app/shellRoutes';
 import { fetchEngineerMyWork } from '../../services/technicalOfficeV3ApiService';
@@ -61,13 +62,15 @@ export const TechnicalOfficeMyWorkS6: React.FC<{
           <span className="border border-accent-500 bg-accent-50 px-2 py-0.5 text-[12px] font-semibold text-accent-700">Delegated</span>
         )}
         {/* Item 10.2: no primary on a list; the next step is a row action. */}
-        <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" data-action="next-step" onClick={() => open(item)}>
-          {next.label}
+        <button type="button" className="eq-btn2 whitespace-nowrap !border-transparent !bg-tint" data-action="next-step" onClick={() => open(item)}>
+          {next.target === 'design' ? <Pencil className="h-[18px] w-[18px]" aria-hidden /> : <Eye className="h-[18px] w-[18px]" aria-hidden />} {next.label}
         </button>
         {next.target === 'design' && (
-          <button type="button" className="eq-btn2 px-2 py-1 text-[12px]" onClick={() => openRequestPage(item)}>
-            Request details
-          </button>
+          <RowMenu label={`More for ${item.requestNumber}`}>
+            <button type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => openRequestPage(item)}>
+              Request details
+            </button>
+          </RowMenu>
         )}
       </div>
     );
