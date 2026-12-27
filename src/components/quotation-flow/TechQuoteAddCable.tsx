@@ -205,29 +205,38 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2.5 max-sm:[&>p]:col-span-2 max-sm:[&>button]:min-h-11 max-sm:[&>button]:justify-center max-sm:[&>button:last-of-type:nth-of-type(odd)]:col-span-2" data-testid="techquote-not-in-master">
-        <p className="mr-auto max-w-[360px] text-[13px] text-muted">
+      {/* On a phone the window's buttons stay at its foot while the cable list scrolls under them. */}
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3 max-sm:contents" data-testid="techquote-not-in-master">
+        <p className="m-0 mr-auto max-w-[360px] text-[13px] text-muted">
           Not in the Cable Master? Build it via parameters or upload its cable and BOM file.
           {adverseNotConnected && <span data-testid="techquote-adverse-note"> Adverse cable source is not connected yet.</span>}
         </p>
-        {tab === 'all' && picked && (
-          <button type="button" className="eq-btn inline-flex items-center gap-1" disabled={!lengthOk || adding} onClick={() => void addPicked()} data-testid="techquote-add-cable-confirm">
-            <Plus className="h-4 w-4" aria-hidden /> {adding ? 'Adding…' : 'Add cable'}
+        <div
+          className={`contents max-sm:grid max-sm:grid-cols-2 max-sm:gap-2.5 max-sm:border-t max-sm:border-line max-sm:[&>p]:col-span-2 max-sm:[&>button]:min-h-11 max-sm:[&>button]:!h-auto max-sm:[&>button]:!whitespace-normal max-sm:[&>button]:text-center max-sm:[&>button]:justify-center max-sm:[&>button:last-of-type:nth-of-type(odd)]:col-span-2 ${
+            inWindow && tab === 'all' ? 'max-sm:sticky max-sm:-bottom-5 max-sm:z-10 max-sm:-mx-[22px] max-sm:bg-white max-sm:px-[22px] max-sm:py-3' : 'max-sm:pt-3'
+          }`}
+        >
+          {tab === 'all' && picked && (
+            <button type="button" className="eq-btn inline-flex items-center gap-1" disabled={!lengthOk || adding} onClick={() => void addPicked()} data-testid="techquote-add-cable-confirm">
+              <Plus className="h-4 w-4" aria-hidden /> {adding ? 'Adding…' : 'Add cable'}
+            </button>
+          )}
+          <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setBuilderOpen(true)} disabled={adding}>
+            <Filter className="h-4 w-4" aria-hidden /> Build via Parameters
           </button>
-        )}
-        <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setBuilderOpen(true)} disabled={adding}>
-          <Filter className="h-4 w-4" aria-hidden /> Build via Parameters
-        </button>
-        {tab === 'all' && (
-          <button type="button" className="eq-btn2 inline-flex items-center gap-1.5 !border-brand-500 !bg-tint font-bold" onClick={() => setTab('upload')} disabled={adding} data-testid="techquote-upload-design">
-            <ArrowUp className="h-4 w-4" aria-hidden /> Upload cables and BOM file
-          </button>
-        )}
-        {inWindow && (
-          <button type="button" className="eq-btn2" onClick={onClose} disabled={adding}>
-            Close
-          </button>
-        )}
+          {tab === 'all' && (
+            <button type="button" className="eq-btn2 inline-flex items-center gap-1.5 !border-brand-500 !bg-tint font-bold" onClick={() => setTab('upload')} disabled={adding} data-testid="techquote-upload-design">
+              <ArrowUp className="h-4 w-4" aria-hidden /> Upload cables and BOM file
+            </button>
+          )}
+          {inWindow && (
+            <button type="button" className="eq-btn2" onClick={onClose} disabled={adding}>
+              Close
+            </button>
+          )}
+          {notice && <p className="w-full border border-line bg-brand-surface px-3 py-2 text-[12px] text-brand-500" role="status">{notice}</p>}
+          {error && <p className="w-full border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">{error}</p>}
+        </div>
       </div>
 
       {builderOpen && (
@@ -252,8 +261,6 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
           </Suspense>
         </Modal>
       )}
-      {notice && <p className="border border-line bg-brand-surface px-3 py-2 text-[12px] text-brand-500" role="status">{notice}</p>}
-      {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700" role="alert">{error}</p>}
     </div>
   );
 };

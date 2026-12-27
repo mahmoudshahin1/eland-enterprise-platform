@@ -188,7 +188,7 @@ export const CableFileImport: React.FC<CableFileImportProps> = ({ token, inquiry
               })}
             </tbody>
           </table>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:sticky max-sm:-bottom-5 max-sm:z-10 max-sm:bg-white max-sm:py-2.5">
             <button type="button" className="eq-btn" disabled={busy || chosen.length === 0 || missingLength || tooMany} onClick={() => void add()} data-testid="cable-file-add">
               Add {chosen.length} cable{chosen.length === 1 ? '' : 's'}
             </button>

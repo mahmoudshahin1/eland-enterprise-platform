@@ -225,7 +225,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
               </tbody>
             </table>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 max-sm:sticky max-sm:-bottom-5 max-sm:z-10 max-sm:bg-white max-sm:py-2.5">
             <button type="button" className="eq-btn" disabled={busy !== null || ready.length === 0} onClick={add} data-testid="quotation-cable-add">{updates === 0 ? `Add ${plural(ready.length, 'ready cable')}` : [ready.length > updates ? `Add ${plural(ready.length - updates, 'ready cable')}` : '', `${ready.length > updates ? 'update' : 'Update'} ${plural(updates, 'line')}`].filter(Boolean).join(' and ')}</button>
             {chosen.length > ready.length && <span className="text-slate-600">{plural(chosen.length - ready.length, 'cable')} still {chosen.length - ready.length === 1 ? 'needs' : 'need'} something. {chosen.length - ready.length === 1 ? 'It stays' : 'They stay'} in the list.</span>}
           </div>
