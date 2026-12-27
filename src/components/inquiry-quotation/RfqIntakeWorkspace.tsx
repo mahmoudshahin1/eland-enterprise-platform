@@ -38,7 +38,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
     <>
       <button
         type="button"
-        className="eq-btn"
+        className="eq-btn max-sm:w-full max-sm:justify-center"
         disabled={!ready || !canSend || !marketRegion || busy !== 'none'}
         onClick={() => void submit('technical_office')}
         title={!canSend ? 'Only Sales sends quotations.' : stillNeeded ?? (!marketRegion ? 'Choose the region first.' : undefined)}
@@ -80,7 +80,7 @@ export const RfqIntakeWorkspace: React.FC<Props> = ({ onCancel, onCreated }) => 
         className="mb-0"
         breadcrumbs={[{ label: 'Sales quotations', onClick: onCancel }, { label: 'New quotation' }]}
         title="New quotation"
-        description="Choose the customer, attach the request and send it to the Technical Office. They add the cables from your files."
+        description={<span className="block max-w-[52ch]">Choose the customer, attach the request and send it to the Technical Office. They add the cables from your files.</span>}
         actions={actions}
       />
 

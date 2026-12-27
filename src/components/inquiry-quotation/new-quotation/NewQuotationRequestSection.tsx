@@ -46,7 +46,7 @@ export const NewQuotationRequestSection: React.FC<Props> = ({ files, onFiles, pa
           </ul>
         )}
         {files.length < MAX_FILES && (
-          <label className="eq-btn2 cursor-pointer focus-within:ring-2 focus-within:ring-brand-300">
+          <label className="eq-btn2 cursor-pointer !border-transparent !bg-tint focus-within:ring-2 focus-within:ring-brand-300">
             + Attach BOQ, spec or drawing
             <input
               type="file"

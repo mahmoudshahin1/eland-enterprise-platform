@@ -1,4 +1,5 @@
 import React from 'react';
+import { Calendar, FileText, Flag, Folder, MapPin, User, type LucideIcon } from 'lucide-react';
 import { MARKET_REGIONS, REGION_LABEL, type MarketRegion } from '../../../services/quotationFlowApiService';
 import type { IntakeCustomerOption } from '../../../services/rfqIntakeApiService';
 import { Card } from '../../ui/Card';
@@ -14,14 +15,23 @@ const FormField: React.FC<{
   hint?: React.ReactNode;
   warning?: string | null;
   className?: string;
+  /** A picture at the start of the control (the control then keeps room for it with !pl-10). */
+  icon?: LucideIcon;
   children: React.ReactNode;
-}> = ({ label, required, hint, warning, className = '', children }) => (
+}> = ({ label, required, hint, warning, className = '', icon: Icon, children }) => (
   <label className={`eq-label ${className}`}>
     <span className="font-semibold">
       {label}
       {required && <span className="text-accent-700" aria-hidden> *</span>}
     </span>
-    {children}
+    {Icon ? (
+      <span className="relative block">
+        <Icon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-500" aria-hidden />
+        {children}
+      </span>
+    ) : (
+      children
+    )}
     {warning ? (
       <span className="text-[12px] font-normal text-accent-700">{warning}</span>
     ) : hint ? (
@@ -77,7 +87,7 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
   return (
     <Card title={<StepTitle no={1}>Customer and request</StepTitle>} role="region" aria-label="Customer and request" data-testid="intake-details">
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <div className="eq-label sm:col-span-2 xl:col-span-3">
+        <div className={`eq-label sm:col-span-2 xl:col-span-3${customer ? ' rounded-field border border-line bg-brand-50 p-3.5' : ''}`}>
           <span>
             Customer<span className="text-accent-700" aria-hidden> *</span>
           </span>
@@ -102,16 +112,16 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
             </dl>
           )}
         </div>
-        <FormField label="Contact" hint={customer ? undefined : 'Filled from the customer’s primary contact.'}>
-          <input className="eq-input" {...text('contact')} />
+        <FormField label="Contact" icon={User} hint={customer ? undefined : 'Filled from the customer’s primary contact.'}>
+          <input className="eq-input w-full !pl-10" {...text('contact')} />
         </FormField>
-        <FormField label="Needed by" required warning={neededByWarning(details.neededBy)}>
-          <input type="date" className="eq-input" min={todayIso()} aria-required {...text('neededBy')} />
+        <FormField label="Needed by" icon={Calendar} required warning={neededByWarning(details.neededBy)}>
+          <input type="date" className="eq-input w-full !pl-10" min={todayIso()} aria-required {...text('neededBy')} />
         </FormField>
-        <FormField label="Priority">
+        <FormField label="Priority" icon={Flag}>
           <select
             aria-label="Priority"
-            className={`eq-input${details.priority === 'URGENT' ? ' border-accent-500 font-semibold text-accent-700' : ''}`}
+            className={`eq-input w-full !pl-10${details.priority === 'URGENT' ? ' border-accent-500 font-semibold text-accent-700' : ''}`}
             value={details.priority}
             onChange={(e) => dispatch({ type: 'setPriority', priority: e.target.value === 'URGENT' ? 'URGENT' : 'NORMAL' })}
           >
@@ -119,16 +129,16 @@ export const NewQuotationDetailsForm: React.FC<Props> = ({
             <option value="URGENT">Urgent</option>
           </select>
         </FormField>
-        <FormField label="Project">
-          <input className="eq-input" {...text('project')} />
+        <FormField label="Project" icon={Folder}>
+          <input className="eq-input w-full !pl-10" {...text('project')} />
         </FormField>
-        <FormField label="Customer inquiry ref">
-          <input className="eq-input" {...text('enquiryRef')} />
+        <FormField label="Customer inquiry ref" icon={FileText}>
+          <input className="eq-input w-full !pl-10" {...text('enquiryRef')} />
         </FormField>
-        <FormField label="Region" hint={regionHint(details)}>
+        <FormField label="Region" icon={MapPin} hint={regionHint(details)}>
           <select
             aria-label="Region"
-            className="eq-input"
+            className="eq-input w-full !pl-10"
             value={details.region.region}
             onChange={(e) => dispatch({ type: 'setRegion', region: e.target.value as MarketRegion | '' })}
           >
