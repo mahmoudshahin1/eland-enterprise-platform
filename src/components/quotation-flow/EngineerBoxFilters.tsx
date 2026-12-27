@@ -39,7 +39,7 @@ export const EngineerBoxSearch: React.FC<Props & { withStatus?: boolean }> = ({ 
         <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
         <input
           type="search"
-          className="eq-input w-full !rounded-btn !pl-11"
+          className="eq-input w-full !rounded-btn !border-transparent !bg-brand-50 !pl-11 focus:!border-brand-500"
           placeholder="Number, customer, project, reference"
           value={text.search}
           onChange={(e) => setText({ ...text, search: e.target.value })}
@@ -54,7 +54,7 @@ export const EngineerBoxSearch: React.FC<Props & { withStatus?: boolean }> = ({ 
           </select>
         </label>
       )}
-      <div className="ml-auto flex items-center gap-2">
+      <div className="flex items-center gap-2 md:ml-auto">
         <button type="submit" className="eq-btn2">
           <Search className="h-4 w-4" aria-hidden /> Search
         </button>

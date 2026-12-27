@@ -110,7 +110,7 @@ export const EngineerQuotationBox: React.FC<{
   const linkValue = 'font-semibold text-brand-500 hover:underline';
 
   return (
-    <div className="space-y-5" data-testid="to-quotation-box">
+    <div className="space-y-5 [&_h1]:!text-[30px] max-md:[&_h1]:!text-[24px]" data-testid="to-quotation-box">
       {page && (
         <PageHeader
           title="Technical Office"
@@ -135,7 +135,7 @@ export const EngineerQuotationBox: React.FC<{
       {stats.error && <ErrorState title="The counts could not be loaded" message={stats.error} next="Press Refresh to try again." />}
       {actions.banner}
 
-      <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-6 [&>div]:relative [&_.eq-link]:hidden [&_.eq-stat-value]:after:absolute [&_.eq-stat-value]:after:inset-0" data-testid="to-box-counters">
+      <div className="grid grid-cols-2 gap-5 max-md:gap-3 md:grid-cols-3 xl:grid-cols-6 max-md:[&_.eq-stat-icon]:hidden [&_.eq-stat-icon]:!h-9 [&_.eq-stat-icon]:!w-9 [&_.eq-stat-icon]:!rounded-[10px] [&>div]:!border-transparent [&>div]:cursor-pointer [&>div]:relative [&_.eq-link]:hidden [&_.eq-stat-value]:after:absolute [&_.eq-stat-value]:after:inset-0" data-testid="to-box-counters">
         <DashboardStatCard {...open_('inBox')} icon={Inbox} tone="info" label="In the box" value={s?.inBox ?? '—'} subtitle={s && s.urgentInBox > 0 ? <span>{s.urgentInBox} urgent</span> : undefined} />
         <DashboardStatCard {...open_('myWork')} icon={User} tone="done" label="My work" value={s?.myWork ?? '—'} subtitle={s ? <span>{s.mineInProgress} in progress · {s.mineAtProcurement} at Procurement</span> : undefined} />
         <DashboardStatCard {...open_('onHold')} icon={Clock} tone="honey" label="On hold" value={s?.onHold ?? '—'} subtitle={s ? <span>Mine: {s.mineOnHold}</span> : undefined} />
@@ -147,9 +147,9 @@ export const EngineerQuotationBox: React.FC<{
         )}
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_384px]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
       <div className="min-w-0 space-y-5">
-      <div className="flex flex-wrap gap-x-1 border-b border-line" role="group" aria-label="Lists">
+      <div className="flex gap-x-1 border-b border-line max-md:overflow-x-auto max-md:[&>button]:flex-none md:flex-wrap" role="group" aria-label="Lists">
         {tabs.map(([key, n]) => (
           <button key={key} type="button" aria-pressed={!sharedOpen && card === key} onClick={() => show(key)} className={tab(!sharedOpen && card === key)}>
             {engineerCardView(key).label}

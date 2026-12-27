@@ -47,7 +47,7 @@ export const EngineerBoxTable: React.FC<{
   return (
     <div data-testid={testId}>
       <div className="overflow-x-auto px-3 pb-2.5">
-        <table className="eq-table eq-table-rows w-full">
+        <table className="eq-table eq-table-rows w-full [&_th]:!whitespace-normal max-md:!block max-md:[&_tbody]:block max-md:[&_thead]:sr-only max-md:[&_tr]:!mb-2 max-md:[&_tr]:block max-md:[&_tbody_td]:!flex max-md:[&_tbody_td]:justify-between max-md:[&_tbody_td]:gap-3 max-md:[&_tbody_td]:!rounded-none max-md:[&_tbody_td]:!border-y-0 max-md:[&_tbody_td]:!border-r max-md:[&_tbody_td]:!py-1 max-md:[&_tbody_td]:!pr-3 max-md:[&_tbody_td]:text-right max-md:[&_tbody_td]:!border-l-4 max-md:[&_tbody_td]:!border-l-[var(--row-colour)] max-md:[&_tbody_td]:!pl-3 max-md:[&_tbody_td:not([data-label])]:justify-center max-md:[&_td[data-label]]:before:text-left max-md:[&_td[data-label]]:before:text-muted max-md:[&_td[data-label]]:before:content-[attr(data-label)]">
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr>
@@ -82,21 +82,21 @@ export const EngineerBoxTable: React.FC<{
                       if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(row);
                     }}
                   >
-                    <td>
+                    <td data-label="Quotation · Files">
                       <Two
                         top={<span className="whitespace-nowrap font-bold text-ink">{name}</span>}
                         under={`${row.isUpdate ? 'Update · ' : ''}${lines} · ${files > 0 ? `${files} ${files === 1 ? 'file' : 'files'}` : 'No files'}`}
                       />
                     </td>
-                    <td>{row.priority === 'URGENT' ? <PriorityBadge priority={row.priority} /> : 'Normal'}</td>
-                    <td>{shortDate(row.trxDate ?? null)}</td>
-                    <td>
+                    <td data-label="Priority">{row.priority === 'URGENT' ? <PriorityBadge priority={row.priority} /> : 'Normal'}</td>
+                    <td data-label="Trx date">{shortDate(row.trxDate ?? null)}</td>
+                    <td data-label="Customer / project">
                       <Two top={row.customerName || '—'} under={[row.projectName, row.customerReference].filter(Boolean).join(' · ')} />
                     </td>
-                    <td>
+                    <td data-label="Sales · Region">
                       <Two top={row.salesUserName || '—'} under={row.marketRegionLabel} />
                     </td>
-                    <td>
+                    <td data-label="Status · Status updated">
                       <span className="flex flex-col items-start gap-0.5">
                         <Badge tone={row.late ? 'late' : STATUS_TONE[row.toStatus] ?? 'info'} className="whitespace-nowrap">
                           <span data-status={row.toStatus}>{row.toStatusLabel}{row.late ? ' · Late' : ''}</span>
@@ -104,7 +104,7 @@ export const EngineerBoxTable: React.FC<{
                         <span className="whitespace-nowrap text-[12px] text-muted">{shortDate(row.lastActionAt)}</span>
                       </span>
                     </td>
-                    <td>
+                    <td data-label="Engineer">
                       {row.engineerName ? (
                         <span className="flex items-center gap-2">
                           <span className="grid h-8 w-8 flex-none place-items-center rounded-full bg-tint text-[12.5px] font-semibold text-brand-500" aria-hidden>{initials(row.engineerName)}</span>
@@ -112,11 +112,11 @@ export const EngineerBoxTable: React.FC<{
                         </span>
                       ) : row.toStatus === 'IN_BOX' ? 'In the box' : '—'}
                     </td>
-                    <td className="tabular-nums">
+                    <td data-label="TO days / total" className="tabular-nums">
                       <Two top={days(row.counters.technicalOfficeWorkingDays)} under={`Total ${days(row.counters.totalWorkingDays)}`} />
                     </td>
                     <td className="text-right" data-row-click="ignore">
-                      <span className="inline-flex items-center justify-end gap-1.5">
+                      <span className="inline-flex items-center justify-end gap-1.5 max-md:w-full max-md:[&>button]:flex-1 max-md:[&>button]:justify-center">
                         {canTake ? (
                           <button type="button" className="eq-btn2 whitespace-nowrap !border-transparent !bg-tint" disabled={take.takingId !== null} title={`Take ${name}`} aria-label={`Take ${name}`} onClick={() => take.onTake(row)}>
                             <Check className="h-4 w-4" aria-hidden /> {take.takingId === row.inquiryId ? 'Taking…' : 'Take'}

@@ -251,7 +251,7 @@
     .eq-row:focus-within:not(:hover) { transform: translateY(-2px); }
   }
   /* a row with an open menu or dialog stays still and above the rows below it */
-  .eq-row:has([aria-expanded="true"][aria-haspopup], [role="dialog"], .fixed) { z-index: 5; transform: none !important; }
+  .eq-row:has([aria-expanded="true"][aria-haspopup], [role="dialog"]:not([hidden]), .fixed:not([hidden])) { z-index: 5; transform: none !important; }
 
   /* ── Steps of a quotation, an order or a request ────────────────────────── */
   .eq-steps { container-type: inline-size; }
