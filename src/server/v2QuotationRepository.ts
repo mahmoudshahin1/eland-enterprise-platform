@@ -11,6 +11,7 @@ import {
   offerDrumsText,
   offerLineToleranceLabel,
   offerToleranceClauseText,
+  withSavedDrumTolerance,
   offerTolerancesDiffer,
   withOfferLineTolerance,
   type OfferToleranceLine,
@@ -1316,9 +1317,13 @@ async function buildIssuedOfferForQuotation(
 
   // Owner decision 2: the tolerance test, the clause and the per-line labels read the inquiry line that each
   // quotation line prints (by its link, else by line number); a quotation line with no inquiry line gets no label.
-  const toleranceLineFor = (line: { inquiryLineId?: string | null; lineNumber?: number | null }) =>
-    (line.inquiryLineId ? inquiry.lines?.find((il) => il.id === line.inquiryLineId) : undefined) ??
-    inquiry.lines?.find((il) => il.lineNumber === line.lineNumber);
+  const toleranceLineFor = (line: { inquiryLineId?: string | null; lineNumber?: number | null }) => {
+    const own =
+      (line.inquiryLineId ? inquiry.lines?.find((il) => il.id === line.inquiryLineId) : undefined) ??
+      inquiry.lines?.find((il) => il.lineNumber === line.lineNumber);
+    // A VIP's offer reads as before.
+    return own && !canCalculateInquiry(inquiry) ? withSavedDrumTolerance(own) : own;
+  };
   const offerToleranceLines = quotation.lines
     .map((line) => toleranceLineFor(line))
     .filter((il): il is NonNullable<typeof il> => Boolean(il)) as OfferToleranceLine[];

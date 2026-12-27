@@ -14,6 +14,7 @@ import { technicalSummaryLine, type QuotationTechnicalSummary } from './quotatio
 import { notificationPaths } from '../domain/notificationTargets';
 import { disabledChannelsFor } from './notificationEventChannels';
 import { completionSummaryMail, loadMailFacts, quotationStepMail } from './quotationFlowMail';
+import { peopleOfOtherRegions } from './regionalMail';
 import { ADMIN_COMPLETION_EVENT } from '../domain/workflowNotificationEvents';
 
 export interface QuotationFlowNotice {
@@ -297,13 +298,15 @@ export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<
       const fresh = (await recipientsFor(r.users.filter(Boolean), r.roles, notice.actorUserId)).filter((u) => !told.has(u.id));
       for (const u of fresh) told.add(u.id);
       const userIds = fresh.map((u) => u.id);
+      // A mail to a whole office goes to the quotation's region; a person the step names always hears.
+      const elsewhere = r.roles.length ? await peopleOfOtherRegions(userIds.filter((id) => !r.users.includes(id)), notice.marketRegion) : new Set<string>();
       // One insert for every bell of this entry: a send to the box reaches the whole Technical Office, and
       // one insert per person kept the Sales user waiting (seconds once the server was busy).
       await deliverQuotationNotice(
         fresh,
         { title: r.title, message: r.message, link: r.link, eventCode, entityId: notice.inquiryId, mail: facts ? quotationStepMail(notice, r, facts) : undefined },
         off,
-        { email: Boolean(r.email), emailFailure: '[quotation-flow] email enqueue failed (step kept)', noMail }
+        { email: Boolean(r.email), emailFailure: '[quotation-flow] email enqueue failed (step kept)', noMail: new Set([...noMail, ...elsewhere]) }
       );
       for (const userAccountId of off.has('WHATSAPP') ? [] : userIds) {
         await sendWhatsAppMessage({ userAccountId, text: `${r.title}\n${r.message}`, link: r.link });

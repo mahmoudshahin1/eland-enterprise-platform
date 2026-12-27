@@ -9,6 +9,7 @@ import { enqueueEmail } from './emailOutboxService';
 import { ACTIVE_COMPANY_LINK, CUSTOMER_OF_INACTIVE_COMPANY } from './customerCompanyStatus';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
 import { notificationPaths } from '../domain/notificationTargets';
+import { peopleOfOtherRegions } from './regionalMail';
 import { absolute } from '../domain/workflowNotificationPlan';
 
 async function findCustomerContacts(customerMasterId: string | null | undefined): Promise<{ userIds: string[]; emails: string[] }> {
@@ -27,15 +28,17 @@ async function findCustomerContacts(customerMasterId: string | null | undefined)
 }
 
 /** rc7: the role's own members (the people who get the bell). */
-async function findRoleMemberEmails(roleCode: string | undefined): Promise<string[]> {
+async function findRoleMemberEmails(roleCode: string | undefined, inquiryId?: string): Promise<string[]> {
   if (!roleCode) return [];
   const prisma = getPrisma();
   if (!prisma) return [];
   const rows = await prisma.userRole.findMany({
     where: { role: { code: roleCode }, user: { isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
-    select: { user: { select: { email: true } } },
+    select: { userId: true, user: { select: { email: true } } },
   });
-  return rows.map((r) => r.user?.email ?? '').filter(Boolean);
+  const flow = inquiryId ? await prisma.quotationFlow.findUnique({ where: { inquiryId }, select: { marketRegion: true } }) : null;
+  const elsewhere = await peopleOfOtherRegions(rows.map((r) => r.userId), flow?.marketRegion);
+  return rows.filter((r) => !elsewhere.has(r.userId)).map((r) => r.user?.email ?? '').filter(Boolean);
 }
 
 /** rc7: addressed recipients only (role members and/or the customer's users) plus the optional monitoring copy. */
@@ -137,7 +140,7 @@ export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotific
     const customers = new Set(customer.emails.map((e) => e.toLowerCase()));
     const staffLink = input.notifyRole ? (await internalRecordTarget(input)).link : undefined;
     const customerLink = input.inquiryId ? notificationPaths.customerInquiry(input.inquiryId) : undefined;
-    const addresses = resolveNotificationEmailRecipients(process.env, [...(await findRoleMemberEmails(input.notifyRole)), ...customer.emails]);
+    const addresses = resolveNotificationEmailRecipients(process.env, [...(await findRoleMemberEmails(input.notifyRole, input.inquiryId)), ...customer.emails]);
     const isCustomer = (address: string) => customers.has(address.toLowerCase());
     await enqueueWorkflowEmails(addresses.filter((a) => !isCustomer(a)), input.title, mailBody(input, staffLink), input.eventCode, input.inquiryId);
     await enqueueWorkflowEmails(addresses.filter(isCustomer), input.title, mailBody(input, customerLink), input.eventCode, input.inquiryId);

@@ -329,7 +329,9 @@ export function buildPriceAdjustmentSnapshot(input: {
 }
 
 function moneyClause(base: number, currency: string | null, unitBasis: string | null, metal: string): string {
-  const unit = unitBasis ? ` ${unitBasis}` : '';
+  // "USD/MT" beside "USD" would print the currency twice.
+  const basis = currency && unitBasis?.toUpperCase().startsWith(`${currency.toUpperCase()}/`) ? `/${unitBasis.slice(currency.length + 1)}` : unitBasis;
+  const unit = basis ? ` ${basis}` : '';
   const cur = currency ? `${currency} ` : '';
   return `${metal} price of ${cur}${base}${unit}`.replace(/\s+/g, ' ').trim();
 }
@@ -798,7 +800,9 @@ export function resolveCommercialOfferDisplayDocument(
   const validUntilDate = parseOfferDate(quotation?.validUntil);
   const currency = text(inquiry.currency) || NOT_SET;
 
-  const toleranceLines = (inquiry.lines || []) as OfferToleranceLine[];
+  // A VIP's offer reads as before.
+  const vipOffer = canCalculateInquiry(inquiry);
+  const toleranceLines = ((inquiry.lines || []) as OfferToleranceLine[]).map((l) => (vipOffer ? l : withSavedDrumTolerance(l)));
   const perLineTolerance = offerTolerancesDiffer(toleranceLines);
   const lines: IssuedCommercialOfferLine[] = (inquiry.lines || []).map((l, idx) => {
     const scheduleTotalM = Array.isArray(l.drumSchedule?.rows)
@@ -849,7 +853,7 @@ export function resolveCommercialOfferDisplayDocument(
     ].filter(Boolean);
     const itemDescription = withOfferLineTolerance(
       descBase && subParts.length > 0 ? `${descBase}\n${subParts.join(' · ')}` : descBase || NOT_SET,
-      perLineTolerance ? offerLineToleranceLabel(l as OfferToleranceLine) : null
+      perLineTolerance ? offerLineToleranceLabel(toleranceLines[idx]) : null
     );
 
     return {
@@ -1036,6 +1040,25 @@ export function offerLineTolerance(line: OfferToleranceLine): { plus: number; mi
     configurationPayload: payload,
   });
   return { plus: t.plusPercent ?? 0, minus: t.minusPercent ?? 0 };
+}
+
+/**
+ * The line with the tolerance the engineer saved with its drums, when the line itself has none (Cutting & Drums keeps it on each drum row).
+ * A tolerance on the line wins. Drum rows that differ give the widest, which is what the customer may receive.
+ */
+export function withSavedDrumTolerance<T extends OfferToleranceLine & { drumSchedule?: unknown }>(line: T): T {
+  if (line.cableTolerancePercent != null && line.cableTolerancePercent !== '') return line;
+  const rows = (line.drumSchedule as { rows?: unknown } | null | undefined)?.rows;
+  const list = Array.isArray(rows) ? (rows as Array<Record<string, unknown>>) : [];
+  const widest = (...keys: string[]) => {
+    const found = list.map((r) => keys.map((k) => r?.[k]).find((v) => v != null && v !== '')).map(Number).filter((n) => Number.isFinite(n) && n >= 0);
+    return found.length ? Math.max(...found) : null;
+  };
+  const plus = widest('drumTolerancePositivePercent', 'drumTolerancePercent');
+  if (plus === null) return line;
+  const payload = line.configurationPayload && typeof line.configurationPayload === 'object' ? (line.configurationPayload as Record<string, unknown>) : {};
+  const minus = payload.cableToleranceNegativePercent ?? widest('drumToleranceNegativePercent', 'drumTolerancePercent');
+  return { ...line, cableTolerancePercent: plus, configurationPayload: { ...payload, cableToleranceNegativePercent: minus } };
 }
 
 /** "+/- 2% per drum" when both sides match, "+2% / -1% per drum" otherwise. */
