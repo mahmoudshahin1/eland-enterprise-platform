@@ -25,6 +25,7 @@ import {
   summarizeUnsuitableReasons,
   totalCableLengthFromDrumSchedule,
   type ManualCandidateFetchFailureKind,
+  computeCuttingLengthToleranceBand,
 } from '../../domain/drumOptimizationPresentation';
 import type { DrumMasterRecord } from '../../types';
 import { NOT_SUITABLE_SUFFIX } from './DrumMasterSelect';
@@ -624,6 +625,23 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
     manualRetryToken,
   ]);
 
+  // A length typed by hand takes a drum that holds it with the line's + tolerance, as the automatic choice does (and as
+  // Costing checks it). With no automatic tolerance (the customer's window) any suitable drum holds it, as before.
+  const holdsWithTolerance = (c: EvaluatedDrumCandidateDto, cuttingM: number) =>
+    autoTol === 0 ||
+    (c.capacity.maximumUsableLengthMeters ?? 0) >= computeCuttingLengthToleranceBand(cuttingM, autoTol).maximumAllowedLengthM;
+  // Lines left without a drum because none holds their length with the tolerance: said on screen.
+  const noDrumForTolerance =
+    autoTol > 0 && mode === 'MANUAL' && !readOnly && evaluationComplete && !busy && !fetchFailureKind
+      ? rows.flatMap((row, index) => {
+          const cuttingM = Number(row.cuttingLengthM);
+          const pack = candidatesByLength[cuttingM];
+          if (row.drumCode || !(cuttingM > 0) || !pack || pack.suitable.some((c) => holdsWithTolerance(c, cuttingM))) return [];
+          const neededM = computeCuttingLengthToleranceBand(cuttingM, autoTol).maximumAllowedLengthM;
+          return [{ id: row.id, line: index + 1, cuttingM, neededM, holdsLengthOnly: pack.suitable.length > 0 }];
+        })
+      : [];
+
   // Every drum line needs a drum: fill empty lines with the best-ranked suitable drum for their length.
   useEffect(() => {
     if (mode !== 'MANUAL' || readOnly || !evaluationComplete || busy || fetchFailureKind) return;
@@ -633,13 +651,14 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
       const cuttingM = Number(row.cuttingLengthM);
       if (!(cuttingM > 0)) return row;
       const pack = candidatesByLength[cuttingM];
-      const best = pack?.suitable.find((c) => drumMatchesDimensions(c.drum, dimensionFilter)) ?? pack?.suitable[0];
+      const holding = pack?.suitable.filter((c) => holdsWithTolerance(c, cuttingM)) ?? [];
+      const best = holding.find((c) => drumMatchesDimensions(c.drum, dimensionFilter)) ?? holding[0];
       if (!best) return row;
       changed = true;
       return { ...row, drumCode: best.drum.drumCode };
     });
     if (changed && !rowsMovedOn(rows)) onRowsChangeRef.current(next);
-  }, [mode, readOnly, evaluationComplete, busy, fetchFailureKind, candidatesByLength, rows, dimensionFilter]);
+  }, [mode, readOnly, evaluationComplete, busy, fetchFailureKind, candidatesByLength, rows, dimensionFilter, autoTol]);
 
   // Manual plan validation — refs for parent callbacks to avoid effect loops.
   useEffect(() => {
@@ -1339,6 +1358,12 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
           );
         }}
       />
+      {noDrumForTolerance.map((n) => (
+        <p key={n.id} className="border border-accent-500 bg-white px-3 py-2 text-[12px] font-semibold text-accent-700" role="alert" data-testid="drum-none-holds-tolerance">
+          Drum line {n.line}: no drum holds {n.neededM.toLocaleString('en-US')} m ({n.cuttingM.toLocaleString('en-US')} m + {autoTol} %), so none was chosen. Split the length on more drums.
+          {n.holdsLengthOnly && ' The drums in the list hold the length without the tolerance, and Costing will not accept them.'}
+        </p>
+      ))}
 
       {mode === 'MANUAL' && !compact && (
         <div className="space-y-2">

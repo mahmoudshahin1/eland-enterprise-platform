@@ -269,6 +269,36 @@ describe('R13-6 cutting row (one cable)', { skip }, () => {
     await page.unmount();
   });
 
+  it('a saved drum that holds the length only stays and Done writes nothing; typing the length again takes one that holds the tolerance', async () => {
+    // Saved before the rule: 1800 m on a drum that holds 1800 m, though +2 % needs 1836 m.
+    const saved = line({
+      requestedLengthMeters: 1800,
+      cableTolerancePercent: 2,
+      drumSchedule: { cableTolerancePercent: 2, source: 'MANUAL', rows: [{ drumCode: 'EWD630', noOfDrums: 1, cuttingLengthM: 1800, drumTolerancePercent: 2 }] },
+    });
+    lines = [saved];
+    const candidate = (code: string, usableM: number) => ({ drum: drum(code, 800), capacity: { maximumUsableLengthMeters: usableM }, evaluationStatus: 'SUITABLE', lengthUtilizationPercent: 90, loadUtilizationPercent: 50 });
+    answer = (call) => (call.url.includes('/drums/candidates') ? { body: { suitable: [candidate('EWD630', 1800), candidate('EWD800', 2000)], incomplete: [], unsuitable: [] } } : undefined);
+    calls.length = 0;
+    let closed = 0;
+    const open = await mount(<TechQuoteCuttingRow {...props({ line: saved, onRequestClose: () => (closed += 1) })} />);
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    await open.click(open.byTestId('techquote-save-cutting'));
+    assert.equal(patches().length, 0, 'opening and Done writes nothing');
+    assert.equal(closed, 1);
+    await open.unmount();
+
+    const edit = await mount(<TechQuoteCuttingRow {...props({ line: saved })} />);
+    await edit.type(cutInputs(edit.host)[0], '1700');
+    await edit.type(cutInputs(edit.host)[0], '1800');
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    await edit.click(edit.byTestId('techquote-save-cutting'));
+    const body = patches().at(-1)!.body as { drumSchedule: { rows: Array<{ drumCode: string; cuttingLengthM: number }> } };
+    assert.deepEqual(body.drumSchedule.rows.map((r) => [r.drumCode, r.cuttingLengthM]), [['EWD800', 1800]]);
+    answer = () => undefined;
+    await edit.unmount();
+  });
+
   it('a saved change by someone else shows in an unchanged row, and never overwrites an edited one', async () => {
     const Host: React.FC = () => {
       const [l, setL] = useState(line());

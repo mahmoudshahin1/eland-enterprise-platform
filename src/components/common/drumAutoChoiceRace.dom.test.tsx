@@ -15,6 +15,89 @@ const drum = { id: 'd1', drumCode: 'D1', description: 'Drum 1', flange: 800, bar
 const answer = { suitable: [{ drum, capacity: { maximumUsableLengthMeters: 500 }, evaluationStatus: 'SUITABLE', lengthUtilizationPercent: 2, loadUtilizationPercent: 2 }], incomplete: [], unsuitable: [] };
 const start: DrumScheduleRow[] = [{ id: 'r1', drumCode: '', noOfDrums: 2, cuttingLengthM: '10', drumTolerancePercent: '0' }];
 
+/** Two drums of which the first holds 1,800 m exactly and the second 2,000 m. */
+const holding = (code: string, usableM: number) => ({
+  drum: { ...drum, id: code, drumCode: code },
+  capacity: { maximumUsableLengthMeters: usableM },
+  evaluationStatus: 'SUITABLE',
+  lengthUtilizationPercent: 90,
+  loadUtilizationPercent: 2,
+});
+
+describe('cutting window: a hand-typed length and the line tolerance', { skip }, () => {
+  let env: ReturnType<typeof installDom> | null = null;
+  let ui: Awaited<ReturnType<typeof mount>> | null = null;
+  afterEach(async () => {
+    await ui?.unmount();
+    env?.restore();
+    env = null;
+    ui = null;
+  });
+
+  const run = async (opts: { drums: ReturnType<typeof holding>[]; tolerance?: number; drumCode?: string }) => {
+    env = installDom(user, (call) =>
+      call.url.includes('/drums/candidates') ? { body: { suitable: opts.drums, incomplete: [], unsuitable: [] } } : { body: {} }
+    );
+    const writes: DrumScheduleRow[][] = [];
+    const Host: React.FC = () => {
+      const [rows, setRows] = React.useState<DrumScheduleRow[]>([{ id: 'r1', drumCode: opts.drumCode ?? '', noOfDrums: 1, cuttingLengthM: '1800', drumTolerancePercent: '0' }]);
+      return (
+        <DrumSelectionWorkflowPanel
+          cableCode="C"
+          cableDescription="Cable"
+          cableDiameterMm={30}
+          approxWeightKgKm={1000}
+          drums={[]}
+          jwtToken="tok"
+          rows={rows}
+          cableTolerancePercent="2"
+          onCableToleranceChange={() => undefined}
+          onRowsChange={(next) => {
+            writes.push(next);
+            setRows(next);
+          }}
+          onPlanValidityChange={() => undefined}
+          error={null}
+          compact
+          headerless
+          {...(opts.tolerance != null ? { automaticTolerancePercent: opts.tolerance } : {})}
+        />
+      );
+    };
+    ui = await mount(<Host />, '/');
+    const { act } = await import('react');
+    await act(async () => new Promise((r) => setTimeout(r, 100)));
+    return writes;
+  };
+  const notes = () => ui!.all('[data-testid="drum-none-holds-tolerance"]');
+
+  it('1,800 m at +2 % takes a drum that holds 1,836 m, not the one that holds 1,800 m', async () => {
+    const writes = await run({ drums: [holding('D1800', 1800), holding('D2000', 2000)], tolerance: 2 });
+    assert.equal(writes.at(-1)?.[0].drumCode, 'D2000');
+    assert.equal(notes().length, 0);
+  });
+
+  it('with no automatic tolerance (the customer\'s window) the drum that holds the length is taken, as before', async () => {
+    const writes = await run({ drums: [holding('D1800', 1800), holding('D2000', 2000)] });
+    assert.equal(writes.at(-1)?.[0].drumCode, 'D1800');
+    assert.equal(notes().length, 0);
+  });
+
+  it('says so and chooses nothing when no drum holds the length with the tolerance', async () => {
+    const writes = await run({ drums: [holding('D1800', 1800), holding('D1835', 1835)], tolerance: 2 });
+    assert.ok(writes.every((w) => !w[0].drumCode), 'no short drum is chosen');
+    assert.equal(notes().length, 1);
+    assert.match(notes()[0].textContent ?? '', /Drum line 1: no drum holds 1,836 m \(1,800 m \+ 2 %\), so none was chosen/);
+    assert.match(notes()[0].textContent ?? '', /Costing will not accept them/);
+  });
+
+  it('keeps a drum already on the line, though it holds the length only', async () => {
+    const writes = await run({ drums: [holding('D1800', 1800), holding('D2000', 2000)], tolerance: 2, drumCode: 'D1800' });
+    assert.ok(writes.every((w) => w[0].drumCode === 'D1800'), JSON.stringify(writes));
+    assert.equal(notes().length, 0);
+  });
+});
+
 describe('cutting window: the automatic drum choice and typing', { skip }, () => {
   let env: ReturnType<typeof installDom> | null = null;
   let ui: Awaited<ReturnType<typeof mount>> | null = null;

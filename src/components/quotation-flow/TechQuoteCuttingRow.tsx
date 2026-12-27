@@ -281,7 +281,9 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       setError('Enter the required length first.');
       return;
     }
-    if (awaitingAutomatic.current && !hasCompleteRow(rowsRef.current) && engineering.diameterMm > 0 && engineering.weightKgPerKm > 0) {
+    // A length typed by hand with no drum yet is the engineer's line, not the automatic choice still working: it says "choose a drum".
+    const typed = rowsRef.current.some((r) => Number(r.cuttingLengthM) > 0);
+    if (awaitingAutomatic.current && !typed && !hasCompleteRow(rowsRef.current) && engineering.diameterMm > 0 && engineering.weightKgPerKm > 0) {
       setError('The drums are still being chosen automatically. Press Done again in a moment, or set a drum by hand.');
       return;
     }
