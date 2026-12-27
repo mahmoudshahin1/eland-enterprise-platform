@@ -54,7 +54,7 @@ export const DayAttention: React.FC<{ items: Array<AttentionItem & { onPick?: ()
               <span className="eq-attn-title">{a.label}</span>
               <span className="block text-[15px] text-muted">{a.detail}</span>
             </span>
-            <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : undefined}>
+            <span className="eq-chip tabular-nums" data-tone={a.tone === 'critical' ? 'late' : a.tone === 'warning' ? 'near' : a.key === 'sales' ? 'returned' : undefined}>
               {a.tone === 'warning' ? '● ' : ''}{a.count}
             </span>
           </button>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, BarChart3, Check, Clock, FileText, User, Users, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, BarChart3, Check, Clock, User, Users, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import type { OfficeListKey } from '../../../domain/dashboardStates';
 import { formatElapsed, workingDaysOfLimit } from '../../../domain/elapsedFormat';
@@ -28,7 +28,7 @@ const MineRow: React.FC<{ row: DashboardWorkRow; onOpen: (inquiryId: string) => 
   const tone = row.late ? 'late' : row.dueWorkingDays - row.workingDays <= 1 ? 'near' : 'ok';
   return (
     <li className="eq-row eq-mine max-sm:!flex-wrap" data-tone={tone === 'near' ? 'warn' : tone} data-testid="work-row">
-      <span className="eq-icotile" aria-hidden><FileText className="h-[18px] w-[18px]" /></span>
+      <span className="eq-icotile" aria-hidden><NavIcon name="doc" /></span>
       <div className="min-w-0 flex-1">
         <button type="button" className="dl-link eq-row-no" onClick={() => onOpen(row.inquiryId)}>
           {row.number}{row.versionNo > 1 ? ` V${row.versionNo}` : ''}

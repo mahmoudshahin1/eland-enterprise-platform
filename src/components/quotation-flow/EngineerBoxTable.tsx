@@ -119,7 +119,7 @@ export const EngineerBoxTable: React.FC<{
                     <td className="text-left" data-row-click="ignore">
                       <span className="inline-flex items-center justify-end gap-1.5 max-md:w-full max-md:[&>button]:flex-1 max-md:[&>button]:justify-center">
                         {canTake ? (
-                          <button type="button" className="eq-btn2 !min-h-[34px] whitespace-nowrap !border-transparent !bg-tint" disabled={take.takingId !== null} title={`Take ${name}`} aria-label={`Take ${name}`} onClick={() => take.onTake(row)}>
+                          <button type="button" className="eq-btn2 !min-h-[34px] max-md:!min-h-[44px] whitespace-nowrap !border-transparent !bg-tint" disabled={take.takingId !== null} title={`Take ${name}`} aria-label={`Take ${name}`} onClick={() => take.onTake(row)}>
                             <Check className="h-4 w-4" aria-hidden /> {take.takingId === row.inquiryId ? 'Taking…' : 'Take'}
                           </button>
                         ) : (

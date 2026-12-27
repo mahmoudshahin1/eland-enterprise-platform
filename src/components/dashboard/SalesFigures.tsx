@@ -3,8 +3,8 @@
  * (R13-15) show the same blocks. Every card, bar and part opens the Sales list filtered to what it counts (item 31).
  */
 import React from 'react';
+import { NavIcon } from '../layout/navIcons';
 import { useNavigate } from 'react-router-dom';
-import { FileText } from 'lucide-react';
 import { formatElapsed } from '../../domain/elapsedFormat';
 import { quotationFlowLinks } from '../../services/quotationFlowApiService';
 import type { SalesDashboard as SalesDashboardData, SalesWhereNow } from '../../services/technicalOfficeDashboardApiService';
@@ -146,7 +146,7 @@ export const SalesOldest: React.FC<{ d: SalesDashboardData; elapsed?: boolean }>
         {d.oldest.map((o) => (
           <Row key={o.inquiryId} tone={o.late ? 'late' : o.whereNow === SALES_WHERE_NOW_LABEL.RETURNED ? 'returned' : 'info'} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
             <span className="eq-icotile" aria-hidden>
-              <FileText className="h-[18px] w-[18px]" />
+              <NavIcon name="doc" />
             </span>
             <span className="min-w-0 flex-1 basis-[200px]">
               <RowNumber onClick={() => navigate(quotationFlowLinks.sales(o.inquiryId))}>{o.number}</RowNumber>

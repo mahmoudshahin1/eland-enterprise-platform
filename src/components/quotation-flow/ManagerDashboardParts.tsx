@@ -77,7 +77,7 @@ export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: Ov
           <h3 className="text-[16px] font-semibold text-ink">{title ?? `Regions: Sales quotations ${words}`}</h3>
         </header>
         <div className="overflow-x-auto">
-          <table className={`w-full ${part ? 'text-[14px] [&_thead]:bg-brand-surface [&_td]:py-2.5' : 'text-[12px]'}`}>
+          <table className={`eq-stack-phone eq-stack-plain w-full ${part ? 'text-[14px] [&_thead]:bg-brand-surface [&_td]:py-2.5' : 'text-[12px]'}`}>
             <thead>
               <tr className="text-left text-slate-600">
                 <th className="px-4 py-1.5 font-normal">Region</th>
@@ -102,13 +102,13 @@ export const RegionProgressPanel: React.FC<{ regions: RegionProgress; period: Ov
                       <span className="text-ink">{row.label}</span>
                     )}
                   </td>
-                  <td className={NUM}>{row.received}</td>
-                  <td className={NUM}>{row.openNow}</td>
-                  <td className={NUM}>{row.inBox}</td>
-                  <td className={NUM}>{row.working}</td>
-                  <td className={NUM}>{row.finished}</td>
-                  <td className={NUM}>{row.released}</td>
-                  <td className="px-4 py-1.5 text-right tabular-nums">{percentText(row.onTimePct)}</td>
+                  <td className={NUM} data-label="Received">{row.received}</td>
+                  <td className={NUM} data-label="Open now">{row.openNow}</td>
+                  <td className={NUM} data-label="In the box">{row.inBox}</td>
+                  <td className={NUM} data-label={part ? 'In progress or on hold' : 'In progress'}>{row.working}</td>
+                  <td className={NUM} data-label="Finished">{row.finished}</td>
+                  <td className={NUM} data-label="Released">{row.released}</td>
+                  <td className="px-4 py-1.5 text-right tabular-nums" data-label="On time">{percentText(row.onTimePct)}</td>
                 </tr>
               ))}
             </tbody>

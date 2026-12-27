@@ -3,7 +3,7 @@
  * balance and the team comparison. Numbers come from the server; nothing is worked out here but their wording.
  */
 import React from 'react';
-import { AlertTriangle, Clock, FileText, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Clock, type LucideIcon } from 'lucide-react';
 import { TECHNICAL_OFFICE_DUE_WORKING_DAYS } from '../../domain/quotationFlow';
 import type { FollowUpLoadRow, FollowUpPage } from '../../services/technicalOfficeDashboardApiService';
 import { NavIcon } from '../layout/navIcons';
@@ -60,7 +60,7 @@ export const OldestOpen: React.FC<{ page: FollowUpPage; onOpenQuotation: (inquir
           const tone = o.late ? 'late' : TECHNICAL_OFFICE_DUE_WORKING_DAYS - o.days <= 1 ? 'near' : 'ok';
           return (
             <li key={o.inquiryId} className="eq-row eq-mine dl-row-stack" data-tone={tone === 'near' ? 'warn' : tone}>
-              <span className="eq-icotile" aria-hidden><FileText className="h-[18px] w-[18px]" /></span>
+              <span className="eq-icotile" aria-hidden><NavIcon name="doc" /></span>
               <div className="min-w-0 flex-1">
                 <button type="button" className="dl-link eq-row-no" onClick={() => onOpenQuotation(o.inquiryId)}>{o.number}</button>
                 <p className="truncate text-[15px] text-muted">
@@ -69,7 +69,7 @@ export const OldestOpen: React.FC<{ page: FollowUpPage; onOpenQuotation: (inquir
                 </p>
               </div>
               <span className="eq-chip tabular-nums" data-tone={tone} title={`${o.days} of ${TECHNICAL_OFFICE_DUE_WORKING_DAYS} working days`}>
-                {tone === 'near' ? '● ' : ''}{o.days.toFixed(1)} d
+                {o.late ? 'Late · ' : tone === 'near' ? '● ' : ''}{o.days.toFixed(1)} d
               </span>
             </li>
           );
@@ -119,7 +119,7 @@ export const OutputSection: React.FC<{ page: FollowUpPage; onOpenToday?: () => v
   );
   return (
     <LookPanel title="Output" sub="Finished rounds: released, returned to Sales or rejected. Only today has a list." testId="follow-output">
-      <div className="overflow-x-auto">
+      <div className="eq-edge-table overflow-x-auto">
         <table className="dl-table eq-stack-phone eq-stack-plain">
           <thead>
             <tr>
@@ -241,7 +241,7 @@ export const LoadSection: React.FC<{ page: FollowUpPage; onOpenEngineer: (id: st
     sub={`Average open: ${page.load.averageOpen}.${page.load.next ? ` Next assignment: ${page.load.next.name} has the least open work (${page.load.next.open}).` : ''}`}
     testId="follow-load"
   >
-    <div className="overflow-x-auto">
+    <div className="eq-edge-table overflow-x-auto">
       <table className="dl-table eq-stack-phone eq-stack-plain">
         <thead>
           <tr>
@@ -298,7 +298,7 @@ export const TeamsSection: React.FC<{ page: FollowUpPage; onOpenTeam: (region: s
         </ChartFrame>
       </div>
       <LookPanel title="Teams">
-        <div className="overflow-x-auto">
+        <div className="eq-edge-table overflow-x-auto">
           <table className="dl-table eq-stack-phone eq-stack-plain">
             <thead>
               <tr>

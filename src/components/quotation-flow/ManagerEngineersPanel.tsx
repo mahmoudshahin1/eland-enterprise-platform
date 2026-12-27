@@ -36,11 +36,11 @@ const TotalsRow: React.FC<{ team: TeamOverviewRow; office?: boolean; onFollow: O
       {!flat && <span className="font-normal text-slate-600"> ({countLabel(team.engineers, 'engineer')})</span>}
     </td>
     <td className="px-2 py-1.5" />
-    <td className={NUM}>{team.open}</td>
-    <td className={NUM}>{team.finished}</td>
-    <td className={NUM}>{workingDaysText(team.avgWorkingDays)}</td>
-    <td className={NUM}>{percentText(team.onTimePct)}</td>
-    <td className={`${NUM} pr-4 ${team.late > 0 ? 'text-red-700' : ''}`}>{team.late}</td>
+    <td className={NUM} data-label="Open">{team.open}</td>
+    <td className={NUM} data-label="Finished">{team.finished}</td>
+    <td className={NUM} data-label="Avg days">{workingDaysText(team.avgWorkingDays)}</td>
+    <td className={NUM} data-label="On time">{percentText(team.onTimePct)}</td>
+    <td data-label="Late now" className={`${NUM} pr-4 ${team.late > 0 ? 'text-red-700' : ''}`}>{team.late}</td>
   </tr>
 );
 
@@ -60,7 +60,7 @@ const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string)
         </button>
         {eng.isManager && <span className="ml-1 text-[11px] text-muted">(manager)</span>}
       </td>
-      <td className="px-2 py-1.5">
+      <td className="px-2 py-1.5" data-label="Working on now">
         {eng.current.length === 0 && eng.vipOpen === 0 ? (
           <span className="text-slate-500">Nothing now</span>
         ) : (
@@ -85,15 +85,15 @@ const EngineerRow: React.FC<{ eng: EngineerOverviewRow; onEngineer: (id: string)
           </span>
         )}
       </td>
-      <td className={NUM}>
+      <td className={NUM} data-label="Open">
         <button type="button" className="text-brand-500 hover:underline" onClick={() => onEngineer(eng.id)} aria-label={`${eng.open} open: show the work of ${eng.name}`}>
           {eng.open}
         </button>
       </td>
-      <td className={NUM}>{eng.finished}</td>
-      <td className={NUM}>{workingDaysText(eng.avgWorkingDays)}</td>
-      <td className={NUM}>{percentText(eng.onTimePct)}</td>
-      <td className={`${NUM} pr-4 ${eng.late > 0 ? 'font-semibold text-red-700' : ''}`}>{eng.late}</td>
+      <td className={NUM} data-label="Finished">{eng.finished}</td>
+      <td className={NUM} data-label="Avg days">{workingDaysText(eng.avgWorkingDays)}</td>
+      <td className={NUM} data-label="On time">{percentText(eng.onTimePct)}</td>
+      <td data-label="Late now" className={`${NUM} pr-4 ${eng.late > 0 ? 'font-semibold text-red-700' : ''}`}>{eng.late}</td>
     </tr>
   );
 };
@@ -118,7 +118,7 @@ export const ManagerEngineersPanel: React.FC<{
         <h3 className={flat ? 'dl-title' : 'text-[14px] font-semibold text-ink'}>Engineers: work now and performance {words}</h3>
       </header>
       <div className="overflow-x-auto">
-        <table className={flat ? 'dl-table' : 'w-full text-[12px]'}>
+        <table className={flat ? 'dl-table eq-stack-phone eq-stack-plain' : 'eq-stack-phone eq-stack-plain w-full text-[12px]'}>
           <thead>
             <tr className="text-left text-slate-600">
               <th className="px-4 py-1.5 font-normal">Engineer</th>

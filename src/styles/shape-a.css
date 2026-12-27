@@ -415,3 +415,31 @@
   .eq-box-table :is(th, td), .eq-box-table td :is(span, button, b) { font-size: 12px; }
   .eq-box-table :is(th, td) { padding-inline: 3px; }
 }
+
+/* ── Sizes every screen shares, as the design draws them ─────────────────── */
+.eq-h1:not([class*="text-["]), .eq-dash-title { font-size: 30px; }
+main .eq-panel:not(.eq-panel .eq-panel) { border-color: transparent; }
+.eq-icotile > svg { width: 20px; height: 20px; }
+.eq-chip[data-tone="returned"] { background: var(--color-returned-tint); color: var(--color-returned); }
+@media (max-width: 767px) {
+  :root { --panel-padding: 15px; }
+  .eq-h1:not([class*="text-["]), .eq-dash-title { font-size: 22.5px; }
+  [data-ui-pilot] .dl-panel.p-5, .eq-panel.p-5 { padding: 15px; }
+  main .space-y-5 > :not(:last-child) { margin-block-end: 12px; }
+  main .grid.gap-5 { gap: 12px; }
+  .eq-btn, .eq-btn2, .eq-btn3, [data-ui-pilot] .dl-btn { min-height: 44px; }
+  /* The head of a page: the buttons take the line under the title, the blue one first and as wide as the page. */
+  .eq-head-actions { width: 100%; }
+  .eq-head-actions > .eq-btn { order: -1; flex: 1 1 100%; }
+  .eq-edge-table { margin-inline: -15px; }
+}
+@media (max-width: 639px) {
+  .eq-stack-phone td .eq-row-no { white-space: normal; overflow-wrap: anywhere; }
+  .eq-edge-table:has(.eq-stack-plain) { margin-inline: 0; }
+  [data-ui-pilot] .eq-edge-table .dl-table.eq-stack-plain :is(th, td) { padding-inline: 0; }
+}
+@media (max-width: 439px) {
+  [data-ui-pilot] .eq-edge-table .dl-table:not(.eq-stack-plain) :is(th, td) { padding-inline: 4px; }
+  [data-ui-pilot] .eq-edge-table .dl-table:not(.eq-stack-plain) :is(th, td):first-child { padding-left: 12px; }
+  [data-ui-pilot] .eq-edge-table .dl-table:not(.eq-stack-plain) :is(th, td):last-child { padding-right: 12px; }
+}

@@ -132,7 +132,7 @@ const AttentionLine: React.FC<{ item: AttentionChip }> = ({ item }) => {
         <span className={`block text-[15px] font-semibold ${item.tone === 'critical' ? 'text-late' : 'text-brand-500'}`}>{item.label}</span>
         {item.detail && <span className="block text-[13px] text-muted">{item.detail}</span>}
       </span>{' '}
-      <Badge tone={item.tone === 'critical' ? 'late' : item.tone === 'warning' ? 'near' : 'info'}>{item.count}</Badge>
+      <Badge tone={item.tone === 'critical' ? 'late' : item.tone === 'warning' ? 'near' : 'returned'}>{item.count}</Badge>
     </>
   );
   const line = 'flex w-full items-center gap-3 text-start';

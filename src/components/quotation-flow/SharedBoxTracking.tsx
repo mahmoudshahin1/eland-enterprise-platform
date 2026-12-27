@@ -30,8 +30,10 @@ export function classificationText(row: Pick<FlowListRow, 'classification' | 'cl
 export function timeInStageText(row: Pick<FlowListRow, 'timeInStage'>): string {
   const t = row.timeInStage;
   if (!t) return '—';
-  const days = Math.floor(t.clockHours / 24);
-  const hours = Math.round(t.clockHours - days * 24);
+  // Rounded once, so that 24 hours are never shown beside the days.
+  const total = Math.round(t.clockHours);
+  const days = Math.floor(total / 24);
+  const hours = total - days * 24;
   return `${Math.round(t.workingDays * 10) / 10} working d · ${days > 0 ? `${days} d ` : ''}${hours} h`;
 }
 

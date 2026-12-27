@@ -43,7 +43,7 @@ export const LookPage: React.FC<{
   const failed = [...new Set(errors.filter((e): e is string => Boolean(e)))];
   const updated = generatedAt ? `Updated ${agoText(generatedAt, nowMs)}` : loading ? 'Loading…' : 'Not loaded yet';
   const heading = home?.title ?? title;
-  const line = managerHead ? [home?.line, note && `${note}.`].filter(Boolean).join(' ') : [updated, note, home?.line].filter(Boolean).join(' · ');
+  const line = managerHead ? [home?.line, note && `${note}.`].filter(Boolean).join(' ') : [home?.line, note, updated].filter(Boolean).join(' · ');
   return (
     <PilotProvider enabled>
       <div className="dash-look space-y-5" data-testid={testId}>
@@ -53,7 +53,7 @@ export const LookPage: React.FC<{
             {heading && (home ? <h1 className="eq-dash-title" data-testid={titleTestId}>{heading}</h1> : <h2 className="eq-dash-title" data-testid={titleTestId}>{heading}</h2>)}
             <p className="eq-dash-sub" aria-live="polite">{line}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5 max-sm:w-full">
+          <div className="eq-head-actions flex flex-wrap items-center gap-2.5">
             {managerHead ? (
               <>
                 <span className="text-[15px] text-muted">{updated}</span>
