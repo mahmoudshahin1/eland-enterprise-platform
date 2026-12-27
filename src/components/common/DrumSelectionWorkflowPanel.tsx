@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CableGlyph } from '../cable-build/CableGlyph';
 import { Activity, AlertTriangle, Calculator, CheckCircle2, ChevronDown, ChevronRight, Hand, Layers, Plus, Ruler, Scale, Weight, BarChart3, Cable, Check, Package, Truck } from 'lucide-react';
 import { DashboardStatCard } from './DashboardStatCard';
 import { Button } from '../ui/Button';
@@ -48,6 +49,17 @@ import {
   summarizeDrumSchedule,
   type LineTolerance,
 } from '../../domain/drumScheduleSummary';
+
+/** In the design's cutting window the drum finder sits folded under the drum lines; elsewhere it is simply there. */
+const Fold: React.FC<{ on: boolean; summary: string; children: React.ReactNode }> = ({ on, summary, children }) =>
+  on ? (
+    <details className="text-[13px]">
+      <summary className="cursor-pointer py-1 font-semibold text-brand-500">{summary}</summary>
+      <div className="mt-2">{children}</div>
+    </details>
+  ) : (
+    <>{children}</>
+  );
 
 export type DrumSelectionMode = 'MANUAL' | 'AUTOMATIC';
 
@@ -1130,7 +1142,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
 
   const totalCheckMessage =
     totalCheck.status === 'MATCH' ? (
-      <p className="text-[12px] font-semibold text-emerald-700">
+      <p className={design ? 'text-[13px] text-muted' : 'text-[12px] font-semibold text-emerald-700'}>
         Drum schedule matches the required {totalCheck.targetM.toLocaleString()} m.
       </p>
     ) : totalCheck.status === 'SHORT' || totalCheck.status === 'OVER' ? (
@@ -1161,8 +1173,8 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   const variance = scheduleSummary.varianceM;
   const designHeader = design && (
     <>
-      <div className="!order-1 grid grid-cols-2 gap-4 sm:grid-cols-5" data-testid="drum-schedule-summary-strip">
-        <DashboardStatCard size="compact" icon={Cable} tone="done" label="Scheduled Length" value={scheduleSummary.scheduledM > 0 ? `${fmt(scheduleSummary.scheduledM, 0)} m` : '—'} subtitle={targetTotalM != null ? <span>Required {targetTotalM.toLocaleString()} m</span> : undefined} />
+      <div className="!order-1 grid grid-cols-2 gap-4 sm:grid-cols-5 [&>*]:!border-transparent [&_.eq-stat-icon]:!h-9 [&_.eq-stat-icon]:!w-9" data-testid="drum-schedule-summary-strip">
+        <DashboardStatCard size="compact" icon={CableGlyph} tone="done" label="Scheduled Length" value={scheduleSummary.scheduledM > 0 ? `${fmt(scheduleSummary.scheduledM, 0)} m` : '—'} subtitle={targetTotalM != null ? <span>Required {targetTotalM.toLocaleString()} m</span> : undefined} />
         <DashboardStatCard size="compact" icon={Package} tone="done" label="Total Drums" value={scheduleSummary.totalDrums > 0 ? String(scheduleSummary.totalDrums) : '—'} />
         <DashboardStatCard
           size="compact"
@@ -1383,6 +1395,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         </div>
       )}
       <DrumCuttingScheduleTable
+        design={Boolean(design)}
         maxPieceM={maxPieceM}
         rows={rows}
         drums={drums}
@@ -1429,6 +1442,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
       />
 
       {mode === 'MANUAL' && !compact && (
+        <Fold on={Boolean(design)} summary="Suitable drums and filters">
         <div className="space-y-2">
           <div className="rounded-panel border border-slate-200 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -1773,6 +1787,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
             </div>
           )}
         </div>
+        </Fold>
       )}
 
       {mode === 'AUTOMATIC' && (

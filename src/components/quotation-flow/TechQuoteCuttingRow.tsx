@@ -383,7 +383,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       )}
 
       {/* The panel fills this grid; the required length is the first field of its row and stays mounted when the panel starts again. */}
-      <div className="grid grid-cols-3 gap-4 [&>div.contents>*]:order-3 [&>div.contents>*]:col-span-3 [&>div.contents>*]:min-w-0">
+      <div className="grid grid-cols-3 gap-4 md:grid-cols-[repeat(3,minmax(0,272px))_1fr] [&>div.contents>*]:order-3 [&>div.contents>*]:col-span-3 md:[&>div.contents>*]:col-span-4 [&>div.contents>*]:min-w-0">
         <label className="!order-2 !col-span-1 !col-start-1 block text-[13px]">
             <span className="font-semibold text-ink">Required length (m)</span>
             <input
