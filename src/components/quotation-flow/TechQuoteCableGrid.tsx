@@ -10,6 +10,7 @@ import {
   formatMetres,
   lineDrumCount,
   scheduleTotalM,
+  tdsProgress,
 } from './TechQuoteHelpers';
 import { TechQuoteMoveHandle, useLineMove } from './TechQuoteLineMove';
 import { TechQuoteToleranceCell } from './TechQuoteToleranceCell';
@@ -71,6 +72,8 @@ export interface TechQuoteCableGridProps {
   onRemoveTds: (line: TechnicalLine) => void;
   /** R13-14.3: opens the approved TDS of the line's cable version. */
   onOpenApprovedTds?: (line: TechnicalLine) => void;
+  /** Opens the Cable Master sheet of a chosen cable that has no file of its own. */
+  onOpenCableTds?: (materialNumber: string) => void;
   /** Costing-only Technical Sheet / BOM file (hidden from Sales & Customers). */
   onUploadTechSheet?: (line: TechnicalLine, file: File) => void;
   onDownloadTechSheet?: (line: TechnicalLine) => void;
@@ -142,6 +145,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   onDownloadTds,
   onRemoveTds,
   onOpenApprovedTds,
+  onOpenCableTds,
   onUploadTechSheet,
   onDownloadTechSheet,
   onRemoveTechSheet,
@@ -301,7 +305,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   </td>
                   <td data-label="TDS & Tech Sheet" className="min-w-[130px] max-[1700px]:min-w-0">
                     <div className="space-y-1.5">
-                      <TechQuoteTdsStatus line={line} onOpenApproved={onOpenApprovedTds} />
+                      <TechQuoteTdsStatus line={line} onOpenApproved={onOpenApprovedTds} onOpenSheet={onOpenCableTds} />
                       {line.technicalSheet && (
                         <div className="space-y-0.5 border-t border-slate-200 pt-1">
                           <span className="inline-flex items-center rounded-chip bg-tint px-2.5 py-0.5 text-[12px] font-semibold text-brand-500" title="Visible to Technical Office and Costing only (hidden from Sales)">
@@ -379,7 +383,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
             <td className="tabular-nums">{formatMetres(lines.reduce((sum, l) => sum + (Number(l.requestedLengthMeters) || 0), 0))}</td>
             <td />
             <td className="tabular-nums">{lines.reduce((sum, l) => sum + (l.drumSchedule?.rows?.length ? lineDrumCount(l) : 0), 0)} drums</td>
-            <td className="whitespace-nowrap tabular-nums">TDS {lines.filter((l) => l.technicalOffer || l.approvedTds).length} of {lines.length}</td>
+            <td className="whitespace-nowrap tabular-nums">TDS {tdsProgress(lines).done} of {lines.length}</td>
             <td />
           </tr>
         </tfoot>

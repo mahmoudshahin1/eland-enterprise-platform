@@ -95,13 +95,28 @@ export interface TdsProgress {
   done: number;
   total: number;
   complete: boolean;
+  /** Of `done`, the cables covered only by the Cable Master sheet: not a technical offer for an approved Urgent Issue. */
+  sheetOnly?: number;
 }
 
-/** How many cables have a technical offer (TDS), uploaded or approved for their cable version. Shown only: a TDS is optional. */
-export function tdsProgress(lines: Array<Pick<TechnicalLine, 'technicalOffer' | 'approvedTds'>>): TdsProgress {
+type TdsLine = Pick<TechnicalLine, 'technicalOffer' | 'approvedTds'> & Partial<Pick<TechnicalLine, 'materialNumber' | 'masterState' | 'cableVersion' | 'approvedTdsNote'>>;
+
+/**
+ * The cable whose Cable Master sheet is this line's TDS, or null. It is the sheet Sales and the customer get for a chosen cable
+ * with no file of its own. A cable still waiting for the master, or a line on an earlier cable version, has none.
+ */
+export function masterSheetOf(line: TdsLine): string | null {
+  if (line.technicalOffer || line.approvedTds || line.approvedTdsNote || line.masterState) return null;
+  if (line.cableVersion && !line.cableVersion.isLatest) return null;
+  return line.materialNumber || null;
+}
+
+/** How many cables have a TDS: uploaded, approved for their cable version, or the Cable Master sheet. Shown only: a TDS is optional. */
+export function tdsProgress(lines: TdsLine[]): TdsProgress {
   const total = lines.length;
-  const done = lines.filter((l) => Boolean(l.technicalOffer || l.approvedTds)).length;
-  return { done, total, complete: total > 0 && done === total };
+  const done = lines.filter((l) => Boolean(l.technicalOffer || l.approvedTds || masterSheetOf(l))).length;
+  const sheetOnly = lines.filter((l) => masterSheetOf(l)).length;
+  return { done, total, complete: total > 0 && done === total, ...(sheetOnly ? { sheetOnly } : {}) };
 }
 
 /** Why Release waits, or null. A missing technical offer (TDS) never holds it (owner decision, 24 Dec): see missingTdsNote. */
@@ -111,7 +126,8 @@ export function releaseBlockedReason(progress: TdsProgress): string | null {
 
 /** What the release says about cables without a technical offer (TDS), or null when every cable has one. */
 export function missingTdsNote(progress: TdsProgress, urgentApproved = false): string | null {
-  const missing = progress.total - progress.done;
+  // Issue of an approved Urgent quotation wants an uploaded or approved file, so there the Cable Master sheet does not count.
+  const missing = progress.total - progress.done + (urgentApproved ? (progress.sheetOnly ?? 0) : 0);
   if (missing <= 0) return null;
   const note = `No technical offer (TDS) on ${missing} of ${progress.total} cables. You can release without it.`;
   // Issue keeps its own rule on an approved Urgent quotation (issueMissingUploadedTds).

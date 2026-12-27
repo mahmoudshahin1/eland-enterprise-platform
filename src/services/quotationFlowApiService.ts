@@ -1157,6 +1157,7 @@ export const quotationFlowApi = {
     download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-offer/${id(file.id)}`, file.fileName),
   downloadApprovedTds: (token: string, inquiryId: string, lineId: string, tds: ApprovedTdsSummary) =>
     download(token, `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/approved-tds`, tds.fileName),
+  downloadCableTds: (token: string, materialNumber: string) => download(token, `/api/cables/${id(materialNumber)}/tds.pdf`, `TDS-${materialNumber}.pdf`),
   uploadTechnicalSheet: async (token: string, inquiryId: string, lineId: string, file: File) =>
     httpClient.post<TechnicalQuotation>(
       `${BASE}/quotations/${id(inquiryId)}/technical/lines/${id(lineId)}/technical-sheet`,

@@ -267,6 +267,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           const tds = line.approvedTds;
           if (tds) download(() => quotationFlowApi.downloadApprovedTds(token, detail.inquiryId, line.id, tds));
         }}
+        onOpenCableTds={(materialNumber) => download(() => quotationFlowApi.downloadCableTds(token, materialNumber))}
         onUploadTechSheet={(line, file) =>
           void lineOp(
             line,

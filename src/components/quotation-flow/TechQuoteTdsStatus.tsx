@@ -1,15 +1,17 @@
 /**
  * What one cable has as its TDS: the engineer's upload, the approved TDS of its cable version (R13-14.3, with Open, who and when),
- * or neither. The server decides which counts; this only shows it.
+ * the Cable Master's own sheet for a chosen cable with neither, or nothing. The server decides which counts; this only shows it.
  */
 import React from 'react';
 import { cairoDateTime } from '../../domain/cairoDateTime';
 import type { TechnicalLine } from '../../services/quotationFlowApiService';
+import { masterSheetOf } from './TechQuoteHelpers';
 
 const OK_BADGE = 'inline-flex items-center rounded-chip bg-success-50 px-2.5 py-0.5 text-[12px] font-semibold text-success-600';
 
-export const TechQuoteTdsStatus: React.FC<{ line: TechnicalLine; onOpenApproved?: (line: TechnicalLine) => void }> = ({ line, onOpenApproved }) => {
+export const TechQuoteTdsStatus: React.FC<{ line: TechnicalLine; onOpenApproved?: (line: TechnicalLine) => void; onOpenSheet?: (materialNumber: string) => void }> = ({ line, onOpenApproved, onOpenSheet }) => {
   const { technicalOffer: upload, approvedTds: approved, approvedTdsNote: note } = line;
+  const sheetOf = masterSheetOf(line);
   return (
     <div className="space-y-1.5">
       {upload && (
@@ -37,7 +39,17 @@ export const TechQuoteTdsStatus: React.FC<{ line: TechnicalLine; onOpenApproved?
           {upload && <div className="text-[12px] text-slate-500">The uploaded file is used.</div>}
         </div>
       )}
-      {!upload && !approved && (
+      {sheetOf && (
+        <div className="max-w-[170px] space-y-0.5" data-testid="techquote-master-tds">
+          <span className={OK_BADGE}>TDS from Cable Master</span>
+          {onOpenSheet && (
+            <button type="button" className="block text-[12px] font-semibold text-brand-500 hover:underline" aria-label={`Open the Cable Master TDS of line ${line.lineNumber}`} onClick={() => onOpenSheet(sheetOf)}>
+              Open
+            </button>
+          )}
+        </div>
+      )}
+      {!upload && !approved && !sheetOf && (
         <span className="inline-flex items-center rounded-chip bg-near-tint px-2.5 py-0.5 text-[12px] font-semibold text-near">TDS Missing</span>
       )}
       {!approved && note && (

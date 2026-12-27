@@ -126,7 +126,7 @@ describe('TechQuote helpers: drums against the required length', () => {
 
 describe('TechQuote helpers: release and decisions', () => {
   it('counts TDS files; a missing one is said and never holds the release, a quotation without cables does', () => {
-    const p = tdsProgress([line(), line({ id: 'l2', technicalOffer: { id: 'a', fileName: 'tds.pdf' } })]);
+    const p = tdsProgress([line({ materialNumber: null }), line({ id: 'l2', technicalOffer: { id: 'a', fileName: 'tds.pdf' } })]);
     assert.deepEqual(p, { done: 1, total: 2, complete: false });
     assert.equal(releaseBlockedReason(p), null);
     assert.equal(missingTdsNote(p), 'No technical offer (TDS) on 1 of 2 cables. You can release without it.');
