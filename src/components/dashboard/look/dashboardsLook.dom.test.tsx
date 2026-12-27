@@ -150,20 +150,20 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
     assert.ok(!/draft|pipeline|target/i.test(page.byTestId('needs-you-now').textContent + page.byTestId('days-grid').textContent!), 'nothing of Sales alone');
   });
 
-  it('Technical Office manager: Assign and Reassign open the same dialog as before and assign with the same request', async () => {
+  it('Technical Office manager: Assign and Reassign open the window of Incoming and assign with the same request', async () => {
     const page = await start(officeScreen, true);
     await page.click(page.button('Assign', page.byTestId('needs-in_box')));
-    await page.waitFor(() => page.all('select option').some((o) => o.textContent?.includes('Hana Engineer')), 'the engineers');
-    const picker = page.all('select').find((x) => x.textContent?.includes('Hana Engineer')) as HTMLSelectElement;
-    await page.change(picker, 'e2');
-    const dialog = picker.closest('[role="dialog"]') as HTMLElement;
-    await page.click(page.button(/^Assign/, dialog));
+    await page.waitFor(() => Boolean(page.host.ownerDocument.querySelector('[data-testid="assign-engineer-choice"] input[value="e2"]')), 'the engineers');
+    const choice = page.host.ownerDocument.querySelector('[data-testid="assign-engineer-choice"] input[value="e2"]') as HTMLInputElement;
+    await page.click(choice);
+    const dialog = choice.closest('[role="dialog"]') as HTMLElement;
+    await page.click(dialog.querySelector('[data-testid="assign-confirm"]') as HTMLElement);
     await page.waitFor(() => env!.calls.some((c) => c.method === 'POST'), 'the request');
     const post = env!.calls.find((c) => c.method === 'POST')!;
     assert.match(post.url, /\/quotations\/inq-2\/actions$/);
     assert.equal((post.body as { action: string }).action, 'assign');
     assert.equal((post.body as { targetUserId: string }).targetUserId, 'e2');
-    await page.waitFor(() => page.text().includes('Q26-00002 is assigned.'), 'the notice');
+    await page.waitFor(() => page.host.ownerDocument.body.textContent!.includes('Q26-00002 is assigned to Hana Engineer'), 'the notice');
     assert.ok(page.button('Reassign', page.byTestId('needs-late')), 'work someone has reads Reassign');
   });
 

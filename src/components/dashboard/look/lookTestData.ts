@@ -19,7 +19,8 @@ const counts = (sales: number, vip = 0) => ({ sales, vip, total: sales + vip });
 const summary = {
   generatedAt: NOW,
   cards: { open: counts(5, 2), unassigned: counts(2, 1), in_progress: counts(2, 1), on_hold: counts(1), at_procurement: counts(1), near_limit: counts(1), late: counts(1, 1), done_today: counts(1), released_week: counts(4), released_month: counts(9) },
-  engineers: [],
+  // Who the assign window offers.
+  engineers: [{ id: 'e2', name: 'Hana Engineer', teamName: 'Local', marketRegion: 'LOCAL', isManager: false, open: 0, late: 0 }],
 };
 const figures = (finished: number) => ({ finished, released: finished, avgWorkingDays: finished ? 1.5 : null, onTimePct: finished ? 50 : null });
 const overview = {

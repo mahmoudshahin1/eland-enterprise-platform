@@ -9,6 +9,7 @@ import {
   quotationFlowApi,
   quotationFlowLinks,
   type FlowListQuery,
+  type FlowPage,
   type FlowListRow,
   type TechnicalOfficeFilterOptions,
 } from '../../services/quotationFlowApiService';
@@ -114,8 +115,9 @@ export const SharedBoxTracking: React.FC<{ unfolded?: boolean }> = ({ unfolded }
   const rows = list.data?.rows ?? [];
   // The other tab's count, so both carry one (its first row is all that is read).
   const otherView: SharedBoxView = view === 'shared' ? 'tracking' : 'shared';
+  // Only the page of its own draws both counts.
   const other = useFlowPage(
-    (page) => quotationFlowApi.technicalOfficeList(token, { ...sharedBoxQuery(otherView, NO_FILTERS), page, pageSize: 1 }),
+    (page) => (unfolded ? quotationFlowApi.technicalOfficeList(token, { ...sharedBoxQuery(otherView, NO_FILTERS), page, pageSize: 1 }) : Promise.resolve(null as unknown as FlowPage)),
     [otherView, token]
   );
   const countOf = (id: SharedBoxView) => (id === view ? list.data?.total : other.data?.total);
