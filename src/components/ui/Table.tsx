@@ -22,6 +22,9 @@ export const Table: React.FC<{ children: React.ReactNode; className?: string; mi
   </div>
 );
 
+/** On a phone each row is a card of "name: value" lines; give every cell a `data-label`. */
+export const TABLE_PHONE_ROWS = 'eq-stack-phone max-sm:[&_table]:!block max-sm:[&_table]:!min-w-0 max-sm:[&_td]:!px-1 max-sm:[&_td]:!h-auto max-sm:[&_td]:!whitespace-normal';
+
 export const THead: React.FC<{ children: React.ReactNode }> = ({ children }) => <thead>{children}</thead>;
 
 export const TBody: React.FC<{ children: React.ReactNode }> = ({ children }) => <tbody>{children}</tbody>;

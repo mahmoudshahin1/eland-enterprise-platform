@@ -15,6 +15,7 @@ import { CustomerPageHero } from './CustomerPageHero';
 import { CUSTOMER_HOME_PATH, customerInquiryDetailPath } from '../../app/shellRoutes';
 import { exportRowsToExcel } from '../../utils/exportRowsToExcel';
 import { SalesOrderFormPanel } from '../common/SalesOrderFormPanel';
+import { TABLE_PHONE_ROWS } from '../ui/Table';
 import { Badge, Button, Card, Table, TBody, Tabs, Td, Th, THead, Tr } from '../ui';
 import { customerOrderProgress, customerOrderStatusLabel, type CustomerOrdersTab } from './customerOrdersModel';
 import { customerOrderLook, day, itemsSummary, lineCountLabel, money, num } from './customerOrderFormat';
@@ -191,7 +192,7 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
           <Card>
             <div className="flex flex-wrap items-center gap-2">
               <input
-                className="eq-input w-full flex-1 sm:w-auto sm:min-w-[240px]"
+                className="eq-input w-full flex-1 max-sm:basis-full sm:w-auto sm:min-w-[240px]"
                 placeholder="Search by SO #, date, inquiry or project"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
@@ -214,7 +215,7 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
               </p>
             </Card>
           ) : (
-            <Table raised minWidth={1000}>
+            <Table raised minWidth={1000} className={TABLE_PHONE_ROWS}>
               <THead>
                 <tr>
                   <Th>Sales order #</Th>
@@ -232,12 +233,12 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                   const look = customerOrderLook(o);
                   return (
                     <Tr key={o.id} tone={look.row} className={selected?.id === o.id ? 'outline outline-2 outline-brand-500' : ''}>
-                      <Td>
+                      <Td data-label="Sales order #">
                         <button type="button" className="eq-row-no hover:underline" onClick={() => setSelectedId(o.id)}>
                           {o.salesOrderNumber}
                         </button>
                       </Td>
-                      <Td className="break-words">
+                      <Td data-label="Project · inquiry" className="break-words">
                         {o.projectName ? <span className="block">{o.projectName}</span> : null}
                         {o.inquiryId ? (
                           <Link className="eq-link" to={customerInquiryDetailPath(o.inquiryId)}>
@@ -248,21 +249,21 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                         )}
                         <span className="block text-[13px] text-muted">PO ref: {o.customerReference || '—'}</span>
                       </Td>
-                      <Td className="break-words">
+                      <Td data-label="Order specs" className="break-words">
                         {itemsSummary(o)}
                         <span className="block text-[13px] text-muted">{lineCountLabel((o.lines || []).length)}</span>
                       </Td>
-                      <Td numeric className="whitespace-nowrap font-semibold">{money(o.grandTotal, o.currency || 'USD')}</Td>
-                      <Td>
+                      <Td data-label="Total amount" numeric className="whitespace-nowrap font-semibold">{money(o.grandTotal, o.currency || 'USD')}</Td>
+                      <Td data-label="Order status">
                         <Badge tone={look.badge}>{customerOrderStatusLabel(o)}</Badge>
                       </Td>
-                      <Td className="min-w-[110px]">
+                      <Td data-label="Progress" className="min-w-[110px]">
                         <span className="block h-2 overflow-hidden rounded-chip bg-line" aria-hidden>
                           <span className="block h-2 rounded-chip bg-brand-500" style={{ width: `${pct}%` }} />
                         </span>
                         <span className="mt-1 block text-[13px]">{pct}%</span>
                       </Td>
-                      <Td className="whitespace-nowrap text-[13px]">
+                      <Td data-label="Order / delivery" className="whitespace-nowrap text-[13px]">
                         Order {day(o.createdAt)}
                         <br />
                         Delivery {day(o.requestedDeliveryDate)}
@@ -297,8 +298,8 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
               <Button variant="tertiary" size="sm" onClick={() => setTab('ship')}>Shipments</Button>
               <Button variant="tertiary" size="sm" onClick={() => navigate('/customer/documents')}>Documents</Button>
             </div>
-            <div className="-mx-[18px] overflow-x-auto" data-testid="customer-order-lines">
-              <table className="eq-table min-w-[640px]">
+            <div className="eq-stack-phone eq-stack-plain -mx-[18px] overflow-x-auto max-sm:mx-0" data-testid="customer-order-lines">
+              <table className="eq-table min-w-[640px] max-sm:!block max-sm:!min-w-0 max-sm:[&_td]:!h-auto max-sm:[&_td]:!px-0 max-sm:[&_td]:!whitespace-normal">
                 <thead>
                   <tr>
                     <Th>Line</Th>
@@ -311,18 +312,18 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                 <tbody>
                   {(selected.lines || []).map((l) => (
                     <tr key={l.lineNumber}>
-                      <Td>{l.lineNumber}</Td>
-                      <Td className="break-words">
+                      <Td data-label="Line">{l.lineNumber}</Td>
+                      <Td data-label="Cable" className="break-words">
                         <b className="font-semibold">{l.materialNumber || '—'}</b>
                         <span className="block text-[13px] text-muted">{l.itemDescription}</span>
                       </Td>
-                      <Td numeric className="whitespace-nowrap">{formatSoLineLength(l as never)}</Td>
-                      <Td className="whitespace-nowrap">
+                      <Td data-label="Ordered length" numeric className="whitespace-nowrap">{formatSoLineLength(l as never)}</Td>
+                      <Td data-label="Drums × cutting" className="whitespace-nowrap">
                         {num(l.drumQuantity) > 0 && num(l.cuttingLengthMeters) > 0
                           ? `${num(l.drumQuantity)} × ${num(l.cuttingLengthMeters).toLocaleString()} m${l.drumType ? ` · ${l.drumType}` : ''}`
                           : 'Planned by Energya'}
                       </Td>
-                      <Td numeric className="whitespace-nowrap font-semibold">{l.lineAmount != null ? money(l.lineAmount, selected.currency || 'USD') : '—'}</Td>
+                      <Td data-label="Amount" numeric className="whitespace-nowrap font-semibold">{l.lineAmount != null ? money(l.lineAmount, selected.currency || 'USD') : '—'}</Td>
                     </tr>
                   ))}
                 </tbody>
