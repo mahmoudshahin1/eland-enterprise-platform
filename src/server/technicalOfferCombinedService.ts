@@ -16,6 +16,8 @@ import { decodeAttachmentContent } from './attachmentRepository';
 import { writeStoredFile } from './fileStorage';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, ATTACHMENT_SOURCE_MANUAL } from '../domain/inquiryLineAttachments';
 import { numberWordsOf, planCombinedTds, type CombinedTdsPlan } from '../domain/combinedTdsPages';
+import { cutPdfPages } from './pdfPages';
+import { stageLineTds } from './cableLibrary/lineTdsToImport';
 import { readPdfText } from './cableLibrary/cableDocumentReader';
 import { COMBINED_OFFER_MAX_BYTES, isPdf, pdfPageCount, rangeViolation, type PageRange } from '../domain/urgentRequest';
 
@@ -146,7 +148,7 @@ export async function uploadCombinedTechnicalOffer(inquiryId: string, body: Reco
 
   const prisma = prismaOrThrow();
   // Stored once; every chosen cable points at it.
-  const stored = await writeStoredFile(actor, { fileName, mimeType: 'application/pdf', content });
+  const stored = await writeStoredFile(actor, { fileName, mimeType: 'application/pdf', content, maxBytes: COMBINED_OFFER_MAX_BYTES });
   const by = actor.name || actor.email || actor.id || null;
   await prisma.$transaction(async (tx) => {
     for (const r of ranges) {
@@ -175,7 +177,32 @@ export async function uploadCombinedTechnicalOffer(inquiryId: string, body: Reco
     'TDS_UPLOADED',
     `Combined technical offer ${fileName} linked to line ${ranges.map((r) => `${r.lineNumber} (pages ${r.from}-${r.to})`).join(', ')}${writer === 'COSTING_FOR_URGENT' ? ' by Costing (Urgent)' : ''}.`
   );
+  if (writer !== 'COSTING_FOR_URGENT') await sendPagesWithTheirCables(content, ranges, lines, actor);
   return getTechnicalOfficeQuotation(inquiry.id, actor);
+}
+
+/**
+ * A cable that waits for the Cable Master takes its own pages there, cut into a PDF of its own: the next customer who gets that cable must
+ * not get the sheets of the others. The combined file stays on the quotation whatever happens here.
+ */
+async function sendPagesWithTheirCables(content: Buffer, ranges: PageRange[], lines: CoverableLine[], actor: RequestActor) {
+  const waiting = new Set(
+    (await prismaOrThrow().commercialInquiryLine.findMany({ where: { id: { in: ranges.map((r) => r.lineId) }, cableImportRow: { status: 'PENDING_APPROVAL' } }, select: { id: true } })).map((l) => l.id)
+  );
+  const mine = ranges.filter((r) => waiting.has(r.lineId));
+  if (mine.length === 0) return;
+  const failed: string[] = [];
+  const cut = await cutPdfPages(content, mine).catch(() => null);
+  for (const [i, r] of mine.entries()) {
+    const number = lines.find((l) => l.id === r.lineId)?.materialNumber ?? '';
+    try {
+      if (!cut) throw new Error('unreadable');
+      await stageLineTds(r.lineId, { fileName: `TDS ${number}.pdf`, contentBase64: cut[i].toString('base64') }, actor);
+    } catch {
+      failed.push(number || `line ${r.lineNumber}`);
+    }
+  }
+  if (failed.length) fail(`The combined PDF is saved on the quotation, but the TDS of ${failed.join(', ')} will not enter the Cable Master with the cable. Upload that TDS on its own line.`);
 }
 
 export interface CombinedOfferInfo {

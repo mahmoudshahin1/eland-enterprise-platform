@@ -61,12 +61,13 @@ export async function readCustomerDocumentFile(actor: RequestActor, id: string) 
   return readStoredFile(actor, id);
 }
 
-export async function writeStoredFile(actor: RequestActor, input: { fileName: string; mimeType: string; content: Buffer; ownerCustomerId?: string | null }) {
+export async function writeStoredFile(actor: RequestActor, input: { fileName: string; mimeType: string; content: Buffer; ownerCustomerId?: string | null; /** Above the usual 10 MB, for a kind of file with its own checked limit. */ maxBytes?: number }) {
   const prisma = getPrisma();
   if (!prisma) throw issue('DATA_REQUIRED', 'PostgreSQL is not configured or not reachable.');
   if (!actor.id && !actor.email && !actor.name) throw issue('UNAUTHORIZED', 'Sign in is required.');
   if (!Buffer.isBuffer(input.content) || input.content.byteLength === 0) throw issue('VALIDATION_FAILED', 'File content is required.');
-  if (input.content.byteLength > 10 * 1024 * 1024) throw issue('VALIDATION_FAILED', 'Files are limited to 10 MB.');
+  const maxBytes = input.maxBytes ?? 10 * 1024 * 1024;
+  if (input.content.byteLength > maxBytes) throw issue('VALIDATION_FAILED', `Files are limited to ${Math.round(maxBytes / 1024 / 1024)} MB.`);
   const fileName = String(input.fileName || 'upload.bin').replace(/[\\/\r\n\0]/g, '_').trim() || 'upload.bin';
   const mimeType = String(input.mimeType || 'application/octet-stream').split(';')[0].trim().toLowerCase();
   assertMagicBytes(mimeType, input.content);

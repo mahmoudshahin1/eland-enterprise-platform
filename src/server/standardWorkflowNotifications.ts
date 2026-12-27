@@ -36,8 +36,8 @@ async function findRoleMemberEmails(roleCode: string | undefined, inquiryId?: st
     where: { role: { code: roleCode }, user: { isActive: true, NOT: CUSTOMER_OF_INACTIVE_COMPANY } },
     select: { userId: true, user: { select: { email: true } } },
   });
-  const flow = inquiryId ? await prisma.quotationFlow.findUnique({ where: { inquiryId }, select: { marketRegion: true } }) : null;
-  const elsewhere = await peopleOfOtherRegions(rows.map((r) => r.userId), flow?.marketRegion);
+  const quotation = inquiryId ? await prisma.commercialInquiry.findUnique({ where: { id: inquiryId }, select: { marketRegion: true } }) : null;
+  const elsewhere = await peopleOfOtherRegions(rows.map((r) => r.userId), quotation?.marketRegion);
   return rows.filter((r) => !elsewhere.has(r.userId)).map((r) => r.user?.email ?? '').filter(Boolean);
 }
 

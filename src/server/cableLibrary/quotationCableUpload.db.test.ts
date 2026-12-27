@@ -13,6 +13,9 @@ import { deleteTestInquiries, ensureCostingReferenceData, removeCostingReference
 import { runQuotationFlowAction, linesWithNewCableAwaitingApproval } from '../quotationFlowService';
 import { getTechnicalOfficeQuotation, removeTechnicalOffer, uploadTechnicalOffer } from '../quotationFlowTechnicalRepository';
 import { approvedTdsOfCable } from '../approvedLineTds';
+import { uploadCombinedTechnicalOffer } from '../technicalOfferCombinedService';
+import { readStoredFile } from '../fileStorage';
+import { readPdfText } from './cableDocumentReader';
 import { getCostingPreview } from '../costingPreviewService';
 import { copyInquiryToNewVersion } from '../inquiryPortalLifecycleRepository';
 import { createV2QuotationDraft, issueV2Quotation, persistV2QuotationPricing } from '../v2QuotationRepository';
@@ -176,6 +179,30 @@ describe('cables uploaded on a quotation', { skip: !hasDb && 'DATABASE_URL not s
     const line = again.technical.lines.find((l) => l.id === again.added[0].lineId)!;
     assert.equal(line.approvedTds?.fileName, 'datasheet.pdf');
     assert.deepEqual(await bomOfLine(line.id, 60), { [code(1)]: 60, [code(2)]: 23, [code(4)]: 1 });
+  });
+
+  it('one combined PDF: each cable takes only its own pages into the master, and nothing of the others is in its file', async () => {
+    const prisma = getPrisma()!;
+    const id = await quotation();
+    const cables = [await readOne(id, file(70)), await readOne(id, file(71, BOM, 84, 25))];
+    const { added } = await add(id, cables.map((c) => ready(c)));
+    const PDFDocument = (await import('pdfkit')).default;
+    const combined = await new Promise<Buffer>((resolve) => {
+      const doc = new PDFDocument({ autoFirstPage: false });
+      const parts: Buffer[] = [];
+      doc.on('data', (d: Buffer) => parts.push(d)).on('end', () => resolve(Buffer.concat(parts)));
+      doc.addPage().text(`Material No. ${no(71)}`).addPage().text(`Material No. ${no(70)}`).link(50, 50, 50, 50, 'https://example.test').addPage().text('Page 2 of 2');
+      doc.end();
+    });
+    await uploadCombinedTechnicalOffer(id, { fileName: 'all.pdf', contentBase64: combined.toString('base64') }, people.engineer);
+    for (const a of added) assert.equal((await prisma.cableImportTds.count({ where: { rowId: (await batchOf(a.lineId)).id, status: 'PENDING_APPROVAL' } })), 1);
+    await toMaster(added[0].lineId);
+    for (const [n, pages] of [[70, 2], [71, 1]] as const) {
+      const tds = await approvedTdsOfCable(prisma, no(n));
+      const text = await readPdfText((await readStoredFile(people.engineer, tds!.storedFileId)).content, 10);
+      const words = text.lines.map((l) => l.text).join(' ');
+      assert.deepEqual([tds!.fileName, text.pageCount, words.includes(no(n)), words.includes(no(n === 70 ? 71 : 70))], [`TDS ${no(n)}.pdf`, pages, true, false]);
+    }
   });
 
   it('another BOM of a cable in the master: this quotation reads the file, every other one the master, until a manager adds it as the next version', async () => {
