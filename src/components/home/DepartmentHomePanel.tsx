@@ -4,6 +4,8 @@ import { Calculator, Clock, Inbox, MessageSquare, RotateCw } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext';
 import { BOX_WAITING_TEXT, HOME_WAITING_ROWS, dayGreeting, homeGreeting, type BoxDepartment, type HomePlan } from '../../domain/homePage';
 import { notificationPaths } from '../../domain/notificationTargets';
+import { formatElapsed } from '../../domain/elapsedFormat';
+import { fetchReleaseQueue, type ReleaseQueueRow } from '../../services/orderReleaseApiService';
 import type { FlowPage } from '../../services/quotationFlowApiService';
 import { NeedsAttentionStrip, type AttentionChip } from '../dashboard/DashboardShell';
 import { departmentBoxLink, overviewCardLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
@@ -45,6 +47,49 @@ function usePricesToApprove(token: string | null, on: boolean, stamp: string | u
   }, [token, on, stamp]);
   return count;
 }
+
+/** Finance: the orders waiting for the financial release, as Order Release lists them. */
+const FinanceQueue: React.FC<{ token: string; stamp: string | undefined; onOpen: (salesOrderId: string) => void }> = ({ token, stamp, onOpen }) => {
+  const [rows, setRows] = useState<ReleaseQueueRow[] | null>(null);
+  useEffect(() => {
+    let gone = false;
+    fetchReleaseQueue(token, 'FINANCIAL_RELEASE')
+      .then((q) => {
+        if (!gone) setRows(q.rows ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [token, stamp]);
+  if (!rows) return null;
+  return (
+    <section className="eq-panel eq-panel-pad" aria-label="Waiting for Finance" data-testid="home-finance-queue">
+      <div className="mb-3">
+        <h2 className="eq-h2">Waiting for Finance</h2>
+        <p className="text-[13px] text-muted">{rows.length} {rows.length === 1 ? 'order' : 'orders'}</p>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-[13px] text-slate-700">No order is waiting for Finance.</p>
+      ) : (
+        <RowList label="Waiting for Finance">
+          {rows.slice(0, HOME_WAITING_ROWS).map((o) => (
+            <Row key={o.salesOrderId} tone={o.late ? 'late' : 'info'} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
+              <span className="min-w-0 flex-1 basis-[200px]">
+                <RowNumber onClick={() => onOpen(o.salesOrderId)}>{o.salesOrderNumber}</RowNumber>
+                <span className="block break-words text-[13px] text-muted">
+                  {o.customerName}
+                  {o.totalValue != null && ` · ${o.currency} ${o.totalValue.toLocaleString('en-US')}`}
+                </span>
+              </span>
+              <span className="text-[13px] tabular-nums text-muted">In Finance {formatElapsed(o.hoursInStage * 3_600_000)}</span>
+            </Row>
+          ))}
+        </RowList>
+      )}
+    </section>
+  );
+};
 
 /** One figure of the department: its picture, name, number, and "Open list" when a list holds it. */
 const Figure: React.FC<{ label: string; value: number; late?: boolean; onOpen?: () => void }> = ({ label, value, late = false, onOpen }) => (
@@ -129,6 +174,7 @@ export const DepartmentHomePanel: React.FC<{ plan: HomePlan; workPath: string }>
           {!section && plan.boxDepartment && data.waiting && <Figure label={BOX_WAITING_TEXT[plan.boxDepartment].title} value={data.waiting.total} onOpen={() => navigate(workPath)} />}
         </div>
       )}
+      {plan.work === 'finance' && jwtToken && <FinanceQueue token={jwtToken} stamp={data?.overview.generatedAt} onOpen={(id) => navigate(`/internal/order-release?order=${encodeURIComponent(id)}`)} />}
       {plan.work !== 'costing' && plan.work !== 'planning' && updated && (
         <p className="rounded-field bg-tint px-4 py-3 text-[13px] text-ink" aria-live="polite">
           {updated}
