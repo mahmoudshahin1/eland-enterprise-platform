@@ -121,7 +121,7 @@ export const EngineersToday: React.FC<{ figures: OfficeManagerFigures; onEnginee
   const cell = (n: number) => <td className="dl-num">{n}</td>;
   return (
     <LookPanel title="Engineers today" sub="A quotation counts for the engineer who finished it, or has it now" testId="engineers-today">
-      <div className="overflow-x-auto">
+      <div className="eq-edge-table overflow-x-auto">
         <table className="dl-table">
           <thead>
             <tr>

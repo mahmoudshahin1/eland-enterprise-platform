@@ -177,7 +177,10 @@
   .eq-row[data-tone="returned"] .eq-need-age { color: var(--color-returned); }
   .eq-row[data-tone="near"] .eq-need-age { color: var(--color-near); }
   @media (max-width: 639px) {
-    li.eq-row.eq-need-row { grid-template-columns: minmax(0, 1fr) auto; }
+    li.eq-row.eq-need-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+    li.eq-row.eq-need-row > .eq-need-age { grid-area: 1 / 2; align-self: start; }
+    li.eq-row.eq-need-row > div + span { grid-column: 1 / -1; }
+    [data-ui-pilot] .dash-look li.eq-row.eq-need-row > .eq-need-btn { grid-column: 1 / -1; justify-self: stretch; }
   }
 
   /* ── Engineer's home: tinted icon tiles, own rows, what needs them, the week ─────────────────────────────── */
@@ -340,6 +343,19 @@
   .eq-wrap-narrow td, .eq-wrap-narrow td span { white-space: normal; }
   .eq-wrap-narrow td .eq-row-no, .eq-wrap-narrow td button { white-space: nowrap; }
 }
+/* The manager home's two tables: the engineers' one reaches the card's edges, and both keep every column in view. */
+.eq-edge-table { margin-inline: -20px; }
+[data-ui-pilot] .eq-edge-table .dl-table :is(th, td):first-child { padding-left: 20px; }
+[data-ui-pilot] .eq-edge-table .dl-table :is(th, td):last-child { padding-right: 20px; }
+@media (min-width: 1024px) and (max-width: 1699px) {
+  [data-ui-pilot] .eq-edge-table .dl-table :is(th, td) { padding-inline: 5px; }
+  [data-ui-pilot] .eq-edge-table .dl-table :is(th, td):first-child { padding-left: 16px; }
+  [data-ui-pilot] .eq-edge-table .dl-table :is(th, td):last-child { padding-right: 16px; }
+  .dash-look [data-testid="manager-regions"] thead th { font-size: 12px; }
+  .dash-look [data-testid="manager-regions"] :is(th, td) { padding-inline: 4px; }
+  .dash-look [data-testid="manager-regions"] :is(th, td):first-child { padding-left: 12px; }
+  .dash-look [data-testid="manager-regions"] :is(th, td):last-child { padding-right: 12px; }
+}
 /* The Shared Box figures, at the height of the design's. */
 [data-testid="shared-box-tracking"] .eq-stat, [data-testid="shared-box-page"] .eq-stat { min-height: 118px; align-content: center; }
 
@@ -359,9 +375,9 @@
   table.eq-stack-phone, .eq-stack-phone tbody, .eq-stack-phone tr, .eq-stack-phone td { display: block; width: 100%; }
   .eq-stack-phone thead { display: none; }
   .eq-stack-phone tbody tr { margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--row-edge, var(--color-line)); border-left: 4px solid var(--row-colour, var(--color-brand-500)); border-radius: 12px; background: var(--row-tint, #ffffff); }
+  .eq-stack-phone td { min-width: 0; overflow-wrap: anywhere; }
   .eq-stack-phone tbody tr td { border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
   .eq-stack-phone td[data-label] { display: flow-root; height: auto !important; padding-block: 3px; border: 0; background: transparent; text-align: end; max-width: none !important; }
   .eq-stack-phone td[data-label]::before { content: attr(data-label); float: left; margin-inline-end: 12px; color: var(--color-muted); text-align: start; }
   .eq-stack-phone td[data-label] > div { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 }
-  .eq-stack-phone td { min-width: 0; overflow-wrap: anywhere; }

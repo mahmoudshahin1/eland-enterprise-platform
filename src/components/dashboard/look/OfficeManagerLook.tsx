@@ -168,7 +168,7 @@ export const OfficeManagerLook: React.FC = () => {
           </div>
         </>
       )}
-      <div className="grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
+      <div className="grid gap-5 xl:grid-cols-2 [&>*]:min-w-0">
         {f && <EngineersToday figures={f} onEngineer={(id) => navigate(managerFollowLink('engineer', id))} />}
         {data && <RegionProgressPanel part="table" title={`By region ${PERIOD_WORDS[period]}`} regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />}
       </div>
