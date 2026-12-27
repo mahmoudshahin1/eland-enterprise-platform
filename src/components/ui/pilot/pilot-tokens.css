@@ -229,7 +229,7 @@
 [data-ui-pilot] .dl-table .dl-num { text-align: right; font-variant-numeric: tabular-nums; }
 [data-ui-pilot] .dl-table .dl-total td { font-weight: 700; background: var(--dl-tint); }
 
-[data-ui-pilot] .dl-more > summary { padding: 13px 18px; font-size: 15px; font-weight: 600; color: var(--dl-blue); cursor: pointer; }
+[data-ui-pilot] .dl-more > summary { padding: 13px 18px; font-size: 15px; font-weight: 600; color: var(--color-ink); cursor: pointer; }
 [data-ui-pilot] .dl-more[open] > summary { border-bottom: 1px solid var(--dl-line); }
 
 [data-ui-pilot] .dash-look button:focus-visible,
