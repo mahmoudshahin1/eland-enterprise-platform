@@ -240,7 +240,8 @@ describe('R13-11 pilot Technical Office quotation screen, pressed in a real DOM'
     assert.match(held.text(), /Before you release: save the Cutting & Drums of line 2\./);
     await held.unmount();
     env?.restore();
-    technicalOver = { lines: [line({ materialNumber: null }), line({ id: 'l2', lineNumber: 2, materialNumber: null })] };
+    const stale = { approvedTdsNote: 'Approved TDS is for version 1; this line uses version 2' };
+    technicalOver = { lines: [line(stale), line({ ...stale, id: 'l2', lineNumber: 2 })] };
     const page = await start(engineer, <TechnicalOfficeQuotationPilot inquiryId="q1" />);
     await ready(page);
     const release = page.byTestId('techquote-action-release') as HTMLButtonElement;
