@@ -105,7 +105,7 @@ export const NoticeDialog: React.FC<NoticeDialogProps> = ({
         type="button"
         aria-label="Close"
         className="absolute inset-0 bg-brand-900/45 backdrop-blur-[1px]"
-        onClick={() => !busy && onClose()}
+        onClick={(e) => !busy && e.detail < 2 && onClose()}
       />
       <div
         role={tone === 'error' || tone === 'warning' ? 'alertdialog' : 'dialog'}

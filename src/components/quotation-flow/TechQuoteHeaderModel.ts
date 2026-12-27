@@ -115,7 +115,7 @@ export function techQuoteHeaderFacts(detail: QuotationFlowDetail, technical: Tec
     project: clean(technical.projectName ?? detail.projectName),
     version: highest > 1 ? `V${detail.versionNo} of ${highest}` : `V${detail.versionNo}`,
     cables: technical.lines.length,
-    engineer: clean(detail.holderName),
+    engineer: clean(detail.holderName ?? detail.engineerName),
     whereNow: detail.whereNow,
     salesNotes: clean(technical.salesNotes),
   };

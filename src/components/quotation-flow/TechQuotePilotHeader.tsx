@@ -26,7 +26,7 @@ const HINT_TONE = { normal: 'var(--pilot-fg-subtle)', attention: 'var(--pilot-wa
 export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox: () => void; onOpenFiles: () => void; now?: Date; children?: React.ReactNode; below?: React.ReactNode }> = ({ page, onOpenBox, onOpenFiles, now = new Date(), children, below }) => {
   const { detail, technical, token, tds, files, attachments } = page;
   const { facts, rows } = techQuoteFactRows(detail, technical, now);
-  const engineer = detail.holderName ?? 'Not taken yet';
+  const engineer = detail.holderName ?? detail.engineerName ?? 'Not taken yet';
   const subtle = { color: 'var(--pilot-fg-subtle)' };
   // While it is being worked on the page reads top down; in the box, on hold, away or closed the design puts what Sales
   // sent and the days beside the cables, and leaves the route out.

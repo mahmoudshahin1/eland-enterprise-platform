@@ -80,7 +80,7 @@ export const Modal: React.FC<OverlayProps> = ({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={leave} aria-label="Close" tabIndex={-1} />
+      <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={(e) => e.detail < 2 && leave()} aria-label="Close" tabIndex={-1} />
       <div
         {...keys}
         role="dialog"
@@ -104,7 +104,8 @@ export const Drawer: React.FC<OverlayProps> = ({ open, onClose, title, footer, c
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={onClose} aria-label="Close" />
+      {/* The second click of a double click on the button that opened it must not close it. */}
+      <button type="button" className="absolute inset-0 bg-brand-900/50" onClick={(e) => e.detail < 2 && onClose()} aria-label="Close" />
       <div {...keys} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} className="relative w-full max-w-md bg-white outline-none h-full rounded-s-dialog shadow-overlay flex flex-col">
         <ModalHeader id={titleId} title={title} onClose={onClose} />
         <div className="flex-1 overflow-auto px-[22px] py-5 space-y-3">{children}</div>

@@ -333,6 +333,8 @@ export interface QuotationFlowDetail {
   whereNow: string;
   holderUserId: string | null;
   holderName: string | null;
+  /** The holder, or who worked on it last once it left the office; null in the box. */
+  engineerName?: string | null;
   /** R13-3: the one department that owns the quotation now, and the banner a non-owner reads. */
   owner?: FlowOwner;
   readOnlyBanner?: string | null;

@@ -933,7 +933,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   const createdAt = first ? first.createdAt : version.createdAt;
   const createdBy = (first ? first.createdBy : version.createdBy) || null;
   const [names, contacts, technicalSummary] = await Promise.all([
-    userNames([state.holderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId), ...events.map((e) => e.fromUserId)]),
+    userNames([state.holderUserId, state.lastHolderUserId, version.quotationFlow?.salesUserId, ...events.map((e) => e.targetUserId), ...events.map((e) => e.fromUserId)]),
     trackerContacts(events.map((e) => e.actorUserId), createdBy),
     getQuotationTechnicalSummary(version.id).catch(() => null),
   ]);
@@ -1006,6 +1006,8 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     readOnlyBanner: readOnlyBanner(flowOwnerOf(state), viewerDepartments(who.roles)),
     holderUserId: state.holderUserId,
     holderName: state.holderUserId ? names.get(state.holderUserId) ?? null : null,
+    /** Who worked on it last, shown once a step left it with nobody (released, returned); null while it waits in the box. */
+    engineerName: state.holderUserId ? names.get(state.holderUserId) ?? null : state.toStatus !== 'IN_BOX' && state.lastHolderUserId ? names.get(state.lastHolderUserId) ?? null : null,
     salesUserName: version.quotationFlow?.salesUserId ? names.get(version.quotationFlow.salesUserId) ?? null : null,
     /** The quotation's Sales owner (who sends it to the Technical Office), for Sales screens; null when nobody owns it. */
     salesOwner: owners?.primaryOwnerUserId
