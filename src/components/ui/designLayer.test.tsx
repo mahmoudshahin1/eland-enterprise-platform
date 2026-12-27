@@ -90,7 +90,8 @@ describe('item 9.4: the motion layer, CSS only', () => {
     const now = JSON.parse(read('package.json'));
     // Dependencies added later on purpose by other work, not by the motion layer:
     // pdfjs-dist reads cable lists from PDF files (VIP Custom Cables document reader).
-    const addedLaterOnPurpose = new Set(['pdfjs-dist']);
+    // pdf-lib cuts the pages of one cable out of a combined TDS (approved by the owner, 27 December 2026).
+    const addedLaterOnPurpose = new Set(['pdfjs-dist', 'pdf-lib']);
     const nowDeps = Object.keys(now.dependencies || {}).filter((name) => !addedLaterOnPurpose.has(name));
     assert.deepEqual(nowDeps.sort(), Object.keys(base.dependencies || {}).sort());
     assert.deepEqual(Object.keys(now.devDependencies || {}).sort(), Object.keys(base.devDependencies || {}).sort());
