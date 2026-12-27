@@ -171,7 +171,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
         <>
           <button
             type="button"
-            className={action === 'reject' ? 'eq-btn !border-late !bg-late' : 'eq-btn'}
+            className={action === 'reject' ? 'eq-btn2 !border-transparent !text-late' : 'eq-btn'}
             disabled={!ready || busy}
             onClick={() => void submit()}
             data-testid="flow-action-confirm"

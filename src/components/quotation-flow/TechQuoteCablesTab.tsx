@@ -273,7 +273,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
         onDelete={(line) =>
           setConfirm({
             title: 'Delete this cable?',
-            message: `Line ${line.lineNumber} (${line.itemCode ?? line.materialNumber ?? 'cable'}) is removed from the quotation with its drums and technical offer.`,
+            message: `Line ${line.lineNumber} (${line.materialNumber ?? line.itemCode ?? 'cable'}) is removed from the quotation with its drums and technical offer.`,
             confirmLabel: 'Delete cable',
             danger: true,
             run: () => lineOp(line, () => quotationFlowApi.deleteLine(token, detail.inquiryId, line.id), 'Cable deleted.'),

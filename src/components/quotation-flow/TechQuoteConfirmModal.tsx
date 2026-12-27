@@ -13,17 +13,17 @@ export const TechQuoteConfirmModal: React.FC<{ page: Pick<TechQuotationPage, 'co
       title={confirm.title}
       footer={
         <>
-          <button type="button" className="eq-btn2" onClick={() => setConfirm(null)} disabled={confirmBusy}>
-            Cancel
-          </button>
           <button
             type="button"
-            className={confirm.danger ? 'eq-btn border-red-700 bg-red-700 hover:bg-red-800' : 'eq-btn'}
+            className={confirm.danger ? 'eq-btn2 !border-transparent !text-late' : 'eq-btn'}
             onClick={() => void runConfirm()}
             disabled={confirmBusy}
             data-testid="techquote-confirm"
           >
             {confirmBusy ? 'Working…' : confirm.confirmLabel}
+          </button>
+          <button type="button" className="eq-btn2" onClick={() => setConfirm(null)} disabled={confirmBusy}>
+            Cancel
           </button>
         </>
       }
