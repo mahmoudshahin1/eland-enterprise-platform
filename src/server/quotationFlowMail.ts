@@ -75,7 +75,7 @@ function todoFor(n: QuotationFlowNotice, link: string): string {
     case 'reject':
       return toSales ? 'Read the reason. Make a new version if it should go again.' : nothing;
     case 'costing_return_to_technical_office':
-      return toSales ? nothing : 'Open it, correct it and release it again.';
+      return toSales ? nothing : planning ? 'Wait for the next release before you plan from it.' : 'Open it, correct it and release it again.';
     case 'release':
       return link === notificationPaths.costingQuotation(n.inquiryId) ? 'Cost the cables.' : planning ? 'Plan from the quantities. Nothing to approve.' : nothing;
     case 'costing_complete':

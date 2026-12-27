@@ -89,6 +89,14 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
   const sales = n.salesUserId ? [n.salesUserId] : [];
   switch (n.action) {
     case 'send_to_technical_office':
+      // Sent again after Return to Sales: the box has it (nobody holds it), and the engineer who returned it hears that the answer came.
+      if (!n.holderUserId && n.lastHolderUserId) {
+        const again = `${n.actorName} sent ${label} for ${n.customerName}${region} to the Technical Office again.`;
+        return [
+          { users: [n.lastHolderUserId], roles: [], link: technicalOfficeQuotationLink(n.inquiryId), title: `${urgent}${label} is back in the box`, message: withComment(`${again} You held it before; take it if you go on with it.`), email: true },
+          { users: [], roles: TECHNICAL_OFFICE_ROLES, link: technicalOfficeQuotationLink(n.inquiryId), title: `${urgent}${label} is back in the Technical Office box`, message: withComment(again), email: true },
+        ];
+      }
       return [
         n.holderUserId
           ? {
@@ -207,6 +215,8 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
         { users: last, roles: [], link: technicalOfficeQuotationLink(n.inquiryId), title: `${urgent}${label} came back from Costing`, message: withComment(say), email: true },
         { users: [], roles: TECHNICAL_OFFICE_MANAGER_ROLES, link: technicalOfficeQuotationLink(n.inquiryId), title: `${urgent}${label} came back from Costing`, message: withComment(`${say} Reassign it if needed.`), email: true },
         { users: sales, roles: [], link: salesQuotationLink(n.inquiryId), title: `${label} is back at the Technical Office`, message: withComment(`Costing returned ${label} to the Technical Office.`), email: true },
+        // Planning was told of the release; its quantities may change now.
+        { users: [], roles: PLANNING_ROLES, link: departmentBoxLink('planning', n.inquiryId), title: `${label} went back to the Technical Office`, message: withComment(`Costing returned ${label} to the Technical Office. Wait for the next release before you plan from it.`), email: true },
       ];
     }
     case 'release': {

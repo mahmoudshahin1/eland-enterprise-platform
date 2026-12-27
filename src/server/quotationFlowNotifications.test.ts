@@ -37,6 +37,21 @@ describe('Technical Office path: who is told', () => {
     assert.match(mgr.link, /technical-office\/quotations\/inq-1/);
   });
 
+  it('sent again after Return to Sales: not called new, and the engineer who had it hears first', () => {
+    const [own, office] = plan({ action: 'send_to_technical_office', holderUserId: null, previousHolderUserId: null, lastHolderUserId: 'eng-1', actorUserId: 'sales-1' });
+    assert.deepEqual(own.users, ['eng-1']);
+    assert.match(own.message, /You held it before/);
+    assert.match(office.title, /is back in the Technical Office box/);
+    const first = plan({ action: 'send_to_technical_office', holderUserId: null, previousHolderUserId: null, lastHolderUserId: null });
+    assert.equal(first.length, 1);
+    assert.match(first[0].title, /^New quotation/);
+  });
+
+  it('Costing returns it: Planning, told of the release, is told to wait', () => {
+    const planning = plan({ action: 'costing_return_to_technical_office', holderUserId: null }).find((e) => e.roles.join() === PLANNING_ROLES.join());
+    assert.match(planning!.message, /Wait for the next release/);
+  });
+
   it('Reject tells Sales and the manager', () => {
     const out = plan({ action: 'reject', comment: 'We do not make it', rejectReasonLabel: 'Missing technical data' });
     assert.deepEqual(out[0].users, ['sales-1']);
