@@ -338,10 +338,19 @@
 @media (min-width: 1024px) and (max-width: 1699px) {
   .eq-wrap-narrow :is(th, td) { padding-inline: 6px; }
   .eq-wrap-narrow td > span.inline-flex { flex-wrap: wrap; }
-  .eq-wrap-narrow td:nth-child(2) { max-width: 128px; overflow-wrap: anywhere; }
   .eq-wrap-narrow .eq-btn2 { padding-inline: 10px; }
   .eq-wrap-narrow td, .eq-wrap-narrow td span { white-space: normal; }
   .eq-wrap-narrow td .eq-row-no, .eq-wrap-narrow td button { white-space: nowrap; }
+
+  /* The engineer's box has nine columns: numbers, dates and days stay whole, the avatar sits over the name. */
+  .eq-box-table :is(th, td) { padding-inline: 4px; }
+  .eq-box-table :is(th, td):first-child { padding-left: 10px; }
+  .eq-box-table td:first-child .whitespace-nowrap { white-space: nowrap; }
+  .eq-box-table td > span.inline-flex { flex-wrap: nowrap; }
+  .eq-box-table td:nth-child(3) { min-width: 54px; }
+  .eq-box-table td:nth-child(7) > span { flex-wrap: wrap; row-gap: 2px; }
+  .eq-box-table td:nth-child(8), .eq-box-table td:nth-child(8) span { white-space: nowrap; }
+  .eq-box-table .eq-btn2 { padding-inline: 8px; }
 }
 /* The manager home's two tables: the engineers' one reaches the card's edges, and both keep every column in view. */
 .eq-edge-table { margin-inline: -20px; }
@@ -401,4 +410,8 @@
   .eq-stack-plain tbody tr { margin: 0; padding: 10px 0; border: 0; border-top: 1px solid var(--color-line); border-radius: 0; background: transparent; }
   [data-ui-pilot] .dl-table.eq-stack-plain tbody td { padding: 3px 0; }
   .eq-stack-plain td:empty { display: none; }
+}
+@media (min-width: 1024px) and (max-width: 1335px) {
+  .eq-box-table :is(th, td), .eq-box-table td :is(span, button, b) { font-size: 12px; }
+  .eq-box-table :is(th, td) { padding-inline: 3px; }
 }
