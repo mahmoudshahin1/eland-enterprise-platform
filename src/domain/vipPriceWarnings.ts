@@ -8,7 +8,6 @@ import { ALARM_DRUM_PRICE_MISSING, ALARM_FALLBACK_0PCT_MARGIN, ALARM_FX_NOT_CONF
 
 export interface PricedQuotationFacts {
   currency?: string | null;
-  inquiry?: { commercialMetadata?: unknown } | null;
   lines?: ReadonlyArray<{ lineNumber?: number; alarmCodes?: unknown; sellingPrice?: unknown }> | null;
 }
 
@@ -34,10 +33,6 @@ export function missingDataPriceWarnings(quotation: PricedQuotationFacts | null 
   if (linesWith(ALARM_QUOTE_FX_NOT_CONFIGURED).length > 0) {
     warnings.push(`${quoteRateMissingText(quotation?.currency)} Check before using this price.`);
   }
-  // Said once: the quotation currency's own sentence already names the missing rate.
-  else if (linesWith(ALARM_FX_NOT_CONFIGURED).length > 0) warnings.push('An exchange rate is missing: part of the cost is not in this price.');
-  if (linesWith(ALARM_DRUM_PRICE_MISSING).length > 0) warnings.push('A drum has no price: the drums are not fully in this price.');
-  if (priced.length > 0) warnings.push(...missingCarriageWarnings(quotation?.inquiry?.commercialMetadata, quotation?.currency));
   return warnings;
 }
 
@@ -46,4 +41,23 @@ export function vipQuotationPriceWarnings(
   quotation: (PricedQuotationFacts & { inquiry?: { commercialMetadata?: unknown } | null }) | null | undefined
 ): string[] {
   return quotation?.inquiry && canCalculateInquiry(quotation.inquiry) ? missingDataPriceWarnings(quotation) : [];
+}
+
+/**
+ * What staff read besides, never the customer (the owner's 24 December rule gives the VIP its warnings above and no other): on a VIP
+ * quotation also a drum without a price and a missing exchange rate, and on every quotation what the chosen delivery still waits for.
+ */
+export function staffPriceWarnings(
+  quotation: (PricedQuotationFacts & { inquiry?: { commercialMetadata?: unknown } | null }) | null | undefined
+): string[] {
+  if (!quotation?.inquiry) return [];
+  const carriage = missingCarriageWarnings(quotation.inquiry.commercialMetadata, quotation.currency);
+  if (!canCalculateInquiry(quotation.inquiry)) return carriage;
+  const priced = (quotation.lines ?? []).filter((line) => line.sellingPrice !== null);
+  const has = (code: string) => priced.some((line) => asAlarmCodeArray(line.alarmCodes).includes(code));
+  const warnings = missingDataPriceWarnings(quotation);
+  // Said once: the quotation currency's own sentence already names the missing rate.
+  if (has(ALARM_FX_NOT_CONFIGURED) && !has(ALARM_QUOTE_FX_NOT_CONFIGURED)) warnings.push('An exchange rate is missing: part of the cost is not in this price.');
+  if (has(ALARM_DRUM_PRICE_MISSING)) warnings.push('A drum has no price: the drums are not fully in this price.');
+  return [...warnings, ...(priced.length ? carriage : [])];
 }

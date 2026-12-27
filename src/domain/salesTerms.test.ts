@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { NO_SALES_TERMS, allocate, applySalesTerms, readSalesTerms, vatRate, type SalesTerms, type TermsInput, missingCarriageWarnings } from './salesTerms';
+import { staffPriceWarnings, vipQuotationPriceWarnings } from './vipPriceWarnings';
 
 const run = (terms: Partial<SalesTerms>, over: Partial<TermsInput> = {}) =>
   applySalesTerms({ marketRegion: 'LOCAL', terms: { ...NO_SALES_TERMS, ...terms }, lineTotals: [60000, 40000], transport: 5000, insurance: null, vatRatePercent: null, ...over });
@@ -71,4 +72,21 @@ it('a price still waiting for its transport or insurance says so, and collection
   assert.deepEqual(warn({ delivery: 'SITE_SEPARATE' }), ['The transport amount is not in this price yet.']);
   assert.equal(warn({ incoterm: 'CIF' }).length, 2);
   assert.deepEqual(warn({ delivery: 'SITE_SEPARATE' }, { quotationFreight: { mode: 'AMOUNT', total: 100, currency: 'USD' } }), []);
+});
+
+describe('what staff read about a price with a gap, and the VIP customer does not', () => {
+  const inquiry = { commercialMetadata: { inquiryProcessCode: 'VIP_FAST_TRACK', salesTerms: { delivery: 'SITE_SEPARATE' } } };
+  const quotation = { currency: 'USD', inquiry, lines: [{ lineNumber: 1, sellingPrice: 100, alarmCodes: ['DRUM_PRICE_MISSING', 'FX_NOT_CONFIGURED'] }] };
+
+  it('the drum, the rate and the transport are said to staff', () => {
+    assert.deepEqual(staffPriceWarnings(quotation), [
+      'An exchange rate is missing: part of the cost is not in this price.',
+      'A drum has no price: the drums are not fully in this price.',
+      'The transport amount is not in this price yet.',
+    ]);
+  });
+
+  it('the VIP customer reads none of them (the owner, 24 December)', () => {
+    assert.deepEqual(vipQuotationPriceWarnings(quotation), []);
+  });
 });

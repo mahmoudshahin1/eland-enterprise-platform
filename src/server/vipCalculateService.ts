@@ -47,7 +47,7 @@ import { approvedCatalogCableCanCalculate } from '../domain/importedCableCalcula
 import { calculationReasonsWithoutMaterials } from './bomAccess';
 import { isInternalActor, isVipCustomer, projectCalculateLineForActor } from './commercialProjection';
 import { projectCalculateResultForActor as projectPortalCalculateResult } from '../domain/calculateResultProjection';
-import { customerPriceWarnings, missingDataPriceWarnings } from '../domain/vipPriceWarnings';
+import { customerPriceWarnings, missingDataPriceWarnings, staffPriceWarnings } from '../domain/vipPriceWarnings';
 import {
   parseInquiryDrumSchedule,
   shouldAutoOptimizeVipDrumPlan,
@@ -668,7 +668,8 @@ async function calculateInquiryOnTarget(
     vipCalculateSnapshot: buildVipCalculateSnapshot(optionalComponents),
   });
   // Owner decision 24 Dec: the price is worked out as before when data is missing, and the answer says so.
-  const priceWarnings = missingDataPriceWarnings({ ...pricedQuotation, inquiry });
+  const priced = { ...pricedQuotation, inquiry };
+  const priceWarnings = isInternalActor(actor) ? staffPriceWarnings(priced) : missingDataPriceWarnings(priced);
   const warned = priceWarnings.length > 0 ? { priceWarnings } : {};
 
   let financialOffer: VipCalculateResult['financialOffer'] = null;
