@@ -15,6 +15,7 @@ import { issue } from '../platform/errors/domainError';
 import {
   inquiryFreightLabel,
   resolveInquiryCommercialTotals,
+  CONTAINER_WHEN_NONE_PICKED,
   resolveSubmittedProductsTotal,
   salesQuotationTotals,
   type InquiryCommercialTotals,
@@ -56,7 +57,7 @@ export function inquiryExportCommercialTotals(input: {
         : { commercialLineTotal: priced.commercialLineTotal };
     }),
   });
-  const containerType = String(meta.preferredContainerType || '40HQ');
+  const containerType = String(meta.preferredContainerType || CONTAINER_WHEN_NONE_PICKED.type);
   const estimated = resolveInquiryCommercialTotals({
     productsTotal,
     containerType,

@@ -23,12 +23,23 @@ export interface InquiryCommercialTotals {
   freightIncludedInPrices: boolean;
 }
 
+/**
+ * The one rule for a request on which the customer picked no container: the total counts this container, once.
+ * Opening the Container Study picks and saves nothing. (Which container this should be is the owner's choice.)
+ */
+export const CONTAINER_WHEN_NONE_PICKED = { type: '40HQ', count: 1 } as const;
+
+/** A container price is set for these destinations only; elsewhere the freight is a general estimate. */
+export function hasContainerPrice(destination?: string | null): boolean {
+  return /ROTTERDAM|DONCASTER/i.test(destination || '');
+}
+
 export function unitSeaFreightUsd(
   containerType?: string | null,
   destination?: string | null,
   defaultUnitFreightUsd?: number | null
 ): number {
-  const type = (containerType || '40HQ').toUpperCase();
+  const type = (containerType || CONTAINER_WHEN_NONE_PICKED.type).toUpperCase();
   const dest = (destination || '').toUpperCase();
   const is20 = type === '20STD';
   if (dest.includes('ROTTERDAM')) return is20 ? 1800 : 2000;

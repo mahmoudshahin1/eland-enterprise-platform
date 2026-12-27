@@ -6,14 +6,14 @@ import { calculateDrumCapacity } from '../../domain/drumCapacityCalculator';
 import { CONTAINER_SPECS, ContainerType } from '../customer/vipCableCatalogData';
 import {
   calculateCertifiedContainerStudy,
-  resolveDrumMasterPhysicalDimensions,
   CertifiedDrumInput,
   StuffingMethod,
   CertifiedStudySummary,
 } from '../../domain/energyaCertifiedContainerStudyEngine';
 import { VipContainerVisualizer } from './VipContainerVisualizer';
+import { physicalDrum, pickCheapestContainer } from '../../domain/containerPick';
 import { parseInquiryDrumSchedule } from '../../domain/inquiryDrumSchedule';
-import { inquiryFreightLabel, resolveInquiryCommercialTotals, resolveInquiryFreight } from '../../domain/inquiryGrandTotal';
+import { inquiryFreightLabel, resolveInquiryCommercialTotals, resolveInquiryFreight, CONTAINER_WHEN_NONE_PICKED } from '../../domain/inquiryGrandTotal';
 import type { OfferFreightCoverage } from '../../domain/offerFreightCoverage';
 import { useAuth } from '../../context/AuthContext';
 import { loadAuthoritativeCableCatalog } from '../../services/masterDataApiService';
@@ -26,16 +26,13 @@ interface VipContainerStudyPlannerProps {
   destination?: string | null;
   incoterm?: string | null;
   selectedContainerType?: ContainerType;
-  /** True when the inquiry already stores a container choice; otherwise the optimal one is selected and saved. */
+  /** True when the inquiry stores a container the customer picked. */
   hasSavedSelection?: boolean;
-  /** Container count stored with the saved selection; re-saved when the drums now need a different count. */
+  /** Container count the page's total uses; a note says so when the drums need another count. */
   savedContainerCount?: number | null;
   /** Saves the selection right away (no separate confirm step). */
   onSelectContainerType: (type: ContainerType, containerCount: number) => void;
-  /**
-   * The sea freight of the calculated price on the page. When given, the study shows the container that price uses
-   * (selectedContainerType) and these figures, and opening it changes nothing; only a click saves another container.
-   */
+  /** The sea freight of the calculated price on the page: the study shows it for that price's container. */
   calculatedFreight?: { freightTotal: number | null; freightIncludedInPrices?: boolean } | null;
   isEditable?: boolean;
   lines?: any[];
@@ -108,15 +105,6 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
 
   // rc8: real Drum Master dimensions (flange, outer width, empty weight) when the drum is known.
   const drumMaster = useDrumMasterList(true);
-  const physicalDrum = (code: string, cuttingLengthM: number, weightKgKm: number) => {
-    const d = drumMaster.find((x) => x.drumCode === code || x.description === code);
-    const fallback = resolveDrumMasterPhysicalDimensions(code, cuttingLengthM, weightKgKm);
-    if (!d || !(Number(d.flange) > 0)) return fallback;
-    const tare = Number(d.emptyDrumNetWeightKg) > 0 ? Number(d.emptyDrumNetWeightKg) : Math.round(Number(d.flange) * 0.15);
-    const cableKg = Math.round((cuttingLengthM / 1000) * weightKgKm);
-    return { flangeMm: Number(d.flange), widthMm: Number(d.outerWidth) || fallback.widthMm, tareWeightKg: tare, grossWeightKg: cableKg + tare };
-  };
-
   const drumInputs = useMemo<CertifiedDrumInput[]>(() => {
     const list: CertifiedDrumInput[] = [];
     for (const line of effectiveLines) {
@@ -132,7 +120,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
         3500;
       if (schedule && schedule.rows && schedule.rows.length > 0) {
         for (const row of schedule.rows) {
-          const dims = physicalDrum(row.drumCode, row.cuttingLengthM || 500, approxWeight);
+          const dims = physicalDrum(drumMaster, row.drumCode, row.cuttingLengthM || 500, approxWeight);
           list.push({
             drumCode: row.drumCode,
             flangeMm: dims.flangeMm,
@@ -180,7 +168,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
         drum = sorted.find((d) => capacityOf(d) >= cut) || biggest;
       }
       const code = drum?.drumCode || 'EWD1700-10';
-      const dims = physicalDrum(code, cut, weight || 3500);
+      const dims = physicalDrum(drumMaster, code, cut, weight || 3500);
       list.push({
         drumCode: code,
         flangeMm: dims.flangeMm,
@@ -201,20 +189,15 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
     [drumInputs, stuffingMethod]
   );
 
-  // 3. Selection: the saved choice (or the one the calculated price uses), else the optimal container.
-  const priced = calculatedFreight != null;
-  const followPage = hasSavedSelection || priced;
-  const initialType: ContainerType =
-    followPage && selectedContainerType && CONTAINER_SPECS[selectedContainerType]
-      ? selectedContainerType
-      : studySummary.optimalContainerType;
-  const [activeType, setActiveType] = useState<ContainerType>(initialType);
+  // 3. Selection: the container the page's total uses (picked by the customer, or CONTAINER_WHEN_NONE_PICKED).
+  // Opening the study chooses and saves nothing; only a click does.
+  const pageType: ContainerType =
+    selectedContainerType && CONTAINER_SPECS[selectedContainerType] ? selectedContainerType : CONTAINER_WHEN_NONE_PICKED.type;
+  const [activeType, setActiveType] = useState<ContainerType>(pageType);
 
   useEffect(() => {
-    if (followPage && selectedContainerType && CONTAINER_SPECS[selectedContainerType]) {
-      setActiveType(selectedContainerType);
-    }
-  }, [selectedContainerType, followPage]);
+    setActiveType(pageType);
+  }, [pageType]);
 
   // rc7: one plan per container type, every container of that type (the header, the 3D view and the count all
   // follow the SELECTED type; the engine's own mix stays the "Optimal" suggestion).
@@ -280,6 +263,9 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
    */
   const bestType = useMemo<ContainerType>(() => {
     if (drumInputs.length === 0) return studySummary.optimalContainerType;
+    // The same pick Calculate makes; where no container price is set, the plan below only suggests one.
+    const priced = pickCheapestContainer(drumInputs, destination);
+    if (priced) return priced.type;
     const scored = CONTAINER_KEYS.map((type) => {
       const d = getContainerDetails(type);
       return { type, freight: d.totalFreight > 0 ? d.totalFreight : Number.POSITIVE_INFINITY, count: d.containersRequired, load: d.cwlePercent + d.cllePercent };
@@ -289,53 +275,16 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [studyByType, drumInputs, destination]);
 
-  // Automatic mode: the selection follows the best container until the user picks one by hand.
-  const manualKey = inquiry?.id ? `eq.container.manual.${inquiry.id}` : null;
-  const [autoMode, setAutoMode] = useState<boolean>(() => {
-    try {
-      return !(manualKey && localStorage.getItem(manualKey) === '1');
-    } catch {
-      return true;
-    }
-  });
-
-  // A saved plan keeps its container type, but its count follows the drums (e.g. after the cable weight
-  // or the drum schedule changed), so freight and totals never use a stale count.
-  useEffect(() => {
-    if (priced || autoMode || !hasSavedSelection || !isEditable || drumInputs.length === 0) return;
-    if (jwtToken && materialKey && !catalogLoaded) return;
-    if (savedContainerCount != null && savedContainerCount === currentDetails.containersRequired) return;
-    onSelectContainerType(activeType, currentDetails.containersRequired);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasSavedSelection, isEditable, catalogLoaded, activeType, currentDetails.containersRequired, savedContainerCount]);
-
   const handleSelect = (type: ContainerType) => {
     if (!isEditable) return;
-    setAutoMode(type === bestType);
-    try {
-      if (manualKey) {
-        if (type === bestType) localStorage.removeItem(manualKey);
-        else localStorage.setItem(manualKey, '1');
-      }
-    } catch {
-      /* the choice is still saved on the inquiry */
-    }
     setActiveType(type);
     onSelectContainerType(type, getContainerDetails(type).containersRequired);
   };
 
-  // rc8: nothing chosen by hand → the best container is selected (and saved) and follows every change of the drums.
-  // The count is a dependency too: it can change (Drum Master sizes arriving) while the type and drum rows do not.
-  const bestCount = getContainerDetails(bestType).containersRequired;
-  useEffect(() => {
-    if (priced || !autoMode || !isEditable || drumInputs.length === 0) return;
-    if (jwtToken && materialKey && !catalogLoaded) return;
-    const details = getContainerDetails(bestType);
-    if (activeType === bestType && hasSavedSelection && savedContainerCount === details.containersRequired) return;
-    setActiveType(bestType);
-    onSelectContainerType(bestType, details.containersRequired);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoMode, isEditable, drumInputs.length, bestType, bestCount, catalogLoaded]);
+  // The total counts another number of containers than these drums need: say it, the click on the card saves it.
+  const pageCount = savedContainerCount ?? CONTAINER_WHEN_NONE_PICKED.count;
+  const countDiffers =
+    isEditable && drumInputs.length > 0 && (!jwtToken || !materialKey || catalogLoaded) && activeType === pageType && pageCount !== currentDetails.containersRequired;
 
   const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // Every group's freight is already inside the cable prices: the estimate is shown for the plan only.
@@ -372,32 +321,17 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
             <span>Container Type for Quotation & Shipping Plan</span>
           </h4>
           <span className="flex flex-wrap items-center gap-3 text-[13px] text-muted font-medium">
-            {isEditable && (
-              <label className="flex items-center gap-1.5 text-slate-700" title="The container follows the drums of the inquiry until you pick one by hand.">
-                <input
-                  type="checkbox"
-                  checked={autoMode}
-                  onChange={(e) => {
-                    setAutoMode(e.target.checked);
-                    try {
-                      if (manualKey) {
-                        if (e.target.checked) localStorage.removeItem(manualKey);
-                        else localStorage.setItem(manualKey, '1');
-                      }
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                  data-testid="container-auto"
-                />
-                Choose the best container automatically
-              </label>
-            )}
             <span>
               Destination: <strong className="text-slate-800">{destination || '—'}</strong> ({incoterm || 'DAP'})
             </span>
           </span>
         </div>
+
+        {countDiffers && (
+          <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded-field px-2 py-1 text-[13px]" data-testid="container-count-differs">
+            These drums need {currentDetails.containersRequired} × {activeType}, and the total counts {pageCount}. Click the container to use {currentDetails.containersRequired}.
+          </p>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
           {CONTAINER_KEYS.map((type) => {

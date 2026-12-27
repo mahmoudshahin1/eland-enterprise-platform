@@ -66,6 +66,8 @@ const CUSTOMER_VISIBLE_COMMERCIAL_METADATA_KEYS = new Set([
   'releasedSalesOrderId',
   'salesOrderNumber',
   'submittedToSalesAt',
+  'containerPickedBy',
+  'containerNotice',
   'preferredContainerType',
   'preferredContainerCount',
   'salesApprovalStatus',

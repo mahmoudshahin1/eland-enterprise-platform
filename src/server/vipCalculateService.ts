@@ -3,6 +3,7 @@
  * Gates → V2 costing → commercial pricing → quotation DRAFT (no approve/issue).
  */
 
+import { saveContainerChoice } from './containerChoiceOnCalculate';
 import { costedPerDrumLineIds } from './multipliedCosting';
 import { getPrisma } from './db';
 import type { RequestActor } from './auth';
@@ -823,6 +824,7 @@ export async function calculateInquiry(
   const target = await preparePortalCalculateTarget(inquiryId, actor);
   try {
     const result = await calculateInquiryOnTarget(target.inquiryId, actor, options);
+    if (result.status === 'COMPLETED') await saveContainerChoice(target.inquiryId);
     const settled = await finishPortalCalculate({
       inquiryId: target.inquiryId,
       supersededInquiryId: target.supersededInquiryId,

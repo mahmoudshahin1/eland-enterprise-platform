@@ -74,10 +74,61 @@ describe('Container study of a VIP customer: opening it (jsdom)', { skip }, () =
     assert.match(shown, /Estimated Sea Freight:\s*\$2,000 USD/);
   });
 
-  it('before Calculate the best container is still saved by itself', async () => {
-    const { calls } = await open({ portalLifecycle: 'OPEN' });
-    const saved = calls.find((c) => c.method === 'PATCH' && c.url.startsWith('/api/inquiries/inq-1'));
-    assert.ok(saved, `a save of the chosen container (writes: ${writes(calls).join(', ')})`);
-    assert.ok((saved.body as { commercialMetadata?: { preferredContainerType?: string } }).commercialMetadata?.preferredContainerType);
+  it('before Calculate: nothing is written either', async () => {
+    const { calls } = await open({ portalLifecycle: 'OPEN', deliveryDestination: 'Rotterdam' });
+    assert.deepEqual(writes(calls), []);
+  });
+
+  it('the tab opened before Calculate, or never opened: the same total', async () => {
+    const total = async (tabFirst: boolean) => {
+      // The server's copy of the request: what a screen saves stays on it, and Calculate prices what is there.
+      let metadata: Record<string, unknown> = { portalLifecycle: 'OPEN', deliveryDestination: 'Rotterdam' };
+      const screen = async (tab: 'container_study' | 'lines') => {
+        const dom = installDom(buyer, (call: FetchCall) => {
+          if (call.url.split('?')[0] !== '/api/inquiries/inq-1') return undefined;
+          if (call.method === 'PATCH') metadata = { ...metadata, ...(call.body as { commercialMetadata?: Record<string, unknown> }).commercialMetadata };
+          return { body: { inquiry: inquiry(metadata) } };
+        });
+        restore = dom.restore;
+        const ui = await mount(<CommercialInquiryDetail inquiryId="inq-1" initialTab={tab} onBack={() => undefined} portalMode="customer" />, '/');
+        await ui.waitFor(() => /Grand Total \(CIF\)/.test(ui.text()), 'the totals under the page');
+        if (tab === 'container_study') await new Promise((resolve) => setTimeout(resolve, 300));
+        const shown = ui.text();
+        await ui.unmount();
+        dom.restore();
+        restore = null;
+        return shown;
+      };
+      if (tabFirst) await screen('container_study');
+      metadata = { ...metadata, portalLifecycle: 'NOT_SUBMITTED' };
+      return /Grand Total \(CIF\)\s*([\d,.]+)/.exec(await screen('lines'))?.[1];
+    };
+    const opened = await total(true);
+    assert.equal(opened, await total(false));
+    assert.equal(opened, '14,500.00');
+  });
+
+  it('what Calculate has to say about the container shows under the header, on the lines tab too', async () => {
+    const note = 'No container price is set for this destination, so no container was picked.';
+    const dom = installDom(buyer, (call: FetchCall) => (call.url.split('?')[0] === '/api/inquiries/inq-1' ? { body: { inquiry: inquiry({ portalLifecycle: 'NOT_SUBMITTED', containerNotice: note }) } } : undefined));
+    restore = dom.restore;
+    const ui = await mount(<CommercialInquiryDetail inquiryId="inq-1" initialTab="lines" onBack={() => undefined} portalMode="customer" />, '/');
+    await ui.waitFor(() => ui.text().includes(note), 'the container notice');
+    await ui.unmount();
+  });
+
+  it('drums that need more containers than the total counts: the study says so, and saves only on a click', async () => {
+    const many = { ...inquiry({ portalLifecycle: 'OPEN' }) };
+    many.lines = [{ ...many.lines[0], requestedQuantity: 60, requestedLengthMeters: 60000, drumSchedule: { rows: [{ drumCode: 'D16', noOfDrums: 60, cuttingLengthM: 1000 }] } }];
+    const dom = installDom(buyer, (call: FetchCall) => (call.url.split('?')[0] === '/api/inquiries/inq-1' ? { body: { inquiry: many } } : undefined));
+    restore = dom.restore;
+    const ui = await mount(<CommercialInquiryDetail inquiryId="inq-1" initialTab="container_study" onBack={() => undefined} portalMode="customer" />, '/');
+    await ui.waitFor(() => /These drums need \d+ × 40HQ, and the total counts 1\./.test(ui.text()), 'the note about the count');
+    assert.deepEqual(writes(dom.calls), []);
+    await ui.click(ui.button(/40' High Cube/));
+    const saved = dom.calls.find((c) => c.method === 'PATCH');
+    assert.ok(saved);
+    assert.ok((saved.body as { commercialMetadata: { preferredContainerCount: number } }).commercialMetadata.preferredContainerCount > 1);
+    await ui.unmount();
   });
 });

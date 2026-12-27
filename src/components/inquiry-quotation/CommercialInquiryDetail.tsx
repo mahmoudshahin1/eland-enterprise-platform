@@ -198,6 +198,7 @@ import { formatCommercialPriceAmount } from '../../domain/commercialLinePricingD
 import {
   inquiryCommercialFiguresPending,
   resolveInquiryCommercialTotals,
+  CONTAINER_WHEN_NONE_PICKED,
   inquiryFreightLabel,
   salesQuotationTotals,
   resolveSubmittedProductsTotal,
@@ -545,7 +546,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
   const [lastAutoSavedTime, setLastAutoSavedTime] = useState<string | null>(null);
   const autoSaveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastSavedFormJsonRef = useRef<string>('');
-  const [preferredContainerType, setPreferredContainerType] = useState<ContainerType>('40HQ');
+  const [preferredContainerType, setPreferredContainerType] = useState<ContainerType>(CONTAINER_WHEN_NONE_PICKED.type);
   const [preferredContainerCount, setPreferredContainerCount] = useState(1);
   /** True once the inquiry stores a container choice; until then Container Study selects the optimal one. */
   const [containerSelectionSaved, setContainerSelectionSaved] = useState(false);
@@ -558,13 +559,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
       setPreferredContainerType(storedType as ContainerType);
       setContainerSelectionSaved(true);
     } else {
-      setPreferredContainerType('40HQ');
+      setPreferredContainerType(CONTAINER_WHEN_NONE_PICKED.type);
       setContainerSelectionSaved(false);
     }
     setPreferredContainerCount(Number.isInteger(storedCount) && storedCount > 0 ? storedCount : 1);
-    // Only when a different inquiry is opened; later saves update the state directly.
+    // When another inquiry opens, and when Calculate wrote another container.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inquiry?.id]);
+  }, [inquiry?.id, inquiry?.commercialMetadata?.preferredContainerType, inquiry?.commercialMetadata?.preferredContainerCount]);
   // Item 8: Edit changes the current version in place, and only while it is Draft.
   const versionView = useMemo(
     () => buildInquiryVersionView({ inquiry, versions, isCustomer, actor: currentUser }),
@@ -2726,6 +2727,13 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         <MissingDataPriceWarning warnings={v2Quotation ? v2Quotation.priceWarnings : vipCalcResult?.priceWarnings} />
       )}
 
+      {/* What the pick of the container has to tell (no price, no load data, a load that outgrew the pick). */}
+      {isCustomer && !commercialFiguresPending && !freightHiddenHere && !isOrdinaryQuotation(inquiry) && !inquiry.commercialFreightCoverage?.allGroupsCosted && typeof inquiry.commercialMetadata?.containerNotice === 'string' && (
+        <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded-field px-3 py-2 text-[13px]" data-testid="container-notice">
+          {inquiry.commercialMetadata.containerNotice}
+        </p>
+      )}
+
       {isCustomer && ((costingLoading && isVipV2Inquiry) || vipCalcResult) ? (
         <InquiryAutomaticProcessingPanel
           result={vipCalcResult}
@@ -4070,6 +4078,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                           ...(inquiry.commercialMetadata || {}),
                           preferredContainerType: t,
                           preferredContainerCount: count,
+                          containerPickedBy: 'CUSTOMER',
                         },
                       })
                         .then((updated) => setInquiry(updated))
