@@ -104,7 +104,7 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
         const words = { finished: 'Finished', pending: 'Pending', late: 'Late' }[state]!;
         assert.ok(card.classList.contains(`dl-${state}`), 'its own colour');
         assert.match(card.textContent || '', new RegExp(`${words}\\s*\\d+`));
-        assert.equal(card.querySelectorAll('img').length, 1, 'a picture');
+        assert.equal(card.querySelectorAll(s.name === 'Technical Office engineer' ? 'svg' : 'img').length, 1, 'a picture, or the engineer\'s line icon');
         await page.click(card);
         const q = new URLSearchParams(page.where.search);
         assert.equal(q.get('state'), state);
@@ -139,7 +139,7 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
     assert.match(page.byTestId('part-out').textContent || '', /8/);
     assert.match(page.byTestId('moves-where').textContent || '', /Where the 8 went.*To Costing5To Procurement1Back to Sales2/);
     const rows = page.all('[data-testid="engineer-today-row"]').map((r) => r.textContent);
-    assert.deepEqual(rows, ['Omar Engineer · Local3122', 'Hana Engineer · Local0000']);
+    assert.deepEqual(rows, ['Omar EngineerLocal3122', 'Hana EngineerLocal0000']);
     assert.equal(page.byTestId('engineer-today-office').textContent, 'The office4122');
     for (const [id, state] of [['left-at_procurement', 'at_procurement'], ['left-released', 'released'], ['left-returned', 'returned']]) {
       const again = page.byTestId(id);

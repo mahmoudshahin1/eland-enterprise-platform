@@ -6,6 +6,9 @@ import { LateBadge } from '../../quotation-flow/LateBadge';
 import { agoText } from '../../quotation-flow/ToFlowModel';
 import { ErrorState } from '../../ui/ErrorState';
 import { PilotProvider } from '../../ui/pilot';
+
+/** The home page reads the "New design" switch through here: the pilot kit is imported by the new looks only. */
+export { useUiPilotR13 } from '../../ui/pilot';
 import { NavIcon } from '../../layout/navIcons';
 import { NeedsAttentionStrip, type AttentionChip } from '../DashboardShell';
 

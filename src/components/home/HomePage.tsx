@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, ChevronRight, FilePlus2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { dayGreeting, homeGreeting, homePlanFor, type HomePlan } from '../../domain/homePage';
-import { useUiPilotR13 } from '../ui/pilot';
+import { useUiPilotR13 } from '../dashboard/look/LookParts';
 import { HomeHead } from '../dashboard/look/LookParts';
 import { NavIcon } from '../layout/navIcons';
 import { canViewCompanyOverview } from '../../domain/internalNavPolicy';
