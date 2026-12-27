@@ -92,7 +92,8 @@ export interface QuotationEmailInput {
   /** How many cables the quotation has; above the listed ones the mail says "and n more". */
   cableCount?: number;
   timeline?: Array<{ step: string; who: string; when: string }>;
-  totalDays?: number | null;
+  /** The time the whole path took, in words. */
+  total?: string | null;
   actionUrl: string;
   actionLabel?: string;
 }
@@ -105,7 +106,7 @@ export function buildQuotationEmail(input: QuotationEmailInput): NotificationEma
   const count = input.cableCount ?? input.cables?.length ?? 0;
   const more = count - cables.length;
   const timeline = input.timeline ?? [];
-  const days = input.totalDays == null ? null : `${input.totalDays} ${input.totalDays === 1 ? 'day' : 'days'}`;
+  const total = input.total ?? null;
   const label = input.actionLabel || 'Open quotation';
 
   const text = [
@@ -116,7 +117,7 @@ export function buildQuotationEmail(input: QuotationEmailInput): NotificationEma
     cables.length
       ? ['Cables:', ...cables.map((c) => `Line ${c.line}: ${c.description}${c.length ? ` - ${c.length}` : ''}`), ...(more > 0 ? [`and ${more} more`] : [])].join('\n')
       : '',
-    timeline.length ? ['Timeline:', ...timeline.map((t) => `${t.step}: ${t.who}, ${t.when}`), ...(days ? [`Total: ${days}`] : [])].join('\n') : '',
+    timeline.length ? ['Timeline:', ...timeline.map((t) => `${t.step}: ${t.who}, ${t.when}`), ...(total ? [`Total: ${total}`] : [])].join('\n') : '',
     `${label}: ${input.actionUrl}`,
     `— ${EMAIL_SIGNATURE}`,
   ]
@@ -148,7 +149,7 @@ export function buildQuotationEmail(input: QuotationEmailInput): NotificationEma
     timeline.length
       ? sectionTitle('Timeline') +
         table(timeline.map((t) => `<tr><td width="34%" style="${cell};color:${C.muted};padding-right:10px">${esc(t.step)}</td>${td(`${t.who}, ${t.when}`)}</tr>`).join('')) +
-        (days ? paragraph(`Total: ${days}`, 'margin-top:8px;font-weight:700') : '')
+        (total ? paragraph(`Total: ${total}`, 'margin-top:8px;font-weight:700') : '')
       : '',
     button(input.actionUrl, label),
   ].join('');

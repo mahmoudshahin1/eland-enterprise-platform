@@ -9,6 +9,7 @@ import { enqueueEmail } from './emailOutboxService';
 import { ACTIVE_COMPANY_LINK, CUSTOMER_OF_INACTIVE_COMPANY } from './customerCompanyStatus';
 import { resolveNotificationEmailRecipients } from './email/notificationRecipients';
 import { notificationPaths } from '../domain/notificationTargets';
+import { absolute } from '../domain/workflowNotificationPlan';
 
 async function findCustomerContacts(customerMasterId: string | null | undefined): Promise<{ userIds: string[]; emails: string[] }> {
   if (!customerMasterId) return { userIds: [], emails: [] };
@@ -99,6 +100,12 @@ async function internalRecordTarget(input: StandardWorkflowNotificationInput): P
   return standardNoticeTarget(input, request?.id ?? null);
 }
 
+/** The mail's words, with the page its reader opens: staff the internal one, a customer the own one. */
+function mailBody(input: StandardWorkflowNotificationInput, link: string | undefined): string {
+  const url = link ? absolute(link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null) : null;
+  return [input.message, input.inquiryNumber ? `Quotation: ${input.inquiryNumber}` : '', url ? `Open: ${url}` : ''].filter(Boolean).join('\n');
+}
+
 export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotificationInput) {
   try {
     if (input.notifyRole) {
@@ -127,13 +134,13 @@ export async function notifyStandardWorkflowEvent(input: StandardWorkflowNotific
         });
       }
     }
-    await enqueueWorkflowEmails(
-      resolveNotificationEmailRecipients(process.env, [...(await findRoleMemberEmails(input.notifyRole)), ...customer.emails]),
-      input.title,
-      [input.message, input.inquiryNumber ? `Inquiry: ${input.inquiryNumber}` : ''].filter(Boolean).join('\n'),
-      input.eventCode,
-      input.inquiryId
-    );
+    const customers = new Set(customer.emails.map((e) => e.toLowerCase()));
+    const staffLink = input.notifyRole ? (await internalRecordTarget(input)).link : undefined;
+    const customerLink = input.inquiryId ? notificationPaths.customerInquiry(input.inquiryId) : undefined;
+    const addresses = resolveNotificationEmailRecipients(process.env, [...(await findRoleMemberEmails(input.notifyRole)), ...customer.emails]);
+    const isCustomer = (address: string) => customers.has(address.toLowerCase());
+    await enqueueWorkflowEmails(addresses.filter((a) => !isCustomer(a)), input.title, mailBody(input, staffLink), input.eventCode, input.inquiryId);
+    await enqueueWorkflowEmails(addresses.filter(isCustomer), input.title, mailBody(input, customerLink), input.eventCode, input.inquiryId);
   } catch (err) {
     console.warn('[notification] STANDARD_WORKFLOW notify failed (business not rolled back)', err);
   }

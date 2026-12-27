@@ -80,7 +80,7 @@ describe('quotation mail', () => {
   });
 
   it('shows a timeline with the total days', () => {
-    const mail = buildQuotationEmail({ ...base, urgent: false, cables: [], cableCount: 0, timeline: [{ step: 'Released', who: 'Eng One', when: '1 Dec 2026, 10:00' }], totalDays: 3 });
+    const mail = buildQuotationEmail({ ...base, urgent: false, cables: [], cableCount: 0, timeline: [{ step: 'Released', who: 'Eng One', when: '1 Dec 2026, 10:00' }], total: '3 days' });
     assert.match(mail.text, /Released: Eng One, 1 Dec 2026, 10:00\nTotal: 3 days/);
     assert.doesNotMatch(mail.html, />Urgent<|Cables \(/);
   });

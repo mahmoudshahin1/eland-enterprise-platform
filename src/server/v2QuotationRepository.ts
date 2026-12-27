@@ -1769,7 +1769,7 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
       await notifyStandardWorkflowEvent({
         eventCode: 'STANDARD_QUOTATION_ISSUED',
         title: `Quotation issued: ${quotation.quotationNumber}`,
-        message: `Quotation ${quotation.quotationNumber} is now visible for ${inquiry.inquiryNumber}.`,
+        message: `Quotation ${quotation.quotationNumber} for ${inquiry.customerName} is issued. The offer can be opened now.`,
         inquiryId: inquiry.id,
         inquiryNumber: inquiry.inquiryNumber,
         customerMasterId: inquiry.customerMasterId,

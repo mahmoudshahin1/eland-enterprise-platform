@@ -12,7 +12,12 @@ import { absolute } from '../domain/workflowNotificationPlan';
 import { technicalSummaryLine } from './quotationFlowReleaseSummary';
 import type { QuotationFlowNotice } from './quotationFlowNotifications';
 
-const DAY_MS = 86_400_000;
+/** "57 minutes", "5 hours", "3 days": the largest unit that says something. */
+export function timeTaken(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const [n, unit] = minutes < 60 ? [minutes, 'minute'] : minutes < 1440 ? [Math.round(minutes / 60), 'hour'] : [Math.round(minutes / 1440), 'day'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
 
 const when = (at: Date) => `${at.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: CAIRO_TIME_ZONE })} (Cairo)`;
 const day = (at: Date) => at.toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: CAIRO_TIME_ZONE });
@@ -168,7 +173,7 @@ export async function completionSummaryMail(n: QuotationFlowNotice, facts: MailF
     cables: cablesOf(facts),
     cableCount: facts._count.lines,
     timeline,
-    totalDays: sent ? Math.max(1, Math.ceil((now.getTime() - sent.createdAt.getTime()) / DAY_MS)) : null,
+    total: sent ? timeTaken(now.getTime() - sent.createdAt.getTime()) : null,
     actionUrl: url(notificationPaths.salesQuotation(n.inquiryId)),
   });
 }
