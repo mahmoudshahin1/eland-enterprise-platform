@@ -62,16 +62,19 @@ export const SalesRepCards: React.FC<{ d: SalesDashboardData; chip: ChipKey | nu
       {reps.length === 0 ? (
         <p className="text-[15px] text-muted">No Sales rep matches.</p>
       ) : (
-        <ul className="divide-y divide-line text-[15px]">
+        <ul className="grid gap-3 text-[15px] sm:grid-cols-2">
           {reps.map((r) => (
-            <li key={r.id} className="py-3 first:pt-0">
-              <p className="flex items-baseline justify-between gap-3">
-                <b className="min-w-0 break-words font-semibold text-ink">{r.name}</b>{' '}
+            <li key={r.id} className="rounded-panel border border-line p-3">
+              <p className="flex items-center gap-2.5">
+                <span className="grid h-8 w-8 flex-none place-items-center rounded-full bg-tint text-[12px] font-semibold text-brand-500" aria-hidden>
+                  {r.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                </span>
+                <b className="min-w-0 flex-1 break-words font-semibold text-ink">{r.name}</b>{' '}
                 <span className="shrink-0 text-muted">
                   <b className="text-[18px] tabular-nums text-ink">{r.open}</b> open
                 </span>
               </p>
-              <dl className="mt-1.5 grid grid-cols-3 gap-3 text-[13px]">
+              <dl className="mt-2 grid grid-cols-3 gap-2 text-center text-[13px]">
                 <Fact label="Waiting on Sales" value={r.waitingOnSales} returned={r.waitingOnSales > 0} />
                 <Fact label="Priced" value={r.priced} />
                 <Fact label="Sent this month" value={r.sentMonth} />
@@ -80,7 +83,7 @@ export const SalesRepCards: React.FC<{ d: SalesDashboardData; chip: ChipKey | nu
           ))}
         </ul>
       )}
-      <p className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-3 text-[13px] text-muted" data-testid="sales-reps-total">
+      <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 rounded-field bg-brand-50 px-3 py-2 text-[13px] text-muted" data-testid="sales-reps-total">
         <span><b className="tabular-nums text-ink">{d.totals.open}</b> open</span>
         <span><b className="tabular-nums text-ink">{d.totals.waitingOnSales}</b> waiting on Sales</span>
         <span><b className="tabular-nums text-ink">{d.totals.priced}</b> priced</span>
@@ -91,8 +94,8 @@ export const SalesRepCards: React.FC<{ d: SalesDashboardData; chip: ChipKey | nu
 };
 
 const Fact: React.FC<{ label: string; value: number; returned?: boolean }> = ({ label, value, returned = false }) => (
-  <div className="min-w-0">
-    <dt className="text-muted">{label}</dt>
-    <dd className={`font-semibold tabular-nums ${returned ? 'text-returned' : 'text-ink'}`}>{value}</dd>
+  <div className={`flex min-w-0 flex-col-reverse rounded-field px-1 py-1.5 ${returned ? 'bg-returned-tint' : 'bg-brand-50'}`}>
+    <dt className="text-[12px] text-muted">{label}</dt>
+    <dd className={`text-[15px] font-semibold tabular-nums ${returned ? 'text-returned' : 'text-ink'}`}>{value}</dd>
   </div>
 );

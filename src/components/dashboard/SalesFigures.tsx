@@ -120,6 +120,7 @@ export const SalesTrendCharts: React.FC<{ d: SalesDashboardData }> = ({ d }) => 
       </ChartFrame>
       <ChartFrame title="Top customers (last 90 days)" rows={d.customers.map((c) => ({ label: c.name, value: c.quotations }))} valueHead="Quotations">
         <BarList
+          ranked="quotations"
           data={d.customers.map((c) => ({
             key: c.name,
             label: c.name,

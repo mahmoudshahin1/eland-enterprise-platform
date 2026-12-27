@@ -113,15 +113,32 @@ function Mark({ datum, className, style, children }: { datum: ChartDatum; classN
 }
 
 /** Horizontal bars, one per item: the name and its number on one line, the bar under them. */
-export const BarList: React.FC<{ data: ChartDatum[]; max?: number; testId?: string }> = ({ data, max, testId }) => {
+export const BarList: React.FC<{
+  data: ChartDatum[];
+  max?: number;
+  testId?: string;
+  /** A ranked list: the place and the name's initials before it, and what the number counts after it. */
+  ranked?: string;
+}> = ({ data, max, testId, ranked }) => {
   const top = Math.max(1, max ?? Math.max(0, ...data.map((d) => d.value)));
   return (
     <ul className="space-y-3" data-testid={testId}>
       {data.map((d, i) => (
         <li key={d.key} className="text-[15px]">
           <span className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0 break-words font-medium text-ink">{d.label}</span>
-            <span className="shrink-0 font-semibold tabular-nums text-ink">{d.shown ?? d.value}</span>
+            {ranked && (
+              <span className="flex shrink-0 items-center gap-2 self-center" aria-hidden>
+                <span className="w-4 text-center text-muted">{i + 1}</span>
+                <span className="grid h-7 w-7 place-items-center rounded-full bg-tint text-[11px] font-semibold text-brand-500">
+                  {d.label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+                </span>
+              </span>
+            )}
+            <span className="min-w-0 flex-1 break-words font-medium text-ink">{d.label}</span>
+            <span className="shrink-0 font-semibold tabular-nums text-ink">
+              {d.shown ?? d.value}
+              {ranked && <span className="ml-1 text-[12px] font-normal text-muted">{ranked}</span>}
+            </span>
           </span>
           <span className="mt-1.5 block h-2.5 w-full rounded-[5px]" style={{ background: METER_TRACK }}>
             {d.value > 0 && (
