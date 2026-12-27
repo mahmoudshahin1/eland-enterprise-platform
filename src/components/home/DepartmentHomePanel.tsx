@@ -47,31 +47,21 @@ function usePricesToApprove(token: string | null, on: boolean, stamp: string | u
 }
 
 /** One figure of the department: its picture, name, number, and "Open list" when a list holds it. */
-const Figure: React.FC<{ label: string; value: number; late?: boolean; onOpen?: () => void }> = ({ label, value, late = false, onOpen }) => {
-  const body = (
-    <>
-      <span className="row-span-2">
-        <Picture name={pictureOf(label)} size={46} />
-      </span>
-      <span className="eq-stat-label">{label}</span>{' '}
-      <span className="eq-stat-value">{value}</span>{' '}
-      <span className="eq-stat-note">
-        {late && value > 0 && <span>Needs attention{onOpen ? ' · ' : ''}</span>}
-        {onOpen && 'Open list'}
-      </span>
-    </>
-  );
-  const tone = late && value > 0 ? 'late' : 'info';
-  return onOpen ? (
-    <button type="button" className="eq-panel eq-lift eq-stat" data-tone={tone} onClick={onOpen}>
-      {body}
-    </button>
-  ) : (
-    <div className="eq-panel eq-stat" data-tone={tone}>
-      {body}
-    </div>
-  );
-};
+const Figure: React.FC<{ label: string; value: number; late?: boolean; onOpen?: () => void }> = ({ label, value, late = false, onOpen }) => (
+  <div className={`eq-panel eq-stat relative ${onOpen ? 'eq-lift' : ''}`} data-tone={late && value > 0 ? 'late' : 'info'}>
+    <span className="row-span-2">
+      <Picture name={pictureOf(label)} size={46} />
+    </span>
+    <h3 className="eq-stat-label">{label}</h3>
+    <span className="eq-stat-value">{value}</span>
+    <span className="eq-stat-note">
+      {late && value > 0 && <span>Needs attention{onOpen ? ' · ' : ''}</span>}
+      {onOpen && 'Open list'}
+    </span>
+    {/* The whole card opens its list. */}
+    {onOpen && <button type="button" className="absolute inset-0 rounded-[inherit]" aria-label={`${label}: ${value}. Open list`} onClick={onOpen} />}
+  </div>
+);
 
 /**
  * The home of Costing, Procurement, Planning and Finance (R5): the greeting with the way to the box, the department's
