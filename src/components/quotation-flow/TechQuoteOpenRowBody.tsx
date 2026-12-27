@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Scissors } from 'lucide-react';
+import { TechQuoteFootSlot } from './TechQuoteFootSlot';
 import type { TechnicalDrumInfo, TechnicalLine } from '../../services/quotationFlowApiService';
 import { displayValue } from './TechQuoteHelpers';
 import { InlineEdit } from './TechQuoteInlineEdit';
@@ -19,6 +21,7 @@ export interface TechQuoteOpenRowBodyProps {
   renderLineExtra?: (line: TechnicalLine) => React.ReactNode;
   /** R13-7A: the Packing of the cable (Technical Office page only). */
   packing?: LinePackingControl;
+  onOpenCutting?: (line: TechnicalLine) => void;
 }
 
 /** What shows under an opened cable: Description 2, Colour coding, Packing, the drums and the cable's own panel. */
@@ -32,7 +35,10 @@ export const TechQuoteOpenRowBody: React.FC<TechQuoteOpenRowBodyProps> = ({
   onSaveColour,
   renderLineExtra,
   packing,
-}) => (
+  onOpenCutting,
+}) => {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  return (
   <>
     {/* One block as wide as the visible grid: a wide drum table scrolls inside it, and the row's Save and Cancel stay in view. */}
     <div className="space-y-3 overflow-x-auto" style={{ width: 'calc(100cqw - 1.5rem)' }} data-testid="techquote-open-row-body">
@@ -69,14 +75,21 @@ export const TechQuoteOpenRowBody: React.FC<TechQuoteOpenRowBodyProps> = ({
           </div>
         </label>
       </div>
-      {packing && cutting && (
-        <div className="mt-3 border-t border-line pt-3">
-          <TechQuotePackingWindow line={line} token={cutting.token} inquiryId={cutting.inquiryId} canEdit={canEdit} control={packing} />
+      {cutting && (
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+          {onOpenCutting && (
+            <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => onOpenCutting(line)}>
+              <Scissors className="h-3.5 w-3.5" aria-hidden /> Cutting &amp; Drums
+            </button>
+          )}
+          {packing && <TechQuotePackingWindow line={line} token={cutting.token} inquiryId={cutting.inquiryId} canEdit={canEdit} control={packing} />}
+          <div ref={setSlot} className="contents" />
         </div>
       )}
       </div>
       <TechQuoteDrumRows line={line} drums={drums} />
-      {renderLineExtra?.(line)}
+      <TechQuoteFootSlot.Provider value={slot}>{renderLineExtra?.(line)}</TechQuoteFootSlot.Provider>
     </div>
   </>
 );
+};

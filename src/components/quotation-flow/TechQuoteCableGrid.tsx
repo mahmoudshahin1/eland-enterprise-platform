@@ -220,10 +220,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                           Custom
                         </span>
                       ) : (
-                        <span>{displayValue(line.itemCode ?? line.materialNumber)}</span>
-                      )}
-                      {line.itemCode && line.materialNumber && line.itemCode !== line.materialNumber && (
-                        <span className="text-[12px] font-normal text-slate-500">({line.materialNumber})</span>
+                        <span title={line.itemCode && line.itemCode !== line.materialNumber ? `Item code ${line.itemCode}` : undefined}>{displayValue(line.materialNumber ?? line.itemCode)}</span>
                       )}
                     </div>
                     <div className="mt-0.5 text-[12px] text-muted">{displayValue(line.description)}</div>
@@ -367,6 +364,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                         onSaveColour={onSaveColour}
                         renderLineExtra={renderLineExtra}
                         packing={cutting ? packing : undefined}
+                        onOpenCutting={cutting ? openCutting : undefined}
                       />
                     </td>
                   </tr>

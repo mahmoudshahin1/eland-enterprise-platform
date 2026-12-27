@@ -21,7 +21,8 @@ export const BackButton: React.FC<BackButtonProps> = ({ platformMode, className 
   // Internal users also land on their role's own page (their box or dashboard): no Back there.
   const roles = platformMode === 'internal' && currentUser ? [...(currentUser.roles || []), currentUser.role || ''].filter(Boolean) : [];
 
-  if (isBackHiddenForPath(location.pathname, platformMode, { search: location.search, roles })) {
+  // The Technical Office quotation page has its own path back above the title ("← Technical Office"), as drawn.
+  if (/^\/internal\/technical-office\/quotations\/[^/]+$/.test(location.pathname) || isBackHiddenForPath(location.pathname, platformMode, { search: location.search, roles })) {
     return null;
   }
 

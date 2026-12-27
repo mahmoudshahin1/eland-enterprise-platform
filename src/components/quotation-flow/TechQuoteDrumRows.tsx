@@ -27,8 +27,7 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
         <tr>
           <th className="text-left">Drum No.</th>
           <th className="text-left">Drum code</th>
-          <th className="text-left">Packing type</th>
-          <th className="text-left" title="Flange x barrel x width, from the Drum Master">Size (mm)</th>
+          <th className="text-left" title="Point at a drum type to read its size (flange x barrel x width) from the Drum Master">Type</th>
           <th className="text-right">Length</th>
           <th className="text-right">Tolerance</th>
           <th className="text-right" title="Empty drum (Drum Master) + cable weight × length">Weight</th>
@@ -46,8 +45,7 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
                 </span>
               )}
             </td>
-            <td>{packingTypeOf({ drumCode: r.drumCode, drumType: r.drumType, description: drums?.[r.drumCode]?.description }) ?? NOT_ENTERED}</td>
-            <td className="whitespace-nowrap tabular-nums">{drumSizeText({ flange: drums?.[r.drumCode]?.flangeMm, barrel: drums?.[r.drumCode]?.barrelMm, width: drums?.[r.drumCode]?.widthMm })}</td>
+            <td title={`Size (mm): ${drumSizeText({ flange: drums?.[r.drumCode]?.flangeMm, barrel: drums?.[r.drumCode]?.barrelMm, width: drums?.[r.drumCode]?.widthMm })}`}>{packingTypeOf({ drumCode: r.drumCode, drumType: r.drumType, description: drums?.[r.drumCode]?.description }) ?? NOT_ENTERED}</td>
             <td className="text-right tabular-nums">{formatMetres(r.lengthM)}</td>
             <td className="text-right tabular-nums">{r.tolerancePercent == null ? '—' : `${r.tolerancePercent} %`}</td>
             <td
@@ -61,11 +59,11 @@ export const TechQuoteDrumRows: React.FC<{ line: TechnicalLine; drums?: Record<s
         ))}
         {drumTotal > rows.length && (
           <tr>
-            <td colSpan={7} className="text-center text-slate-500">{drumTotal - rows.length} more drums not listed.</td>
+            <td colSpan={6} className="text-center text-slate-500">{drumTotal - rows.length} more drums not listed.</td>
           </tr>
         )}
         <tr className="bg-brand-surface font-semibold">
-          <td colSpan={4} className="text-right">
+          <td colSpan={3} className="text-right">
             {drumTotal} drum{drumTotal === 1 ? '' : 's'} {line.drumSchedule?.source === 'AUTO' ? '(suggested)' : '(set by hand)'}
           </td>
           <td className="text-right tabular-nums">

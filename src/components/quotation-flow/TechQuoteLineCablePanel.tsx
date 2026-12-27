@@ -1,4 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { RefreshCw } from 'lucide-react';
+import { TechQuoteFootSlot } from './TechQuoteFootSlot';
 import { cableLibraryApi, type QuotationLineMatch, type TechnicalLineWithSpec } from '../../services/cableLibraryApiService';
 import { flowErrorMessage, type TechnicalLine, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { CableSpecForm, paramsFromDraft, specDraftFrom, type CableSpecDraft } from '../cable-build/CableSpecForm';
@@ -158,6 +161,7 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editSpecs = canEdit && Boolean(line.isCustom);
+  const foot = useContext(TechQuoteFootSlot);
 
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setBusy(true);
@@ -186,6 +190,12 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
       onChanged(next, `Cable specs saved for line ${line.lineNumber}.`);
     }, 'The specs were not saved.');
 
+  const rematchButton = (
+    <button type="button" className="eq-btn2 inline-flex items-center gap-1" disabled={busy} onClick={() => void rematch()} data-testid="techquote-rematch-line">
+      <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {busy && !match ? 'Rematching…' : 'Rematch this cable'}
+    </button>
+  );
+
   return (
     <div className="space-y-3 border-t border-line pt-2 text-[12px]" data-testid="techquote-line-cable-panel">
       {editSpecs ? (
@@ -204,11 +214,10 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
       ) : null}
       <LineCableVersion token={token} inquiryId={inquiryId} line={line} canChange={canEdit && Boolean(canRematch)} onChanged={onChanged} />
       <NewCableSection token={token} inquiryId={inquiryId} line={line} canBuild={canEdit && canRematch} canApprove={canApproveNewCable} onChanged={onChanged} />
-      {canRematch && (
+      {canRematch && foot && createPortal(rematchButton, foot)}
+      {canRematch && (!foot || match) && (
         <div className="flex items-center gap-2">
-          <button type="button" className="eq-btn2" disabled={busy} onClick={() => void rematch()} data-testid="techquote-rematch-line">
-            {busy && !match ? 'Rematching…' : 'Rematch this cable'}
-          </button>
+          {!foot && rematchButton}
           {match && <span className="text-slate-500">Matched as: {paramPairs(match.params).map(([k, v]) => `${k} ${v}`).join(' · ') || match.description}</span>}
         </div>
       )}
