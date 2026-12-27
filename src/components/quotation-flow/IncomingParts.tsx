@@ -6,10 +6,12 @@
 import React from 'react';
 import { ExternalLink, Hand, Share2, UserPlus } from 'lucide-react';
 import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
+import { PillSelect } from './ToFlowFilters';
 import type { AssignDue, AssignReceived, AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
 import { INCOMING_DUE, INCOMING_STATUSES, incomingDueApplies, type IncomingRowAction } from './AssignModel';
 
 const SELECT = 'border border-line bg-white px-2 py-1.5 text-[13px] text-slate-800';
+
 
 const SOURCES: Array<{ value: AssignSource | ''; label: string }> = [
   { value: '', label: 'All' },
@@ -29,40 +31,54 @@ export const IncomingControls: React.FC<{
   onSource: (source: AssignSource | '') => void;
   onView: (view: AssignView) => void;
   onDue: (due: AssignDue | '') => void;
-}> = ({ source, view, due, received = '', onSource, onView, onDue }) => {
+  /** Fields with their names above them (a list a dashboard card filtered) instead of pills. */
+  labelled?: boolean;
+}> = ({ labelled, source, view, due, received = '', onSource, onView, onDue }) => {
   const dueOn = incomingDueApplies(view, received);
+  const status = {
+    value: view === 'open' ? '' : view,
+    onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onView((e.target.value || 'open') as AssignView),
+    disabled: Boolean(received),
+    title: received ? 'Clear "Received today" to filter by status' : undefined,
+    'data-testid': 'incoming-status',
+  };
+  const statusOptions = INCOMING_STATUSES.map((s) => ({ value: s.view === 'open' ? '' : s.view, label: s.view === 'open' ? 'Status' : s.label }));
+  const dueProps = {
+    value: dueOn ? due : '',
+    onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onDue(e.target.value as AssignDue | ''),
+    disabled: !dueOn,
+    title: dueOn ? undefined : received ? 'Clear "Received today" to filter by due time' : 'Finished work has no due time',
+    'data-testid': 'incoming-due',
+  };
+  const dueOptions = INCOMING_DUE.map((d) => ({ value: d.value, label: d.value ? d.label : 'Due' }));
   return (
     <>
-      <label className="text-[12px] text-muted">
-        <span className="sr-only">Status</span>
-        <select
-          className={`${SELECT} disabled:bg-slate-50 disabled:text-slate-500`}
-          value={view}
-          onChange={(e) => onView(e.target.value as AssignView)}
-          disabled={Boolean(received)}
-          title={received ? 'Clear "Received today" to filter by status' : undefined}
-          data-testid="incoming-status"
-        >
-          {INCOMING_STATUSES.map((s) => (
-            <option key={s.view} value={s.view}>{s.view === 'open' ? 'Status' : s.label}</option>
-          ))}
-        </select>
-      </label>
-      <label className="text-[12px] text-muted">
-        <span className="sr-only">Due</span>
-        <select
-          className={`${SELECT} disabled:bg-slate-50 disabled:text-slate-500`}
-          value={dueOn ? due : ''}
-          onChange={(e) => onDue(e.target.value as AssignDue | '')}
-          disabled={!dueOn}
-          title={dueOn ? undefined : received ? 'Clear "Received today" to filter by due time' : 'Finished work has no due time'}
-          data-testid="incoming-due"
-        >
-          {INCOMING_DUE.map((d) => (
-            <option key={d.value || 'any'} value={d.value}>{d.value ? d.label : 'Due'}</option>
-          ))}
-        </select>
-      </label>
+      {labelled ? (
+        <>
+          <label className="text-[12px] text-muted">
+            <span className="sr-only">Status</span>
+            <select className={`${SELECT} disabled:bg-slate-50 disabled:text-slate-500`} {...status}>
+              {statusOptions.map((s) => (
+                <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-[12px] text-muted">
+            <span className="sr-only">Due</span>
+            <select className={`${SELECT} disabled:bg-slate-50 disabled:text-slate-500`} {...dueProps}>
+              {dueOptions.map((d) => (
+                <option key={d.value || 'any'} value={d.value}>{d.label}</option>
+              ))}
+            </select>
+          </label>
+        </>
+      ) : (
+        <>
+          {/* "All open" is the unfiltered list: the pill then reads the filter's name. */}
+          <PillSelect name="Status" {...status} options={statusOptions} />
+          <PillSelect name="Due" {...dueProps} options={dueOptions} />
+        </>
+      )}
       <div className="inline-flex overflow-hidden rounded-btn border border-line bg-brand-surface p-0.5" role="group" aria-label="Type">
         {SOURCES.map((s) => (
           <button

@@ -29,6 +29,7 @@ import {
 import { internalPathForTab } from '../../app/shellRoutes';
 import { PageHeader } from '../ui/PageHeader';
 import { Tabs } from '../ui/Tabs';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import { TechnicalOfficePackingData } from './packing/TechnicalOfficePackingData';
 import { TechnicalOfficeCableImport } from '../technical-office/cable-import/TechnicalOfficeCableImport';
 
@@ -173,9 +174,12 @@ export const TechnicalOffice: React.FC = () => {
             key={searchParams.toString()}
             headerActions={
               incomingAlone && can('cable-import') ? (
-                <button type="button" className="eq-btn2" onClick={() => selectTab('cable-import')}>
-                  Cable import
-                </button>
+                // The design's header has Refresh only: the cable import page stays one press away.
+                <RowMenu label="More pages">
+                  <button type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => selectTab('cable-import')}>
+                    Cable import
+                  </button>
+                </RowMenu>
               ) : undefined
             }
           />

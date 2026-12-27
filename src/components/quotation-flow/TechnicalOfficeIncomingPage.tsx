@@ -128,7 +128,7 @@ export const TechnicalOfficeIncomingPage: React.FC<{ headerActions?: React.React
           rowFields: true,
           salesOnlyNote: 'Sales agent, Ref No and Has attachments apply to Sales quotations only; VIP requests are left out while one is set.',
         }}
-        inline={<IncomingControls source={source} view={view} due={due} received={received} onSource={setSource} onView={setView} onDue={setDue} />}
+        inline={<IncomingControls labelled={Boolean(received || holder || sentBefore)} source={source} view={view} due={due} received={received} onSource={setSource} onView={setView} onDue={setDue} />}
         heading={
           <h2 className="eq-h2" data-testid="incoming-title">
             {received ? RECEIVED_TITLE[received] : ASSIGN_VIEW_TITLE[view]}

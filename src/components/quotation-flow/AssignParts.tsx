@@ -94,12 +94,11 @@ export const AssignTable: React.FC<{
                   {row.isUpdate && <span className="block text-[12px] text-muted">Update</span>}
                   {row.kind === 'VIP' && row.requestNumbers.length > 0 && <span className="block text-[12px] text-muted">{row.requestNumbers.join(', ')}</span>}
                 </td>
-                <td>
+                <td title={row.cables.join('; ') || undefined}>
                   <span className="block text-ink">{row.customerName || '—'}</span>
                   <span className="block text-[12px] text-muted">
                     {[row.projectName, row.marketRegion ? REGION_LABEL[row.marketRegion] : null].filter(Boolean).join(' · ')}
                   </span>
-                  {row.cables.length > 0 && <span className="block max-w-[20rem] truncate text-[12px] text-muted" title={row.cables.join('; ')}>{row.cables.join('; ')}</span>}
                 </td>
                 <td className="text-right tabular-nums">
                   {row.cableCount}
@@ -116,8 +115,8 @@ export const AssignTable: React.FC<{
                 <td className="whitespace-nowrap">
                   <Badge tone={TIMER_BADGE[row.timer.tone] ?? 'neutral'}>{row.timer.label}</Badge>
                 </td>
-                <td>
-                  <span className="inline-flex flex-wrap items-center gap-1">
+                <td className="whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1">
                     <Badge tone="info">{row.statusLabel}</Badge>
                     <LateBadge late={row.late} lateDepartment={row.lateDepartment} />
                   </span>

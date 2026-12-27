@@ -5,7 +5,7 @@
  * the panel says so with a Retry, instead of silently showing only "All".
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
 import { TO_STATUS_LABEL, type FlowToStatus } from '../../domain/quotationFlow';
 import {
   MARKET_REGIONS,
@@ -19,6 +19,31 @@ import { EMPTY_FILTER, filterIsSet, type FlowFilterValue } from './ToFlowModel';
 
 const SELECT = 'border border-line bg-white px-2 py-1.5 text-[13px] text-slate-800';
 const LABEL = 'text-[12px] text-muted';
+
+/**
+ * A filter as the design draws it: a pill that reads the filter's name (or the choice made) with a chevron,
+ * as wide as its words. The real select lies over it, so it opens and is read as before.
+ */
+export const PillSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement> & { options: Array<{ value: string; label: string }>; name: string }> = ({
+  options,
+  name,
+  className: _className,
+  ...props
+}) => {
+  const chosen = options.find((o) => o.value === props.value);
+  return (
+    <label className={`eq-btn2 relative inline-flex items-center gap-1.5 focus-within:ring-2 focus-within:ring-brand-500 ${props.disabled ? 'opacity-60' : ''}`} title={props.title}>
+      <span className="sr-only">{name}</span>
+      <span aria-hidden className="whitespace-nowrap">{props.value ? chosen?.label ?? name : name}</span>
+      <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+      <select {...props} className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed">
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    </label>
+  );
+};
 
 export interface ExtendedFilters {
   statuses: string[];
@@ -140,25 +165,35 @@ export const ToFlowFilters: React.FC<{
 
   const rowFields = Boolean(extended.rowFields);
   const more = moreFiltersCount(value, rowFields);
-  const engineerSelect = (
+  const engineerOptions = [
+    { value: '', label: rowFields ? 'Engineer' : 'All' },
+    { value: 'none', label: 'Nobody (in the box)' },
+    ...(extended.options?.engineers || []).map((p) => ({ value: p.id, label: p.name })),
+  ];
+  const regionOptions = [{ value: '', label: 'Region' }, ...MARKET_REGIONS];
+  const onEngineer = (e: React.ChangeEvent<HTMLSelectElement>) => set({ engineerId: e.target.value });
+  const onRegion = (e: React.ChangeEvent<HTMLSelectElement>) => set({ region: e.target.value as MarketRegion | '' });
+  // In the row the two are pills; a list a dashboard card filtered keeps fields with their names above them.
+  const engineerSelect = rowFields && !labelled ? (
+    <PillSelect name="Engineer" value={value.engineerId || ''} onChange={onEngineer} options={engineerOptions} />
+  ) : (
     <label className={LABEL}>
       <span className={rowFields ? 'sr-only' : 'mb-0.5 block'}>Engineer</span>
-      <select className={`${SELECT} max-w-[12rem]`} value={value.engineerId || ''} onChange={(e) => set({ engineerId: e.target.value })}>
-        <option value="">{rowFields ? 'Engineer' : 'All'}</option>
-        <option value="none">Nobody (in the box)</option>
-        {(extended.options?.engineers || []).map((p) => (
-          <option key={p.id} value={p.id}>{p.name}</option>
+      <select className={`${SELECT} max-w-[12rem]`} value={value.engineerId || ''} onChange={onEngineer}>
+        {engineerOptions.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
         ))}
       </select>
     </label>
   );
-  const regionInRow = (
+  const regionInRow = !labelled ? (
+    <PillSelect name="Region" value={value.region} onChange={onRegion} options={regionOptions} />
+  ) : (
     <label className={LABEL}>
       <span className="sr-only">Region</span>
-      <select className={SELECT} value={value.region} onChange={(e) => set({ region: e.target.value as MarketRegion | '' })}>
-        <option value="">Region</option>
-        {MARKET_REGIONS.map((r) => (
-          <option key={r.value} value={r.value}>{r.label}</option>
+      <select className={SELECT} value={value.region} onChange={onRegion}>
+        {regionOptions.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
         ))}
       </select>
     </label>
