@@ -1,4 +1,5 @@
 import React from 'react';
+import { Modal } from '../ui/Modal';
 import { Plus, RefreshCw, Search } from 'lucide-react';
 import { quotationFlowApi, type RecalculateLineResult } from '../../services/quotationFlowApiService';
 import { cableLibraryApi } from '../../services/cableLibraryApiService';
@@ -128,7 +129,9 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
   const adders = (
     <>
       {canEdit && addingCable && (
+        <Modal open onClose={() => setAddingCable(false)} title="Add or build a cable" widthClassName="max-w-5xl" keepOnOutsidePress>
         <TechQuoteAddCable
+          inWindow
           token={token}
           inquiryId={detail.inquiryId}
           adverseConnected={technical.adverseConnected}
@@ -140,10 +143,13 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
             bumpActivity();
           }}
         />
+        </Modal>
       )}
 
       {canEdit && searching && (
+        <Modal open onClose={() => setSearching(false)} title="Search the cable library" widthClassName="max-w-5xl">
         <TechQuoteCableSearch
+          inWindow
           token={token}
           inquiryId={detail.inquiryId}
           canEdit={canEdit}
@@ -155,6 +161,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
             bumpActivity();
           }}
         />
+        </Modal>
       )}
     </>
   );

@@ -45,6 +45,8 @@ export interface TechQuoteAddCableProps {
   adverseConnected: boolean;
   onAdded: (next: TechnicalQuotation) => void;
   onClose: () => void;
+  /** Inside a dialog that has the title and the close button. */
+  inWindow?: boolean;
 }
 
 /**
@@ -54,7 +56,7 @@ export interface TechQuoteAddCableProps {
  * master by their numbers. Build via Parameters opens the
  * configurator. Only technical fields are shown.
  */
-export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inquiryId, adverseConnected, onAdded, onClose }) => {
+export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inquiryId, adverseConnected, onAdded, onClose, inWindow }) => {
   const [tab, setTab] = useState<Tab>('all');
   const [picked, setPicked] = useState<{ materialNumber: string; description: string } | null>(null);
   const [draft, setDraft] = useState<CableSpecDraft>({});
@@ -116,11 +118,13 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
   const adverseNotConnected = !adverseConnected;
 
   return (
-    <div className="eq-panel space-y-3 border border-line bg-white p-3" data-testid="techquote-add-cable">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="font-bold text-ink">Add or build a cable</h3>
-        <button type="button" className="eq-btn2" onClick={onClose} disabled={adding}>Close</button>
-      </div>
+    <div className={inWindow ? 'space-y-3' : 'eq-panel space-y-3 border border-line bg-white p-3'} data-testid="techquote-add-cable">
+      {!inWindow && (
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-bold text-ink">Add or build a cable</h3>
+          <button type="button" className="eq-btn2" onClick={onClose} disabled={adding}>Close</button>
+        </div>
+      )}
       <Tabs
         label="Add cable from"
         activeId={tab}

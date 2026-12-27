@@ -26,8 +26,10 @@ export const TechQuoteCableSearch: React.FC<{
   inquiryId: string;
   canEdit: boolean;
   onClose: () => void;
+  /** Inside a dialog that has the title and the close button. */
+  inWindow?: boolean;
   onBound: (technical: TechnicalQuotation, notice: string) => void;
-}> = ({ token, inquiryId, canEdit, onClose, onBound }) => {
+}> = ({ token, inquiryId, canEdit, onClose, onBound, inWindow }) => {
   const [form, setForm] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<{ total: number; page: number; pageSize: number; hits: CableSearchRow[] } | null>(null);
@@ -53,15 +55,17 @@ export const TechQuoteCableSearch: React.FC<{
 
   const lastPage = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
   return (
-    <section className="border border-line bg-white p-3 space-y-3" aria-label="Search the cable library" data-testid="techquote-cable-search">
+    <section className={inWindow ? 'space-y-3' : 'border border-line bg-white p-3 space-y-3'} aria-label="Search the cable library" data-testid="techquote-cable-search">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h3 className="font-bold text-ink">Search the cable library</h3>
+          {!inWindow && <h3 className="font-bold text-ink">Search the cable library</h3>}
           <p className="text-[12px] text-slate-600">By material number, item code, customer code or description, and by parameters. Searching adds nothing: press Bind on the cable you want.</p>
         </div>
-        <button type="button" className="eq-btn3" onClick={onClose}>
-          Close
-        </button>
+        {!inWindow && (
+          <button type="button" className="eq-btn3" onClick={onClose}>
+            Close
+          </button>
+        )}
       </div>
       <form
         className="space-y-2"
@@ -72,13 +76,13 @@ export const TechQuoteCableSearch: React.FC<{
       >
         <label className="block text-[12px]">
           <span className="font-semibold">Material no., item code, customer code or words</span>
-          <input className="eq-input" aria-label="Search text" value={form.q ?? ''} onChange={(e) => setForm((f) => ({ ...f, q: e.target.value }))} />
+          <input className="eq-input mt-1 block w-full" aria-label="Search text" value={form.q ?? ''} onChange={(e) => setForm((f) => ({ ...f, q: e.target.value }))} />
         </label>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {FIELDS.map((f) => (
             <label key={f.key} className="block text-[12px]">
               <span className="font-semibold">{f.label}</span>
-              <input className="eq-input" aria-label={f.label} placeholder={f.placeholder} value={form[f.key] ?? ''} onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))} />
+              <input className="eq-input mt-1 block w-full" aria-label={f.label} placeholder={f.placeholder} value={form[f.key] ?? ''} onChange={(e) => setForm((s) => ({ ...s, [f.key]: e.target.value }))} />
             </label>
           ))}
         </div>
