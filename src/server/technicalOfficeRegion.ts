@@ -36,7 +36,8 @@ export async function technicalOfficeRecordWhere(actor: RequestActor): Promise<P
     OR: [
       { marketRegion: { in: regions } },
       { marketRegion: null },
-      { quotationFlow: { is: { holderUserId: actor.id } } },
+      // Given to them from outside their region (by the administrator, or a manager of the whole office): theirs to open, after the round too.
+      { quotationFlow: { is: { OR: [{ holderUserId: actor.id }, { lastHolderUserId: actor.id }] } } },
       { technicalOfficeRequests: { some: { assignedToUserId: actor.id } } },
       VIP_INQUIRY_WHERE,
     ],

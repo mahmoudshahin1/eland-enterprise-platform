@@ -90,6 +90,16 @@ describe('regions: who opens a quotation and who is mailed about it', { skip: !h
     assert.equal(await status('toEngineerEurope', 'local'), 403);
   });
 
+  it('a quotation given to an engineer of another region stays open to them, during their round and after it', async () => {
+    const prisma = getPrisma()!;
+    const flow = await prisma.quotationFlow.create({ data: { inquiryId: inquiry.local, stage: 'TECHNICAL_OFFICE', toStatus: 'IN_PROGRESS', holderUserId: ids.toEngineerEurope, lastHolderUserId: ids.toEngineerEurope } });
+    assert.equal(await status('toEngineerEurope', 'local'), 200);
+    await prisma.quotationFlow.update({ where: { id: flow.id }, data: { holderUserId: null, stage: 'SALES', toStatus: 'RELEASED' } });
+    assert.equal(await status('toEngineerEurope', 'local'), 200);
+    await prisma.quotationFlow.delete({ where: { id: flow.id } });
+    assert.equal(await status('toEngineerEurope', 'local'), 403);
+  });
+
   it('a Technical Office manager whose team has no region keeps every quotation', async () => {
     for (const key of ['local', 'europe', 'none'] as const) assert.equal(await status('toManagerAll', key), 200, key);
   });

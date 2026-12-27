@@ -651,8 +651,10 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
     throw new QuotationFlowError('That person is not an active Technical Office engineer.', 'VALIDATION_FAILED');
   }
   if ((action === 'assign' || action === 'delegate') && targetUserId && version.marketRegion) {
+    // The administrator, and someone of the whole office, may give work across regions; a regional person stays inside theirs.
+    const mine = who.roles.admin ? [] : await technicalOfficeRegionsOf(who.id);
     const theirs = await technicalOfficeRegionsOf(targetUserId);
-    if (theirs.length && !theirs.includes(version.marketRegion)) throw new QuotationFlowError('That engineer works for another market region.', 'VALIDATION_FAILED');
+    if (mine.length && theirs.length && !theirs.includes(version.marketRegion)) throw new QuotationFlowError('That engineer works for another market region.', 'VALIDATION_FAILED');
   }
   // Reject: the role is checked by the transition below; the reason is checked against the Admin-kept list here,
   // only for someone who may reject, so a refused user learns nothing about the list.
@@ -1464,7 +1466,7 @@ const teamWorkWhere = (team: SectionHeadTeam): Prisma.QuotationFlowWhereInput =>
 async function officeRegionWhere(who: { id: string; roles: FlowActorRoles }): Promise<Prisma.QuotationFlowWhereInput> {
   if (who.roles.admin) return {};
   const regions = await technicalOfficeRegionsOf(who.id);
-  return regions.length ? { OR: [{ inquiry: { OR: [{ marketRegion: { in: regions } }, { marketRegion: null }] } }, { holderUserId: who.id }] } : {};
+  return regions.length ? { OR: [{ inquiry: { OR: [{ marketRegion: { in: regions } }, { marketRegion: null }] } }, { holderUserId: who.id }, { lastHolderUserId: who.id }] } : {};
 }
 
 function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActorRoles }) {
