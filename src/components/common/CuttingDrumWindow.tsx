@@ -47,7 +47,7 @@ export const CuttingDrumWindow: React.FC<{
 };
 
 export const CuttingDrumFooter: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100">{children}</div>
+  <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-100 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-5 max-sm:bg-white max-sm:px-5 max-sm:pb-3">{children}</div>
 );
 
 /** The cable's band above the drum plan: code, description, the required length, the line tolerance and Add Drum Line. */

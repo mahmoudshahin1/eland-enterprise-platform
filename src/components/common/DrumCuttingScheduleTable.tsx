@@ -192,8 +192,9 @@ export function DrumCuttingScheduleTable({
         )}
       </div>}
 
-      <div className="overflow-x-auto border border-slate-200 rounded-panel shadow-sm">
-        <table className={`${compact ? 'min-w-0 [&_th]:px-2! [&_th]:py-1.5! [&_td]:px-2! [&_td]:py-1.5! tabular-nums' : asymmetricDrumTolerance ? 'min-w-[1370px]' : 'min-w-[1134px]'} w-full text-left text-[13px] border-collapse`}>
+      {/* On a phone each drum line is a card of "name: value" lines, so the drums and the cutting length stay on screen. */}
+      <div className="eq-stack-phone eq-stack-plain overflow-x-auto border border-slate-200 rounded-panel shadow-sm max-sm:px-3">
+        <table className={`max-sm:!block max-sm:!min-w-0 max-sm:[&_td]:!px-0 max-sm:[&_td]:!h-auto max-sm:[&_td]:!min-w-0 ${compact ? 'min-w-0 [&_th]:px-2! [&_th]:py-1.5! [&_td]:px-2! [&_td]:py-1.5! tabular-nums' : asymmetricDrumTolerance ? 'min-w-[1370px]' : 'min-w-[1134px]'} w-full text-left text-[13px] border-collapse`}>
           <thead>
             <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
               <th rowSpan={asymmetricDrumTolerance ? 2 : undefined} className="p-3 w-10 text-center align-bottom">#</th>
@@ -312,7 +313,7 @@ export function DrumCuttingScheduleTable({
                   key={row.id}
                   className="hover:bg-slate-50 transition-colors align-top"
                 >
-                  <td className="p-3 font-semibold text-blue-600 text-center">{index + 1}</td>
+                  <td className="p-3 font-semibold text-blue-600 text-center max-sm:!text-left">{index + 1}</td>
                   {showCableDescription && (
                     <td className="p-3 text-slate-700 font-semibold">{cableDescription}</td>
                   )}
@@ -344,7 +345,7 @@ export function DrumCuttingScheduleTable({
                       </div>
                     )}
                   </td>
-                  <td className="p-3">
+                  <td data-label="No. of drums" className="p-3">
                     <div className={`relative ${compact ? 'w-20' : 'min-w-[120px]'}`}>
                       <input
                         type="number"
@@ -358,7 +359,7 @@ export function DrumCuttingScheduleTable({
                       />
                     </div>
                   </td>
-                  <td className="p-3">
+                  <td data-label="Cutting length / drum" className="p-3">
                     <div className={`relative ${compact ? 'w-24' : 'min-w-[180px]'}`}>
                       <input
                         type="number"
@@ -417,7 +418,7 @@ export function DrumCuttingScheduleTable({
                     )}
                   </td>
                   {!asymmetricDrumTolerance && (
-                    <td className="p-3">
+                    <td data-label="Drum tolerance (%)" className="p-3">
                       <div className="relative min-w-[100px]">
                         <input
                           type="number"
@@ -442,7 +443,7 @@ export function DrumCuttingScheduleTable({
                   )}
                   {asymmetricDrumTolerance && (
                     <>
-                      <td className="p-3">
+                      <td data-label="Drum tolerance + (%)" className="p-3">
                         <div className={`relative ${compact ? 'w-16' : 'min-w-[88px]'}`}>
                           {!compact && (
                             <span className="absolute left-2.5 top-2.5 text-[13px] font-semibold text-amber-600 pointer-events-none">+</span>
@@ -472,7 +473,7 @@ export function DrumCuttingScheduleTable({
                           )}
                         </div>
                       </td>
-                      <td className="p-3">
+                      <td data-label="Drum tolerance − (%)" className="p-3">
                         <div className={`relative ${compact ? 'w-16' : 'min-w-[88px]'}`}>
                           {!compact && (
                             <span className="absolute left-2.5 top-2.5 text-[13px] font-semibold text-orange-600 pointer-events-none">−</span>
@@ -499,26 +500,26 @@ export function DrumCuttingScheduleTable({
                       </td>
                     </>
                   )}
-                  <td className="p-3 font-semibold text-slate-900">
+                  <td data-label="Max usable" className="p-3 font-semibold text-slate-900">
                     {capacity?.maximumUsableLengthMeters != null
                       ? `${Math.min(capacity.maximumUsableLengthMeters, maxPieceM || Infinity).toLocaleString()} m`
                       : '—'}
                   </td>
-                  <td className="p-3">
+                  <td data-label="Length util %" className="p-3">
                     {lengthUtil == null ? (
                       <span className="text-muted">—</span>
                     ) : (
                       <span className="font-semibold">{lengthUtil.toFixed(1)}%</span>
                     )}
                   </td>
-                  <td className="p-3">
+                  <td data-label="Load util %" className="p-3">
                     {loadUtil == null ? (
                       <span className="text-muted">—</span>
                     ) : (
                       <span className="font-semibold">{loadUtil.toFixed(1)}%</span>
                     )}
                   </td>
-                  <td className="p-3 font-semibold text-slate-900">
+                  <td data-label="Nominal line" className="p-3 font-semibold text-slate-900">
                     {metrics ? (
                       <>
                         {metrics.nominalLineM.toLocaleString()} m
@@ -530,7 +531,7 @@ export function DrumCuttingScheduleTable({
                       '—'
                     )}
                   </td>
-                  <td className="p-3 font-semibold text-slate-900">
+                  <td data-label="Total line weight" className="p-3 font-semibold text-slate-900">
                     {metrics && metrics.totalLineWeightKg > 0 ? (
                       <>
                         {Math.round(metrics.totalLineWeightKg).toLocaleString()} kg
