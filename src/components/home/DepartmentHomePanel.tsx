@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Calculator, Clock, Inbox, MessageSquare, RefreshCw } from 'lucide-react';
+import { Calculator, Clock, Inbox, MessageSquare, RotateCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { BOX_WAITING_TEXT, HOME_WAITING_ROWS, dayGreeting, homeGreeting, type BoxDepartment, type HomePlan } from '../../domain/homePage';
 import { notificationPaths } from '../../domain/notificationTargets';
@@ -112,7 +112,7 @@ export const DepartmentHomePanel: React.FC<{ plan: HomePlan; workPath: string }>
               </button>
             )}
             <button type="button" className="eq-btn2 inline-flex items-center gap-1.5" onClick={() => void home.refresh()} disabled={home.loading}>
-              <RefreshCw className={`h-3.5 w-3.5 ${home.loading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden /> Refresh
+              <RotateCw className={`h-3.5 w-3.5 ${home.loading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden /> Refresh
             </button>
           </>
         }

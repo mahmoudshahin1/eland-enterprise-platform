@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Clock, Filter, RefreshCw, User, type LucideIcon } from 'lucide-react';
+import { Clock, Filter, RotateCw, User, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ErrorState } from '../ui/ErrorState';
 import { PageHeader } from '../ui/PageHeader';
@@ -105,7 +105,7 @@ export const TechnicalOfficeIncomingPage: React.FC<{ headerActions?: React.React
           <>
             {headerActions}
             <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => void page.refresh()}>
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
+              <RotateCw className="h-3.5 w-3.5" aria-hidden /> Refresh
             </button>
           </>
         }

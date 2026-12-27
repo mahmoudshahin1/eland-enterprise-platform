@@ -11,7 +11,7 @@ import { useCompanyOverview } from '../dashboard/useDashboardData';
 import { overviewCardLink, overviewFlowLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
 import { countLabel } from '../../utils/plainCounts';
 import { Card, Picture, type PictureName } from '../ui';
-import { ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronRight, RotateCw } from 'lucide-react';
 
 /** The realistic picture beside each department's name. */
 const SECTION_PICTURE: Record<string, PictureName> = { sales: 'folder', technicalOffice: 'cable', costing: 'calc', procurement: 'parcel', orders: 'doc', masterData: 'data' };
@@ -50,7 +50,7 @@ export const InternalDashboard: React.FC<{
   const updated = data?.generatedAt ? `Updated ${agoText(data.generatedAt, overview.nowMs)}` : overview.loading ? 'Loading…' : 'Not loaded yet';
   const refresh = (
     <button type="button" className="eq-btn2 inline-flex items-center gap-1.5" onClick={() => void overview.refresh()} disabled={overview.loading}>
-      <RefreshCw className={`h-3.5 w-3.5 ${overview.loading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden /> Refresh
+      <RotateCw className={`h-3.5 w-3.5 ${overview.loading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden /> Refresh
     </button>
   );
 

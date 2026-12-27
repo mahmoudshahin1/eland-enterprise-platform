@@ -7,9 +7,9 @@ import { useAuth } from '../../../context/AuthContext';
 import type { OfficeListKey } from '../../../domain/dashboardStates';
 import type { OverviewPeriod } from '../../../domain/technicalOfficeManagerOverview';
 import type { DashboardWorkRow } from '../../../services/dashboardStatesApiService';
-import { quotationFlowLinks, type MarketRegion } from '../../../services/quotationFlowApiService';
+import { quotationFlowLinks } from '../../../services/quotationFlowApiService';
 import { BottleneckPanel } from '../../quotation-flow/BottleneckPanel';
-import { FlowActionDialog } from '../../quotation-flow/FlowActionDialog';
+import { DashboardAssignDialog } from './DashboardAssignDialog';
 import { ManagerCards, RegionProgressPanel } from '../../quotation-flow/ManagerDashboardParts';
 import { PERIOD_WORDS } from '../../quotation-flow/ManagerDashboardModel';
 import { ManagerTodayPanel } from '../../quotation-flow/ManagerTodayPanel';
@@ -178,15 +178,12 @@ export const OfficeManagerLook: React.FC = () => {
         </>
       )}
       {assigning && (
-        <FlowActionDialog
+        <DashboardAssignDialog
           token={jwtToken || ''}
-          inquiryId={assigning.inquiryId}
-          action="assign"
-          marketRegion={assigning.marketRegion as MarketRegion | null}
-          holderUserId={assigning.holderUserId}
+          row={assigning}
           onClose={() => setAssigning(null)}
-          onDone={() => {
-            setNotice(`${assigning.number} is assigned.`);
+          onDone={(name) => {
+            setNotice(`${assigning.number} is assigned to ${name}.`);
             setAssigning(null);
             refresh();
           }}

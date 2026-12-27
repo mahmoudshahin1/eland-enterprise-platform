@@ -92,7 +92,7 @@ export const DayWork: React.FC<{
             )}
           </div>
         </div>
-        <ul className="eq-rows">
+        <ul className="eq-rows grid-cols-1">
           {g.rows.map((row) => {
             const tone = look.tone === 'late' || look.tone === 'near' || look.tone === 'returned' ? look.tone : undefined;
             return (
@@ -106,7 +106,7 @@ export const DayWork: React.FC<{
                   <button type="button" className="eq-row-no hover:underline" onClick={() => onOpen(row.inquiryId)} title={`${row.number} V${row.versionNo}: ${row.statusLabel}`}>
                     {row.number}{row.versionNo > 1 ? ` V${row.versionNo}` : ''}
                   </button>
-                  <p className="truncate text-[15px] text-muted">{row.customerName} · {row.holderName ?? 'Nobody yet'}{row.urgent ? ' · Urgent' : ''}</p>
+                  <p className="break-words text-[15px] text-muted">{row.customerName} · {row.holderName ?? 'Nobody yet'}{row.urgent ? ' · Urgent' : ''}</p>
                 </div>
                 <span className="eq-chip tabular-nums" data-tone={tone ?? 'ok'} title={workingDaysOfLimit(row.workingDays, row.dueWorkingDays)}>
                   {tone === 'near' ? '• ' : ''}{formatElapsed(row.ageMs)}

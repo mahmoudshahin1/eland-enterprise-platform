@@ -31,7 +31,7 @@ export function timeInStageText(row: Pick<FlowListRow, 'timeInStage'>): string {
   if (!t) return '—';
   const days = Math.floor(t.clockHours / 24);
   const hours = Math.round(t.clockHours - days * 24);
-  return `${t.workingDays} working d · ${days > 0 ? `${days} d ` : ''}${hours} h`;
+  return `${Math.round(t.workingDays * 10) / 10} working d · ${days > 0 ? `${days} d ` : ''}${hours} h`;
 }
 
 export function sharedBoxQuery(view: SharedBoxView, filters: SharedBoxFilters): FlowListQuery {
@@ -189,7 +189,7 @@ export const SharedBoxTracking: React.FC<{ unfolded?: boolean }> = ({ unfolded }
       </div>
       {list.error && <ErrorState title="The list could not be loaded" message={list.error} />}
       <div className="overflow-x-auto">
-        <table className="eq-table eq-table-rows w-full" data-testid="shared-box-table">
+        <table className="eq-table eq-table-rows eq-wrap-narrow w-full" data-testid="shared-box-table">
           <caption className="sr-only">{view === 'shared' ? 'Shared Box' : 'Tracking'}</caption>
           <thead>
             <tr>
@@ -230,8 +230,11 @@ export const SharedBoxTracking: React.FC<{ unfolded?: boolean }> = ({ unfolded }
           </tbody>
         </table>
       </div>
-      {list.data && list.data.total > list.data.pageSize && (
-        <div className="flex items-center justify-end gap-2 text-[13px]">
+      {list.data && list.data.total > 0 && (
+        <div className="flex flex-wrap items-center justify-end gap-2 text-[13px]">
+          <span className="mr-auto tabular-nums text-muted">
+            {(list.page - 1) * list.data.pageSize + 1}–{Math.min(list.page * list.data.pageSize, list.data.total)} of {list.data.total}
+          </span>
           <button type="button" className="eq-btn2" disabled={list.page <= 1} onClick={() => list.goTo(list.page - 1)}>Previous</button>
           <span>Page {list.page}</span>
           <button type="button" className="eq-btn2" disabled={list.page * list.data.pageSize >= list.data.total} onClick={() => list.goTo(list.page + 1)}>Next</button>

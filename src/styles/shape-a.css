@@ -320,3 +320,25 @@
   .eq-stat.eq-lift:hover { transform: translateY(-1px); box-shadow: 0 14px 40px #002f6029; }
   button.eq-stat { cursor: pointer; }
 }
+
+/* Figure cards as the design sizes them: 118px with a picture; 100px and tighter where five or six share a row. */
+.eq-stat:has(> span > .eq-picture) { min-height: 118px; align-content: center; }
+:has(> :nth-child(5)) > .eq-stat,
+[data-testid="to-box-counters"] .eq-stat { min-height: 100px; align-content: center; }
+:has(> :nth-child(5)) > .eq-stat { padding: 14px 12px; }
+[data-testid="to-box-counters"] > div { transition: translate 0.15s, box-shadow 0.15s; }
+[data-testid="to-box-counters"] > div:hover { translate: 0 -1px; box-shadow: 0 14px 40px #002f6029; }
+/* The dot of an amber chip. */
+.eq-near-dot::before { content: ""; width: 6px; height: 6px; margin-inline-end: 5px; border-radius: 50%; background: currentColor; display: inline-block; flex: none; }
+
+/* Wide lists below a full-width screen: cells and chips wrap, as the design draws them, so the last columns stay in view. */
+@media (min-width: 1024px) and (max-width: 1699px) {
+  .eq-wrap-narrow :is(th, td) { padding-inline: 6px; }
+  .eq-wrap-narrow td > span.inline-flex { flex-wrap: wrap; }
+  .eq-wrap-narrow td:nth-child(2) { max-width: 128px; overflow-wrap: anywhere; }
+  .eq-wrap-narrow .eq-btn2 { padding-inline: 10px; }
+  .eq-wrap-narrow td, .eq-wrap-narrow td span { white-space: normal; }
+  .eq-wrap-narrow td .eq-row-no, .eq-wrap-narrow td button { white-space: nowrap; }
+}
+/* The Shared Box figures, at the height of the design's. */
+[data-testid="shared-box-tracking"] .eq-stat, [data-testid="shared-box-page"] .eq-stat { min-height: 118px; align-content: center; }

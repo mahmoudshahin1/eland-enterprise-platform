@@ -39,7 +39,7 @@ export const AssignTable: React.FC<{
 }> = ({ rows, loading, emptyText, renderActions, onOpen, page }) => (
   <div data-testid="assign-table">
     <div className="overflow-x-auto px-3 pb-2.5">
-      <table className="eq-table eq-table-rows w-full">
+      <table className="eq-table eq-table-rows eq-wrap-narrow w-full">
         <caption className="sr-only">Sales quotations and VIP requests</caption>
         <thead>
           <tr>
@@ -117,7 +117,7 @@ export const AssignTable: React.FC<{
                 </td>
                 <td className="whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
-                    <Badge tone="info">{row.statusLabel}</Badge>
+                    <Badge tone={row.statusLabel === 'On hold' ? 'near' : 'info'}>{row.statusLabel}</Badge>
                     <LateBadge late={row.late} lateDepartment={row.lateDepartment} />
                   </span>
                 </td>

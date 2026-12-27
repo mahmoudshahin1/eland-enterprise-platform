@@ -38,7 +38,7 @@ const toneClasses: Record<BadgeTone, string> = {
   approved: 'bg-accent-50 text-accent-700',
   late: 'bg-late-tint text-late',
   returned: 'bg-returned-tint text-returned',
-  near: 'bg-near-tint text-near',
+  near: 'eq-near-dot bg-near-tint text-near',
 };
 
 export interface BadgeProps {

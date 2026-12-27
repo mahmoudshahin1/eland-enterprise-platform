@@ -4,7 +4,7 @@
  * fills it from its own data hook.
  */
 import React from 'react';
-import { AlertOctagon, AlertTriangle, Info, RefreshCw } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, Info, RotateCw } from 'lucide-react';
 import { ErrorState } from '../ui/ErrorState';
 import { agoText } from '../quotation-flow/ToFlowModel';
 
@@ -85,7 +85,7 @@ export const DashboardShell: React.FC<{
       <div className="flex items-center gap-2">
         {actions}
         <button type="button" className="eq-btn2" onClick={onRefresh} disabled={loading}>
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden /> Refresh
+          <RotateCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden /> Refresh
         </button>
       </div>
     </div>
