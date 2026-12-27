@@ -5,6 +5,7 @@
  */
 import React, { useState } from 'react';
 import { Modal } from '../ui/Modal';
+import { NavIcon } from '../layout/navIcons';
 import { REGION_LABEL } from '../../services/quotationFlowApiService';
 import type { AssignRow } from '../../services/technicalOfficeDashboardApiService';
 import { Pager } from './FlowBits';
@@ -172,22 +173,27 @@ export const AssignDialog: React.FC<{
     <Modal
       open
       onClose={busy ? () => undefined : onClose}
-      title={`Assign ${row.number}`}
+      title={
+        <>
+          Assign {row.number}
+          <span className="block text-[14px] font-normal text-muted">
+            {row.kind === 'VIP' ? `${row.requestIds.length} VIP cable ${row.requestIds.length === 1 ? 'request' : 'requests'} of ${row.customerName}` : `Sales quotation of ${row.customerName}`}
+          </span>
+        </>
+      }
+      widthClassName="max-w-[45rem]"
       footer={
         <>
+          <button type="button" className="eq-btn" onClick={() => void go()} disabled={busy || !picked} data-testid="assign-confirm">
+            <NavIcon name="user" className="h-[18px] w-[18px]" /> {busy ? 'Assigning…' : 'Assign'}
+          </button>
           <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>
             Cancel
-          </button>
-          <button type="button" className="eq-btn" onClick={() => void go()} disabled={busy || !picked} data-testid="assign-confirm">
-            {busy ? 'Assigning…' : 'Assign'}
           </button>
         </>
       }
     >
       <div className="space-y-3 text-[13px]">
-        <p className="text-slate-700">
-          {row.kind === 'VIP' ? `${row.requestIds.length} VIP cable ${row.requestIds.length === 1 ? 'request' : 'requests'} of ${row.customerName}` : `Sales quotation of ${row.customerName}`}
-        </p>
         {error && (
           <p role="alert" className="text-red-700">
             {error}
@@ -196,33 +202,38 @@ export const AssignDialog: React.FC<{
         {choices.length === 0 ? (
           <p className="text-slate-600">No other engineer to pick.</p>
         ) : (
-          <fieldset className="max-h-72 space-y-1 overflow-y-auto">
-            <legend className="mb-1 text-[12px] text-muted">Engineer (open work now)</legend>
+          <fieldset className="max-h-[22rem] space-y-2 overflow-y-auto">
+            <legend className="mb-2 text-[16px] font-semibold text-ink">Engineer (open work now)</legend>
             {choices.map((c, i) => (
               <React.Fragment key={c.id}>
+                {c.group === 'team' && i === 0 && <p className="font-semibold text-ink">{row.marketRegion ? `${REGION_LABEL[row.marketRegion]} team` : 'Teams'}</p>}
                 {c.group === 'other' && i > 0 && choices[i - 1].group === 'team' && (
-                  <p className="pt-1 text-[12px] text-muted" data-testid="assign-other-engineers">
+                  <p className="pt-1 font-semibold text-ink" data-testid="assign-other-engineers">
                     Other engineers
                   </p>
                 )}
-                <label className={`flex items-center gap-2 border px-2 py-1.5 ${picked === c.id ? 'border-brand-500 bg-brand-50' : 'border-line'}`} data-testid="assign-engineer-choice">
-                  <input type="radio" name="assign-engineer" value={c.id} checked={picked === c.id} onChange={() => setPicked(c.id)} />
+                <label className={`flex cursor-pointer items-start gap-3 rounded-panel border px-3 py-2.5 ${picked === c.id ? 'border-brand-500 bg-tint' : 'border-line'}`} data-testid="assign-engineer-choice">
+                  <input type="radio" name="assign-engineer" className="mt-0.5 h-4 w-4" value={c.id} checked={picked === c.id} onChange={() => setPicked(c.id)} />
                   <span className="flex-1">
-                    {c.name}
-                    {c.teamName && <span className="ml-1 text-[11px] text-slate-500">{c.teamName}</span>}
-                    {c.suggested && <span className="ml-2 text-[11px] font-semibold text-success-700">Suggested: least open work</span>}
+                    <span className="block text-[14px] font-semibold text-ink">
+                      {c.name}
+                      {c.teamName && ` · ${c.teamName.replace(/^Technical Office:\s*/, '')}`}
+                    </span>
+                    <span className="block text-[12px] tabular-nums text-muted">
+                      {c.suggested && 'Suggested: least open work · '}
+                      {c.open} open
+                      {c.late > 0 && ` · ${c.late} late`}
+                    </span>
                   </span>
-                  <span className="tabular-nums text-slate-700">{c.open} open</span>
-                  {c.late > 0 && <span className="tabular-nums text-red-700">{c.late} late</span>}
                 </label>
               </React.Fragment>
             ))}
           </fieldset>
         )}
         {row.kind === 'SALES' && (
-          <label className="block text-[12px] text-muted">
+          <label className="block font-semibold text-ink">
             Note to the engineer (optional)
-            <textarea className="mt-1 w-full border border-line p-2 text-[13px] text-slate-800" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
+            <textarea className="mt-1 w-full rounded-panel border border-line-strong p-2.5 text-[14px] font-normal text-ink" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
           </label>
         )}
       </div>

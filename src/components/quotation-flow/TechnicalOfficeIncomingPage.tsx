@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { Clock, Filter, RefreshCw, User, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ErrorState } from '../ui/ErrorState';
 import { PageHeader } from '../ui/PageHeader';
@@ -15,6 +15,15 @@ import { FlowActionDialog } from './FlowActionDialog';
 import { parseHolder, parseYmd } from '../dashboard/dashboardLinks';
 import { cairoYmd } from '../../domain/technicalOfficeMetrics';
 import { REGION_LABEL } from '../../domain/quotationFlow';
+
+/** One filter a dashboard link set: what it keeps, and Clear. */
+const LinkFilter: React.FC<{ icon: LucideIcon; testId: string; text: string; onClear: () => void }> = ({ icon: Icon, testId, text, onClear }) => (
+  <li className="flex flex-wrap items-center gap-3 py-2.5" data-testid={testId}>
+    <span className="eq-icotile" aria-hidden><Icon className="h-[18px] w-[18px]" /></span>
+    <span className="min-w-0 flex-1 text-[14px] font-semibold text-ink">{text}</span>
+    <button type="button" className="eq-btn2" onClick={onClear}>Clear</button>
+  </li>
+);
 
 /**
  * The Technical Office manager's Incoming page (R3): every Sales quotation and VIP (Eland) request
@@ -94,6 +103,17 @@ export const TechnicalOfficeIncomingPage: React.FC<{ headerActions?: React.React
         }
       />
 
+      {(received || holder || sentBefore) && (
+        <section className="eq-panel px-5 py-4" aria-label="Filters set by a link">
+          <h2 className="eq-h2 mb-2">Filters set by the dashboard</h2>
+          <ul className="divide-y divide-line">
+            {received && <LinkFilter icon={Filter} testId="incoming-received-filter" text={`${RECEIVED_TITLE[received]}: Sales quotations sent to the office today`} onClear={() => setReceived('')} />}
+            {holder && <LinkFilter icon={User} testId="assign-holder-filter" text={`Held by ${holder === 'any' ? 'an engineer' : `the ${REGION_LABEL[holder.slice(5) as keyof typeof REGION_LABEL]} team`}`} onClear={() => setHolder(null)} />}
+            {sentBefore && <LinkFilter icon={Clock} testId="assign-sent-before-filter" text={`Sent to the office before ${sentBefore === cairoYmd(new Date()) ? 'today' : sentBefore}`} onClear={() => setSentBefore(null)} />}
+          </ul>
+        </section>
+      )}
+
       <ToFlowFilters
         value={filter}
         onChange={setFilter}
@@ -115,30 +135,6 @@ export const TechnicalOfficeIncomingPage: React.FC<{ headerActions?: React.React
           </h2>
         }
       >
-        {holder && (
-          <p className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-surface px-4 py-2 text-[13px] text-ink" data-testid="assign-holder-filter">
-            <span>Held by {holder === 'any' ? 'an engineer' : `the ${REGION_LABEL[holder.slice(5) as keyof typeof REGION_LABEL]} team`}</span>
-            <button type="button" className="text-brand-500 hover:underline" onClick={() => setHolder(null)}>
-              Clear
-            </button>
-          </p>
-        )}
-        {sentBefore && (
-          <p className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-surface px-4 py-2 text-[13px] text-ink" data-testid="assign-sent-before-filter">
-            <span>Sent to the office before {sentBefore === cairoYmd(new Date()) ? 'today' : sentBefore}</span>
-            <button type="button" className="text-brand-500 hover:underline" onClick={() => setSentBefore(null)}>
-              Clear
-            </button>
-          </p>
-        )}
-        {received && (
-          <p className="flex flex-wrap items-center gap-2 border-b border-line bg-brand-surface px-4 py-2 text-[13px] text-ink" data-testid="incoming-received-filter">
-            <span>{RECEIVED_TITLE[received]}: Sales quotations sent to the office today</span>
-            <button type="button" className="text-brand-500 hover:underline" onClick={() => setReceived('')}>
-              Clear
-            </button>
-          </p>
-        )}
         {page.data?.vipLimited && (
           <p className="border-b border-line bg-amber-50 px-4 py-2 text-[12px] text-amber-900" data-testid="incoming-vip-limited">
             More VIP requests were sent on in this period than the list shows; the oldest are left out. The card's count is complete.
