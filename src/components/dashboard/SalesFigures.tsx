@@ -143,7 +143,7 @@ export const SalesOldest: React.FC<{ d: SalesDashboardData; elapsed?: boolean }>
       {d.oldest.length === 0 && <p className="text-[15px] text-muted">No quotation that was sent is still open.</p>}
       <RowList label="Oldest open quotations">
         {d.oldest.map((o) => (
-          <Row key={o.inquiryId} tone={o.whereNow === SALES_WHERE_NOW_LABEL.RETURNED ? 'returned' : 'info'} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
+          <Row key={o.inquiryId} tone={o.late ? 'late' : o.whereNow === SALES_WHERE_NOW_LABEL.RETURNED ? 'returned' : 'info'} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
             <span className="eq-icotile" aria-hidden>
               <FileText className="h-[18px] w-[18px]" />
             </span>
@@ -153,6 +153,7 @@ export const SalesOldest: React.FC<{ d: SalesDashboardData; elapsed?: boolean }>
                 {o.customerName} · {o.whereNow}
               </span>
             </span>
+            {o.late && <span className="eq-chip" data-tone="late">Late</span>}
             <span className="text-[13px] tabular-nums text-muted">
               {elapsed && o.ageMs != null ? `${formatElapsed(o.ageMs)} · ${o.days} working days` : `${o.days} working days`} since sent
             </span>

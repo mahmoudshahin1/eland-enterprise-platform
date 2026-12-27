@@ -22,6 +22,7 @@ import {
   type SalesListFilter,
 } from './quotationFlowService';
 import { salesRegionScopeOf } from './salesRegionScope';
+import { lateIds } from './dashboardStates/salesStates';
 import { approvalWaitingInquiryIds } from './salesApprovalQueue';
 
 const TREND_DAYS = 20;
@@ -168,6 +169,9 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
     }))
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 
+  // The mark on an oldest row follows the Late card's own rule, so the two never disagree.
+  const lateOldest = new Set(oldest.length ? await lateIds({ id: { in: oldest.map((o) => o.inquiryId) } }, now) : []);
+
   return {
     generatedAt: now.toISOString(),
     scope: team ? 'team' : 'mine',
@@ -201,6 +205,7 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
       inquiryId: o.inquiryId,
       number: displayInquiryNumber(o.inquiry),
       customerName: o.inquiry.customerName,
+      late: lateOldest.has(o.inquiryId),
       whereNow: SALES_WHERE_NOW_LABEL[salesWhereNow(o) ?? 'TECHNICAL_OFFICE'],
       days: Math.round(workingDaysBetween(o.sentToTechnicalOfficeAt as Date, now) * 10) / 10,
       /** Clock time since it was sent, for the new look (formatElapsed). */

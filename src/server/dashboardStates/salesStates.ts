@@ -29,7 +29,8 @@ function finishedWhere(list: Where, now: Date): Where {
   return { AND: [list, { quotations: { some: { isCurrent: true, issuedAt: { gte: since ?? now } } } }] };
 }
 
-async function lateIds(list: Where, now: Date): Promise<string[]> {
+/** The quotations of a list that are late: the one rule behind the Late card, its list and a row's mark. */
+export async function lateIds(list: Where, now: Date): Promise<string[]> {
   const rows = await prismaOrThrow().quotationFlow.findMany({
     where: { AND: [LATE_CANDIDATE_WHERE, stayWallPrefilter(now), { inquiry: openWhere(list) }] },
     select: { inquiryId: true, inquiryGroupKey: true, toStatus: true, inquiry: { select: { createdAt: true } } },
