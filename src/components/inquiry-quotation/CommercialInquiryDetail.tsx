@@ -3227,8 +3227,21 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
             {/* Cable Lines Table */}
             {/* Item 9.5: the cable lines use the shared calm table (.eq-table), no styling of their own. */}
             <div className="eq-panel overflow-hidden">
-              <div className="overflow-x-auto [&_td]:px-2 [&_th]:px-2">
-                <table className="eq-table min-w-[900px]">
+              {/* A phone has no header row, so "select all" stands above the cards. */}
+              {!salesReadsLines && filteredLines.length > 0 && (
+                <label className="flex items-center gap-2 px-3 pt-3 text-[13px] font-semibold text-ink sm:hidden">
+                  <input
+                    type="checkbox"
+                    checked={selectedLineIds.size === filteredLines.length}
+                    onChange={toggleAllLines}
+                    aria-label="Select all cable lines"
+                  />
+                  Select all
+                </label>
+              )}
+              {/* On a phone each line is a card of "name: value" lines, so lengths, drums and prices stay on screen. */}
+              <div className="eq-stack-phone eq-stack-plain overflow-x-auto [&_td]:px-2 [&_th]:px-2 max-sm:px-3 max-sm:[&_td]:!static max-sm:[&_td]:!h-auto max-sm:[&_td]:!border-0 max-sm:[&_td]:!px-0 max-sm:[&_td]:!whitespace-normal">
+                <table className="eq-table min-w-[900px] max-sm:!block max-sm:!min-w-0">
                   <thead>
                     <tr>
                       {!salesReadsLines && <th scope="col" className="w-10 text-center">
@@ -3292,7 +3305,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                               : ''
                           }`}
                         >
-                          {!salesReadsLines && <td className="text-center">
+                          {!salesReadsLines && <td className="text-center max-sm:!pb-0 max-sm:!text-left">
                             <input
                               type="checkbox"
                               checked={selectedLineIds.has(line.id)}
@@ -3303,9 +3316,10 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                           {tableColumns.map((col) => (
                               <td
                                 key={col.id}
+                                data-label={col.id === 'cableDescription' ? undefined : col.label}
                                 className={
                                   col.id === 'cableDescription'
-                                    ? 'min-w-[180px] max-w-[360px] whitespace-normal break-words'
+                                    ? 'min-w-[180px] max-w-[360px] whitespace-normal break-words max-sm:!min-w-0 max-sm:!text-left'
                                     : `whitespace-nowrap ${col.dataType === 'number' ? 'eq-num' : ''}`
                                 }
                               >
@@ -3348,7 +3362,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                             ))}
                           {!salesReadsLines && <td className="eq-num whitespace-nowrap sticky right-0 z-[1] bg-white border-l border-line">
                             {canEditLines ? (
-                              <div className="flex items-center justify-end">
+                              <div className="flex items-center justify-end max-sm:gap-3">
                                 <button
                                   type="button"
                                   onClick={() => openLineEditor(line)}

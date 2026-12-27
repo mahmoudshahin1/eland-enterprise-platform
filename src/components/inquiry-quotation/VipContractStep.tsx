@@ -233,7 +233,7 @@ export function VipContractStep(props: VipContractStepProps) {
           <div className="eq-panel eq-panel-pad">
             <strong className="text-[16px] font-semibold text-ink">Explore more cables</strong>
             <p className="mt-1 text-[13px]">Another project or more cross-sections? Browse the catalogue and configure other cables while this order is prepared.</p>
-            <Link to="/customer/products" className="eq-btn2 mt-2 w-full">
+            <Link to="/customer/products" className="eq-btn2 mt-2 w-full !h-auto whitespace-normal py-1.5 text-center">
               Browse the product catalog
             </Link>
           </div>
