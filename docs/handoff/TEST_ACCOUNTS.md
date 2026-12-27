@@ -73,3 +73,29 @@ no Planning manager role in the app, so no Planning manager account.
 | Mohamed Ahmed | m.ahmed@energya.com | SALES_MANAGER | Sales | — | Development persona | DEMO_SALES_PASSWORD, else TEST_ACCOUNTS_PASSWORD (created only when one is set) |
 | Eng. Mohamed Ahmed | sales@energya.com | SALES_MANAGER | Sales | — | Development persona | DEMO_SALES_PASSWORD, else TEST_ACCOUNTS_PASSWORD (created only when one is set) |
 | Eng. Tarek Hasan | technical@energya.com | TECHNICAL_OFFICE_ENGINEER | Technical Office | — | Development persona | DEMO_TECH_PASSWORD, else TEST_ACCOUNTS_PASSWORD (created only when one is set) |
+
+## Added 27 December: a manager, a section head and two staff in every department
+
+Sales and the Technical Office have them per region (Mohamed Abdel Sattar, Musab and Aya manage as before). A section head is the team's Supervisor.
+All sign in with TEST_ACCOUNTS_PASSWORD.
+
+| Name | Email | Role | Team and position |
+|---|---|---|---|
+| Rania Fouad | sales.local.head@energya.local | SALES_REPRESENTATIVE | SUPERVISOR @ Sales: Local [LOCAL] |
+| Karim Adel | sales.europe.head@energya.local | SALES_REPRESENTATIVE | SUPERVISOR @ Sales: Export Europe [EXPORT_EUROPE] |
+| Dalia Nabil | sales.africa.head@energya.local | SALES_REPRESENTATIVE | SUPERVISOR @ Sales: Export Africa [EXPORT_AFRICA] |
+| Ghada Salem | to.europe.manager@energya.local | TECHNICAL_OFFICE_MANAGER | MANAGER @ Technical Office: Export Europe [EXPORT_EUROPE] |
+| Tarek Helmy | to.africa.manager@energya.local | TECHNICAL_OFFICE_MANAGER | MANAGER @ Technical Office: Export Africa [EXPORT_AFRICA] |
+| Sameh Roushdy | to.europe.head@energya.local | TECHNICAL_OFFICE_ENGINEER | SUPERVISOR @ Technical Office: Export Europe [EXPORT_EUROPE] |
+| Nermin Shaker | to.africa.head@energya.local | TECHNICAL_OFFICE_ENGINEER | SUPERVISOR @ Technical Office: Export Africa [EXPORT_AFRICA] |
+| Hany Lotfy | costing.flow.head@energya.local | COSTING_USER | SUPERVISOR @ Costing |
+| Yara Sobhy | costing.flow.2@energya.local | COSTING_USER | ENGINEER @ Costing |
+| Magdy Anwar | procurement.flow.head@energya.local | PROCUREMENT_USER | SUPERVISOR @ Procurement |
+| Salma Tarek | procurement.flow.2@energya.local | PROCUREMENT_USER | ENGINEER @ Procurement |
+| Ashraf Galal | planning.flow.manager@energya.local | PLANNING_USER | MANAGER @ Planning |
+| Rasha Emad | planning.flow.head@energya.local | PLANNING_USER | SUPERVISOR @ Planning |
+| Menna Ashraf | planning.flow.2@energya.local | PLANNING_USER | ENGINEER @ Planning |
+| Osama Kamel | finance.flow.manager@energya.local | FINANCE_MANAGER | MANAGER @ Finance |
+| Noha Sami | finance.flow.head@energya.local | FINANCE_USER | SUPERVISOR @ Finance |
+| Amr Diab Fawzy | finance.flow.1@energya.local | FINANCE_USER | ENGINEER @ Finance |
+| Shaimaa Hassan | finance.flow.2@energya.local | FINANCE_USER | ENGINEER @ Finance |

@@ -13,9 +13,11 @@ import { flowActorRoles } from '../domain/quotationFlow';
 import { SALES_OWNER_CHANGE_KEY } from '../domain/quotationSalesOwner';
 import { getPrisma } from './db';
 import { findInquiryIdByLegacyNumber } from './legacyInquiryNumber';
-import { salesOwnerWhere } from './quotationFlowService';
+import { isSalesSectionHead, salesOwnerWhere } from './quotationFlowService';
 import { isUserHeadOfSales, salesTeamRegions } from './quotationSalesOwnerRepository';
 import { ownedCustomerIdsOf } from './salesWorkbenchRepository';
+import { technicalOfficeRecordWhere } from './technicalOfficeRegion';
+import { VIP_INQUIRY_WHERE } from './vipInquiryWhere';
 
 export const OTHER_SALES_OWNER_MESSAGE = 'This quotation belongs to another Sales owner or region.';
 
@@ -32,16 +34,6 @@ export function isLimitedToSales(actor: RequestActor): boolean {
   const roles = flowActorRoles(actor);
   return roles.sales && !roles.admin && !roles.technicalOffice && !roles.costing && !roles.procurement && !roles.planning && !hasRole(actor, 'FINANCE_MANAGER');
 }
-
-const VIP: Where = {
-  OR: [
-    { commercialMetadata: { path: ['inquiryProcessCode'], equals: 'VIP_FAST_TRACK' } },
-    { customerMaster: { is: { defaultInquiryProcessCode: 'VIP_FAST_TRACK' } } },
-    { customerMaster: { is: { defaultInquiryProcessCode: null, classification: { is: { defaultInquiryProcessCode: 'VIP_FAST_TRACK' } } } } },
-    { customerMaster: { is: { defaultInquiryProcessCode: null, segment: { is: { defaultInquiryProcessCode: 'VIP_FAST_TRACK' } } } } },
-    { customerMaster: { is: { defaultInquiryProcessCode: null, customerGroup: { is: { defaultInquiryProcessCode: 'VIP_FAST_TRACK' } } } } },
-  ],
-};
 
 /** No Sales user owns it: the other side of salesOwnerWhere. A creator who is not a Sales user (the customer) is no owner. */
 async function unownedWhere(): Promise<Where> {
@@ -71,15 +63,21 @@ export function salesRecordWhere(actor: RequestActor, mode: SalesScopeMode = 're
 }
 
 async function workOutWhere(actor: RequestActor, mode: SalesScopeMode): Promise<Where | null> {
-  if (!isLimitedToSales(actor)) return null;
+  if (!isLimitedToSales(actor)) return technicalOfficeRecordWhere(actor);
   const prisma = getPrisma();
   if (!prisma) return { id: { in: [] } };
   const manager = hasRole(actor, 'SALES_MANAGER');
   if (manager && (await isUserHeadOfSales(prisma, actor.id!))) return null;
-  const regions = mode === 'read' || manager ? ((await salesTeamRegions(prisma, actor.id!)) as QuotationMarketRegion[]) : [];
+  const own_regions = (await salesTeamRegions(prisma, actor.id!)) as QuotationMarketRegion[];
+  // A Sales section head (a Supervisor of a Sales team) changes the region's quotations as its manager does.
+  const leads = manager || (await isSalesSectionHead(actor));
+  const regions = mode === 'read' || leads ? own_regions : [];
+  // A quotation nobody owns waits for its own region; without a region of their own, or of the quotation, it waits for everyone.
+  const nobodys = await unownedWhere();
+  const unowned: Where = own_regions.length ? { AND: [nobodys, { OR: [{ marketRegion: { in: own_regions } }, { marketRegion: null }] }] } : nobodys;
   const customers = await ownedCustomerIdsOf(actor.id!);
   const own: Where[] = [salesOwnerWhere(actor, actor.id!), ...(customers.length ? [{ customerMasterId: { in: customers } }] : [])];
-  return { OR: [...own, await unownedWhere(), VIP, ...(regions.length ? [{ marketRegion: { in: regions } }] : [])] };
+  return { OR: [...own, unowned, VIP_INQUIRY_WHERE, ...(regions.length ? [{ marketRegion: { in: regions } }] : [])] };
 }
 
 /** True when the actor may open (or change) this quotation. An id that names no quotation is left to the route (404). */

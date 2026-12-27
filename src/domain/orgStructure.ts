@@ -3,7 +3,7 @@
  * "Supervisor" and "engineer" are team positions, not RBAC roles.
  */
 
-export type OrgDepartmentCode = 'TECHNICAL_OFFICE' | 'SALES' | 'COSTING';
+export type OrgDepartmentCode = 'TECHNICAL_OFFICE' | 'SALES' | 'COSTING' | 'PROCUREMENT' | 'PLANNING' | 'FINANCE';
 export type OrgPosition = 'MANAGER' | 'SUPERVISOR' | 'ENGINEER';
 
 export interface OrgMembership {

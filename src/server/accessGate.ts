@@ -10,6 +10,7 @@ import { resolveRequestActor, runWithRequestActor, type RequestActor } from './a
 import { customerMay, customerRightFor } from './customerPortalPermissions';
 import { getPrisma } from './db';
 import { OTHER_SALES_OWNER_MESSAGE, isLimitedToSales, maySalesUseInquiry, type SalesScopeMode } from './salesRecordScope';
+import { isLimitedToTechnicalOffice } from './technicalOfficeRegion';
 
 type RecordKind =
   | 'inquiry' | 'line' | 'quotation' | 'order' | 'agreement' | 'commitment' | 'release' | 'study' | 'studyResult' | 'group' | 'shipmentCost' | 'financialOffer' | 'cableRequest' | 'thread' | 'case' | 'opportunity';
@@ -58,6 +59,7 @@ const RECORD_FIELDS: ReadonlyArray<readonly [RegExp, RecordKind]> = [
 /** One request names a handful of records. A request that names more than this is refused. */
 const MOST_RECORDS = 200;
 
+const OTHER_REGION_MESSAGE = 'This quotation belongs to another market region.';
 /** Taking a quotation nobody owns, and naming its owner, have their own rule (region and role) in their service. */
 const OWN_RULE = /^\/quotation-flow\/quotations\/[^/]+\/(take-ownership|sales-owner)$/i;
 /** Requests that send data only to have it worked out: nothing is stored, so the rule for reading decides. */
@@ -173,12 +175,14 @@ export function createAccessGate(options: AccessGateOptions = {}) {
         const right = customerRightFor(req.method, path);
         if (right && !(await customerMay(actor, right))) return res.status(403).json({ error: `Customer portal permission required: ${right}`, code: 'FORBIDDEN' });
       }
-      if (isLimitedToSales(actor) && !OWN_RULE.test(path)) {
+      const sales = isLimitedToSales(actor);
+      // The Technical Office passes the same gate: its own region only (technicalOfficeRegion.ts).
+      if ((sales || isLimitedToTechnicalOffice(actor)) && !OWN_RULE.test(path)) {
         const reads = req.method === 'GET' || req.method === 'HEAD' || CALCULATES.test(path) || REGION_WORK.test(path);
         // The id is taken from the path as it was sent: ids and numbers are compared as they are written.
         const records = recordsNamedBy(req.path.replace(/\/+$/, ''), req.query, req.body);
         if (!(await salesMayUse(actor, records, reads ? 'read' : 'write'))) {
-          return res.status(403).json({ error: OTHER_SALES_OWNER_MESSAGE, code: 'FORBIDDEN' });
+          return res.status(403).json({ error: sales ? OTHER_SALES_OWNER_MESSAGE : OTHER_REGION_MESSAGE, code: 'FORBIDDEN' });
         }
       }
       // The live stream stays open and checks the session again itself: it never reuses this answer.

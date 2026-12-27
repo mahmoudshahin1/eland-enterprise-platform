@@ -5,6 +5,7 @@ import { isSystemAdministrator } from '../domain/orgStructure';
 import { actorRoleCodes } from './orgStructureRepository';
 import {
   createOrgTeam,
+  setOrgTeamRegion,
   getOrgMe,
   getOrgStructure,
   linkOrgTeamCustomer,
@@ -91,6 +92,17 @@ orgStructureRouter.post('/teams', async (req, res) => {
   if (!actor) return;
   try {
     res.status(201).json(await createOrgTeam(req.body || {}, actor));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+orgStructureRouter.put('/teams/:teamId/region', async (req, res) => {
+  const actor = await requireAdmin(req.headers.authorization, res);
+  if (!actor) return;
+  try {
+    await setOrgTeamRegion(req.params.teamId, req.body || {}, actor);
+    res.json({ ok: true });
   } catch (err) {
     sendError(res, err);
   }

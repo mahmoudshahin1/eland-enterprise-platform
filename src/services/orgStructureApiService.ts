@@ -1,7 +1,8 @@
 import { httpClient } from '../api/httpClient';
 
 export type OrgPositionDto = 'MANAGER' | 'SUPERVISOR' | 'ENGINEER';
-export type OrgDepartmentCodeDto = 'TECHNICAL_OFFICE' | 'SALES' | 'COSTING';
+export type OrgDepartmentCodeDto = 'TECHNICAL_OFFICE' | 'SALES' | 'COSTING' | 'PROCUREMENT' | 'PLANNING' | 'FINANCE';
+export type OrgRegionDto = 'LOCAL' | 'EXPORT_EUROPE' | 'EXPORT_AFRICA';
 
 export interface OrgMeView {
   visibility: 'unrestricted' | 'teams' | 'own';
@@ -14,6 +15,7 @@ export interface OrgTeamView {
   code: string;
   name: string;
   isActive: boolean;
+  marketRegion: OrgRegionDto | null;
   members: Array<{ userId: string; name: string; email: string; position: OrgPositionDto }>;
   customers: Array<{ customerId: string; code: string; name: string }>;
 }
@@ -38,6 +40,9 @@ export const fetchOrgStructure = (token: string | null): Promise<OrgStructureDto
 
 export const createOrgTeamApi = (token: string | null, input: { departmentCode: OrgDepartmentCodeDto; code: string; name: string }) =>
   httpClient.post<{ id: string }>(`${BASE}/teams`, input, { token });
+
+export const setOrgTeamRegionApi = (token: string | null, teamId: string, marketRegion: OrgRegionDto | null) =>
+  httpClient.put<{ ok: true }>(`${BASE}/teams/${encodeURIComponent(teamId)}/region`, { marketRegion }, { token });
 
 export const setOrgTeamMemberApi = (token: string | null, teamId: string, input: { userId: string; position: OrgPositionDto }) =>
   httpClient.put<{ ok: true }>(`${BASE}/teams/${encodeURIComponent(teamId)}/members`, input, { token });

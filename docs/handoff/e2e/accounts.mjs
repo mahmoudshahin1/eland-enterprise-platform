@@ -18,6 +18,42 @@ export const E2E_ACCOUNTS = [
   { username: 'to.local.1', role: 'TECHNICAL_OFFICE_ENGINEER' },
   { username: 'to.local.2', role: 'TECHNICAL_OFFICE_ENGINEER' },
   { username: 'to.local.supervisor', role: 'TECHNICAL_OFFICE_ENGINEER' },
+
+  { username: 'sales.local.head', role: 'SALES_REPRESENTATIVE' },
+
+  { username: 'sales.europe.head', role: 'SALES_REPRESENTATIVE' },
+
+  { username: 'sales.africa.head', role: 'SALES_REPRESENTATIVE' },
+
+  { username: 'to.europe.manager', role: 'TECHNICAL_OFFICE_MANAGER' },
+
+  { username: 'to.africa.manager', role: 'TECHNICAL_OFFICE_MANAGER' },
+
+  { username: 'to.europe.head', role: 'TECHNICAL_OFFICE_ENGINEER' },
+
+  { username: 'to.africa.head', role: 'TECHNICAL_OFFICE_ENGINEER' },
+
+  { username: 'costing.flow.head', role: 'COSTING_USER' },
+
+  { username: 'costing.flow.2', role: 'COSTING_USER' },
+
+  { username: 'procurement.flow.head', role: 'PROCUREMENT_USER' },
+
+  { username: 'procurement.flow.2', role: 'PROCUREMENT_USER' },
+
+  { username: 'planning.flow.manager', role: 'PLANNING_USER' },
+
+  { username: 'planning.flow.head', role: 'PLANNING_USER' },
+
+  { username: 'planning.flow.2', role: 'PLANNING_USER' },
+
+  { username: 'finance.flow.manager', role: 'FINANCE_MANAGER' },
+
+  { username: 'finance.flow.head', role: 'FINANCE_USER' },
+
+  { username: 'finance.flow.1', role: 'FINANCE_USER' },
+
+  { username: 'finance.flow.2', role: 'FINANCE_USER' },
   { username: 'to.europe.1', role: 'TECHNICAL_OFFICE_ENGINEER' },
   { username: 'to.europe.2', role: 'TECHNICAL_OFFICE_ENGINEER' },
   { username: 'to.africa.1', role: 'TECHNICAL_OFFICE_ENGINEER' },

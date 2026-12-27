@@ -6,6 +6,8 @@ import {
   linkOrgTeamCustomerApi,
   removeOrgTeamMemberApi,
   setOrgTeamMemberApi,
+  setOrgTeamRegionApi,
+  type OrgRegionDto,
   unlinkOrgTeamCustomerApi,
   type OrgDepartmentCodeDto,
   type OrgPositionDto,
@@ -14,6 +16,7 @@ import {
 } from '../../../services/orgStructureApiService';
 import { Badge, Button, Card, EmptyState, LoadingState, Select, Table, TBody, Tabs, Td, Th, THead } from '../../ui';
 import { Failure, Initials, InputField, SelectField } from './AdminParts';
+import { MARKET_REGIONS, REGION_LABEL } from '../../../domain/quotationFlow';
 
 const POSITIONS: Array<{ value: OrgPositionDto; label: string }> = [
   { value: 'MANAGER', label: 'Manager' },
@@ -32,7 +35,9 @@ const TeamCard: React.FC<{
   data: OrgStructureDto;
   onChange: (work: () => Promise<unknown>) => void;
   token: string | null;
-}> = ({ team, data, onChange, token }) => {
+  /** Sales and Technical Office teams serve a market region. */
+  regional: boolean;
+}> = ({ team, data, onChange, token, regional }) => {
   const [userId, setUserId] = useState('');
   const [position, setPosition] = useState<OrgPositionDto>('ENGINEER');
   const [customerId, setCustomerId] = useState('');
@@ -41,6 +46,24 @@ const TeamCard: React.FC<{
 
   return (
     <Card title={team.name} subtitle={team.code} flushBody>
+      {regional && (
+        <div className="px-[18px] pt-3">
+          <SelectField
+            label="Market region"
+            aria-label={`Market region of ${team.name}`}
+            wrapClassName="max-w-[16rem]"
+            value={team.marketRegion ?? ''}
+            onChange={(e) => onChange(() => setOrgTeamRegionApi(token, team.id, (e.target.value || null) as OrgRegionDto | null))}
+          >
+            <option value="">Every region</option>
+            {MARKET_REGIONS.map((r) => (
+              <option key={r} value={r}>
+                {REGION_LABEL[r]}
+              </option>
+            ))}
+          </SelectField>
+        </div>
+      )}
       <section aria-label={`Members of ${team.name}`}>
         <h4 className="px-[18px] pt-3 text-[14px] font-semibold text-ink">Members</h4>
         <div className="flex flex-wrap items-end gap-2 px-[18px] pt-2">
@@ -254,7 +277,7 @@ export const OrganizationAdmin: React.FC<{ token: string | null }> = ({ token })
           {department.teams.length === 0 && <EmptyState title="No teams in this department yet." />}
           <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
             {department.teams.map((team) => (
-              <TeamCard key={team.id} team={team} data={data!} onChange={change} token={token} />
+              <TeamCard key={team.id} team={team} data={data!} onChange={change} token={token} regional={department.code === 'SALES' || department.code === 'TECHNICAL_OFFICE'} />
             ))}
           </div>
         </div>

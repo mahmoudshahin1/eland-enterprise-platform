@@ -16,7 +16,7 @@ describe('Technical Office path sample accounts', () => {
     }
     // R13-3 (O2): Musab and Aya are added as Technical Office managers (Section Heads) beside the original manager.
     const managers = FLOW_ACCOUNTS.filter((a) => a.role === 'TECHNICAL_OFFICE_MANAGER');
-    assert.deepEqual(managers.map((m) => m.username).sort(), ['to.aya', 'to.mohamed.abdelsattar', 'to.musab']);
+    assert.deepEqual(managers.map((m) => m.username).sort(), ['to.africa.manager', 'to.aya', 'to.europe.manager', 'to.mohamed.abdelsattar', 'to.musab']);
     const overAll = managers.find((m) => m.fullName === 'Mohamed Abdel Sattar')!;
     assert.deepEqual(overAll.teams.map((t) => t.code).sort(), ['TO-AFRICA', 'TO-EUROPE', 'TO-LOCAL']);
     for (const region of ['LOCAL', 'EXPORT_EUROPE', 'EXPORT_AFRICA']) {
@@ -25,6 +25,17 @@ describe('Technical Office path sample accounts', () => {
     const codes = new Set(FLOW_TEAMS.map((t) => t.code));
     for (const a of FLOW_ACCOUNTS) for (const t of a.teams) assert.ok(codes.has(t.code), `${a.username} -> ${t.code}`);
     assert.equal(new Set(FLOW_ACCOUNTS.map((a) => a.email)).size, FLOW_ACCOUNTS.length);
+  });
+
+  it('27 December: every department has a manager, a section head and two staff; Sales and the Technical Office per region', () => {
+    for (const team of FLOW_TEAMS) {
+      const at = (position: string) => FLOW_ACCOUNTS.filter((a) => a.teams.some((t) => t.code === team.code && t.position === position));
+      assert.ok(at('MANAGER').length >= 1, `${team.code}: manager`);
+      assert.equal(at('SUPERVISOR').length, 1, `${team.code}: section head`);
+      assert.equal(at('ENGINEER').length, 2, `${team.code}: staff`);
+      if (team.department === 'TECHNICAL_OFFICE') assert.equal(at('SUPERVISOR')[0].sectionHead, true, team.code);
+    }
+    assert.equal(new Set(FLOW_TEAMS.map((t) => t.department)).size, 6);
   });
 
   it('seeds idempotently into the database', { skip: !hasDb && 'DATABASE_URL not set' }, async () => {

@@ -14,6 +14,7 @@ import { technicalSummaryLine, type QuotationTechnicalSummary } from './quotatio
 import { notificationPaths } from '../domain/notificationTargets';
 import { disabledChannelsFor } from './notificationEventChannels';
 import { completionSummaryMail, loadMailFacts, quotationStepMail } from './quotationFlowMail';
+import { sectionHeadsWhere } from './sectionHeadRecipients';
 import { peopleOfOtherRegions } from './regionalMail';
 import { ADMIN_COMPLETION_EVENT } from '../domain/workflowNotificationEvents';
 
@@ -284,10 +285,12 @@ export function planQuotationFlowNotice(n: QuotationFlowNotice): Recipients[] {
 export async function recipientsFor(users: string[], roles: string[], exceptUserId: string): Promise<Array<{ id: string; email: string | null }>> {
   const prisma = getPrisma();
   if (!prisma) return [];
+  // A step that tells a department's manager tells its section heads too.
+  const heads = sectionHeadsWhere(roles);
   const rows = await prisma.userAccount.findMany({
     where: {
       isActive: true,
-      OR: [...(users.length ? [{ id: { in: users } }] : []), ...(roles.length ? [{ roles: { some: { role: { code: { in: roles } } } } }] : [])],
+      OR: [...(users.length ? [{ id: { in: users } }] : []), ...(roles.length ? [{ roles: { some: { role: { code: { in: roles } } } } }] : []), ...(heads ? [heads] : [])],
     },
     select: { id: true, email: true },
   });

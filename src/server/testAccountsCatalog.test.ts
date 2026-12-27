@@ -66,7 +66,28 @@ const ADDED_IN_R13_3: Row[] = [
   ['to.musab@energya.local', 'Musab', 'TECHNICAL_OFFICE_MANAGER', 'Technical Office', 'MANAGER @ Technical Office: Local [LOCAL]'],
   ['to.aya@energya.local', 'Aya', 'TECHNICAL_OFFICE_MANAGER', 'Technical Office', 'MANAGER @ Technical Office: Local [LOCAL]'],
 ];
-const EXPECTED = [...USER_LIST, ...ADDED_IN_ROUND_12, ...ADDED_IN_R13_3];
+// 27 December: a manager, a section head and two staff in every department (Sales and Technical Office per region).
+const ADDED_27_DEC: Row[] = [
+  ['sales.local.head@energya.local', 'Rania Fouad', 'SALES_REPRESENTATIVE', 'Sales', 'SUPERVISOR @ Sales: Local [LOCAL]'],
+  ['sales.europe.head@energya.local', 'Karim Adel', 'SALES_REPRESENTATIVE', 'Sales', 'SUPERVISOR @ Sales: Export Europe [EXPORT_EUROPE]'],
+  ['sales.africa.head@energya.local', 'Dalia Nabil', 'SALES_REPRESENTATIVE', 'Sales', 'SUPERVISOR @ Sales: Export Africa [EXPORT_AFRICA]'],
+  ['to.europe.manager@energya.local', 'Ghada Salem', 'TECHNICAL_OFFICE_MANAGER', 'Technical Office', 'MANAGER @ Technical Office: Export Europe [EXPORT_EUROPE]'],
+  ['to.africa.manager@energya.local', 'Tarek Helmy', 'TECHNICAL_OFFICE_MANAGER', 'Technical Office', 'MANAGER @ Technical Office: Export Africa [EXPORT_AFRICA]'],
+  ['to.europe.head@energya.local', 'Sameh Roushdy', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', 'SUPERVISOR @ Technical Office: Export Europe [EXPORT_EUROPE]'],
+  ['to.africa.head@energya.local', 'Nermin Shaker', 'TECHNICAL_OFFICE_ENGINEER', 'Technical Office', 'SUPERVISOR @ Technical Office: Export Africa [EXPORT_AFRICA]'],
+  ['costing.flow.head@energya.local', 'Hany Lotfy', 'COSTING_USER', 'Costing', 'SUPERVISOR @ Costing'],
+  ['costing.flow.2@energya.local', 'Yara Sobhy', 'COSTING_USER', 'Costing', 'ENGINEER @ Costing'],
+  ['procurement.flow.head@energya.local', 'Magdy Anwar', 'PROCUREMENT_USER', 'Procurement', 'SUPERVISOR @ Procurement'],
+  ['procurement.flow.2@energya.local', 'Salma Tarek', 'PROCUREMENT_USER', 'Procurement', 'ENGINEER @ Procurement'],
+  ['planning.flow.manager@energya.local', 'Ashraf Galal', 'PLANNING_USER', 'Planning', 'MANAGER @ Planning'],
+  ['planning.flow.head@energya.local', 'Rasha Emad', 'PLANNING_USER', 'Planning', 'SUPERVISOR @ Planning'],
+  ['planning.flow.2@energya.local', 'Menna Ashraf', 'PLANNING_USER', 'Planning', 'ENGINEER @ Planning'],
+  ['finance.flow.manager@energya.local', 'Osama Kamel', 'FINANCE_MANAGER', 'Finance', 'MANAGER @ Finance'],
+  ['finance.flow.head@energya.local', 'Noha Sami', 'FINANCE_USER', 'Finance', 'SUPERVISOR @ Finance'],
+  ['finance.flow.1@energya.local', 'Amr Diab Fawzy', 'FINANCE_USER', 'Finance', 'ENGINEER @ Finance'],
+  ['finance.flow.2@energya.local', 'Shaimaa Hassan', 'FINANCE_USER', 'Finance', 'ENGINEER @ Finance'],
+];
+const EXPECTED = [...USER_LIST, ...ADDED_IN_ROUND_12, ...ADDED_IN_R13_3, ...ADDED_27_DEC];
 
 const teamByCode = new Map(FLOW_TEAMS.map((t) => [t.code, t]));
 function seeded(): Row[] {
@@ -93,7 +114,7 @@ function seeded(): Row[] {
 const byEmail = (rows: Row[]) => new Map(rows.map((r) => [r[0], r]));
 
 describe('test accounts: the seed matches the account list', () => {
-  it('the list has 45 accounts plus the ones added in round 12 and R13-3, all distinct', () => {
+  it('the list has 45 accounts plus the ones added later, all distinct', () => {
     assert.equal(USER_LIST.length, 45);
     assert.equal(new Set(EXPECTED.map((r) => r[0])).size, EXPECTED.length);
   });

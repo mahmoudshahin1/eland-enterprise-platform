@@ -7,6 +7,7 @@
  */
 
 import { sectionHeadTeamOf } from './technicalOfficeSectionHead';
+import { technicalOfficeRegionsOf } from './technicalOfficeRegion';
 import { SECTION_HEAD_NEEDS_TEAM, type SectionHeadTeam, sectionHeadAssignRefusal } from '../domain/technicalOfficeSectionHead';
 import { isCustomerRequestOnPath, requestMissingForTechnicalOffice } from '../domain/customerRequest';
 import { countRequestFiles } from './customerRequestFiles';
@@ -233,7 +234,13 @@ export async function listTechnicalOfficeEngineers(actor: RequestActor) {
     },
     orderBy: { fullName: 'asc' },
   });
-  return rows.map((r) => {
+  const regions = who.roles.admin ? [] : await technicalOfficeRegionsOf(who.id);
+  // A regional person picks among the people who can work their regions.
+  const usable = rows.filter((r) => {
+    const theirs = r.orgTeamMemberships.filter((m) => m.team.department.code === 'TECHNICAL_OFFICE' && m.team.marketRegion).map((m) => m.team.marketRegion!);
+    return !regions.length || !theirs.length || theirs.some((x) => regions.includes(x));
+  });
+  return usable.map((r) => {
     const own = r.orgTeamMemberships.find((m) => m.team.department.code === 'TECHNICAL_OFFICE')?.team;
     return {
       id: r.id,
@@ -568,15 +575,22 @@ export function canJoinPath(version: { quotationFlow: unknown; status: string; c
  */
 export function salesOwnerChangeRefusal(
   version: { quotationFlow: unknown; status: string; commercialMetadata: unknown },
-  actor: RequestActor
+  actor: RequestActor,
+  /** A Supervisor of a Sales team: the section head names owners as the manager does. */
+  sectionHead = false
 ): { message: string; code: Code } | null {
-  if (!canChangeSalesOwner(actor)) return { message: CHANGE_SALES_OWNER_MANAGER_ONLY, code: 'FORBIDDEN' };
+  if (!canChangeSalesOwner(actor) && !sectionHead) return { message: CHANGE_SALES_OWNER_MANAGER_ONLY, code: 'FORBIDDEN' };
   if (isVipInquiry(version)) return { message: VIP_NOT_ON_PATH, code: 'INVALID_STATE' };
   if (version.status === 'CANCELLED' || version.status === 'CLOSED') {
     return { message: `This quotation is ${version.status.toLowerCase()}.`, code: 'INVALID_STATE' };
   }
   if (!canJoinPath(version)) return { message: 'This quotation is not on the Sales path, so it has no Sales owner to change.', code: 'INVALID_STATE' };
   return null;
+}
+
+export async function isSalesSectionHead(actor: RequestActor): Promise<boolean> {
+  if (!actor.id || !isSalesRepresentative(actor)) return false;
+  return (await prismaOrThrow().orgTeamMember.count({ where: { userId: actor.id, isActive: true, position: 'SUPERVISOR', team: { isActive: true, department: { code: 'SALES' } } } })) > 0;
 }
 
 export async function runQuotationFlowAction(inquiryId: string, request: FlowActionRequest, actor: RequestActor) {
@@ -635,6 +649,10 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   const sectionHead = action === 'assign' ? await sectionHeadTeamOf(actor) : undefined;
   if ((action === 'assign' || action === 'delegate') && targetUserId && !(await isActiveTechnicalOfficeUser(targetUserId))) {
     throw new QuotationFlowError('That person is not an active Technical Office engineer.', 'VALIDATION_FAILED');
+  }
+  if ((action === 'assign' || action === 'delegate') && targetUserId && version.marketRegion) {
+    const theirs = await technicalOfficeRegionsOf(targetUserId);
+    if (theirs.length && !theirs.includes(version.marketRegion)) throw new QuotationFlowError('That engineer works for another market region.', 'VALIDATION_FAILED');
   }
   // Reject: the role is checked by the transition below; the reason is checked against the Admin-kept list here,
   // only for someone who may reject, so a refused user learns nothing about the list.
@@ -1029,7 +1047,7 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
       ? { userId: owners.primaryOwnerUserId, name: ownerNames.get(owners.primaryOwnerUserId) ?? null, changedByManager: owners.source === 'CHANGED' }
       : null,
     /** A Sales manager (or administrator) may change the owner of this quotation. */
-    canChangeSalesOwner: salesOwnerChangeRefusal(version, actor) === null,
+    canChangeSalesOwner: salesOwnerChangeRefusal(version, actor, await isSalesSectionHead(actor)) === null,
     /** A Sales representative may take this unowned quotation of their region (Take ownership). */
     canTakeSalesOwnership: mayTake,
     /** A request to give the quotation back that waits for the owning department's answer. */
@@ -1442,6 +1460,13 @@ const teamWorkWhere = (team: SectionHeadTeam): Prisma.QuotationFlowWhereInput =>
   OR: [{ holderUserId: { in: [...team.memberUserIds] } }, { holderUserId: null, inquiry: { marketRegion: { in: [...team.regions] } } }],
 });
 
+/** The path rows of the person's own regions, what they hold themselves included. `{}`: every region. */
+async function officeRegionWhere(who: { id: string; roles: FlowActorRoles }): Promise<Prisma.QuotationFlowWhereInput> {
+  if (who.roles.admin) return {};
+  const regions = await technicalOfficeRegionsOf(who.id);
+  return regions.length ? { OR: [{ inquiry: { OR: [{ marketRegion: { in: regions } }, { marketRegion: null }] } }, { holderUserId: who.id }] } : {};
+}
+
 function technicalOfficeScope(scope: string, who: { id: string; roles: FlowActorRoles }) {
   switch (scope) {
     case 'box':
@@ -1540,6 +1565,7 @@ export async function technicalOfficeListWindow(filter: FlowListFilter, who: { i
   }
   const region = regionFilter(filter.region);
   if (region) and.push({ inquiry: { marketRegion: region } });
+  and.push(await officeRegionWhere(who));
   const classification = classificationWhere(filter.classification);
   if (classification) and.push(classification);
   const owning = owningDepartmentWhere(filter.owningDepartment);
@@ -2218,17 +2244,18 @@ export async function getTechnicalOfficeEngineerDashboard(actor: RequestActor) {
   const since = cairoStartOfToday(now);
   const live = { inquiry: LIVE_INQUIRY };
   const weekStart = cairoDayStart(cairoWeekStartYmd(now)) ?? since;
+  const ours = await officeRegionWhere(who);
   const [open, mine, urgentInBox, myDoneToday, late, myDoneWeek, myHeld, myVip] = await Promise.all([
-    prisma.quotationFlow.groupBy({ by: ['stage', 'toStatus'], where: { ...live, stage: { in: OPEN_STAGES } }, _count: { _all: true } }),
+    prisma.quotationFlow.groupBy({ by: ['stage', 'toStatus'], where: { AND: [{ ...live, stage: { in: OPEN_STAGES } }, ours] }, _count: { _all: true } }),
     prisma.quotationFlow.groupBy({ by: ['stage', 'toStatus'], where: { ...live, holderUserId: who.id, stage: { in: OPEN_STAGES } }, _count: { _all: true } }),
-    prisma.quotationFlow.count({ where: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: { ...LIVE_INQUIRY, priority: 'URGENT' } } }),
+    prisma.quotationFlow.count({ where: { AND: [{ stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: { ...LIVE_INQUIRY, priority: 'URGENT' } }, ours] } }),
     // Once per version and step, as the "Finished today" list counts them.
     prisma.quotationFlowEvent.findMany({
       where: { actorUserId: who.id, createdAt: { gte: since }, action: { in: FINISH_ACTIONS } },
       distinct: ['inquiryId', 'action'],
       select: { action: true },
     }),
-    openRoundCounters(now),
+    openRoundCounters(now, ours),
     prisma.quotationFlowEvent.findMany({
       where: { actorUserId: who.id, createdAt: { gte: weekStart }, action: { in: FINISH_ACTIONS } },
       distinct: ['inquiryId', 'action'],
@@ -2298,11 +2325,12 @@ async function sectionHeadFigures(actor: RequestActor): Promise<{ teamOpen: numb
 }
 
 const MANAGER_CACHE_MS = 10_000;
-let managerCache: { at: number; signature: string; value: Awaited<ReturnType<typeof buildManagerDashboard>> } | null = null;
+// One answer per set of regions: a regional manager and the manager of the whole office never share one.
+const managerCache = new Map<string, { at: number; signature: string; value: Awaited<ReturnType<typeof buildManagerDashboard>> }>();
 
 /** For tests: forget the cached manager dashboard. */
 export function resetTechnicalOfficeDashboardCache() {
-  managerCache = null;
+  managerCache.clear();
 }
 
 /**
@@ -2319,9 +2347,11 @@ export async function getTechnicalOfficeManagerDashboard(actor: RequestActor) {
   const sig = await prisma.quotationFlow.aggregate({ _max: { updatedAt: true }, _count: { _all: true } });
   // The Cairo day is part of the key, so today's numbers start fresh at midnight.
   const signature = `${cairoStartOfToday(new Date(nowMs)).getTime()}:${sig._max.updatedAt?.getTime() ?? 0}:${sig._count._all}`;
-  if (managerCache && managerCache.signature === signature && nowMs - managerCache.at < MANAGER_CACHE_MS) return managerCache.value;
+  const key = who.roles.admin ? '' : (await technicalOfficeRegionsOf(who.id)).sort().join(',');
+  const kept = managerCache.get(key);
+  if (kept && kept.signature === signature && nowMs - kept.at < MANAGER_CACHE_MS) return kept.value;
   const value = await buildManagerDashboard(actor);
-  managerCache = { at: nowMs, signature, value };
+  managerCache.set(key, { at: nowMs, signature, value });
   return value;
 }
 
@@ -2330,34 +2360,40 @@ async function buildManagerDashboard(actor: RequestActor) {
   const now = new Date();
   const since = cairoStartOfToday(now);
   const live = { inquiry: LIVE_INQUIRY };
-  const [statusGroups, boxByRegion, urgentOpen, todayEvents, held, oldUnheld, engineers] = await Promise.all([
+  const ours = await officeRegionWhere(requireActor(actor));
+  const limited = Object.keys(ours).length > 0;
+  const [statusGroups, boxByRegion, urgentOpen, allTodayEvents, held, oldUnheld, engineers] = await Promise.all([
     prisma.quotationFlow.groupBy({
       by: ['stage', 'toStatus'],
-      where: { ...live, OR: [{ stage: { in: OPEN_STAGES } }, { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }] },
+      where: { AND: [{ ...live, OR: [{ stage: { in: OPEN_STAGES } }, { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }] }, ours] },
       _count: { _all: true },
     }),
     prisma.commercialInquiry.groupBy({
       by: ['marketRegion'],
-      where: { ...LIVE_INQUIRY, quotationFlow: { is: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' } } },
+      where: { ...LIVE_INQUIRY, quotationFlow: { is: { AND: [{ stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX' }, ours] } } },
       _count: { _all: true },
     }),
-    prisma.quotationFlow.count({ where: { stage: { in: OPEN_STAGES }, inquiry: { ...LIVE_INQUIRY, priority: 'URGENT' } } }),
+    prisma.quotationFlow.count({ where: { AND: [{ stage: { in: OPEN_STAGES }, inquiry: { ...LIVE_INQUIRY, priority: 'URGENT' } }, ours] } }),
     prisma.quotationFlowEvent.findMany({
       where: { createdAt: { gte: since }, action: { in: ['send_to_technical_office', 'take', 'assign', ...FINISH_ACTIONS] } },
       select: { action: true, inquiryId: true, inquiryGroupKey: true, versionNo: true, actorUserId: true, createdAt: true },
     }),
     prisma.quotationFlow.findMany({
-      where: { ...live, stage: { in: OPEN_STAGES }, holderUserId: { not: null } },
+      where: { AND: [{ ...live, stage: { in: OPEN_STAGES }, holderUserId: { not: null } }, ours] },
       select: { ...ROUND_REF_SELECT, holderUserId: true, stage: true, toStatus: true },
     }),
     prisma.quotationFlow.findMany({
       // Rounds old enough to be near the limit or late (working time is never more than clock time).
-      where: { ...live, stage: { in: OPEN_STAGES }, holderUserId: null, sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - NEAR_MIN_WALL_MS + WALL_PREFILTER_SLACK_MS) } },
+      where: { AND: [{ ...live, stage: { in: OPEN_STAGES }, holderUserId: null, sentToTechnicalOfficeAt: { lte: new Date(now.getTime() - NEAR_MIN_WALL_MS + WALL_PREFILTER_SLACK_MS) } }, ours] },
       select: { ...ROUND_REF_SELECT, toStatus: true },
     }),
     listTechnicalOfficeEngineers(actor),
   ]);
   const counters = await technicalOfficeCounters([...held, ...oldUnheld], now);
+  const ourIds = limited
+    ? new Set((await prisma.quotationFlow.findMany({ where: { AND: [{ inquiryId: { in: allTodayEvents.map((e) => e.inquiryId) } }, ours] }, select: { inquiryId: true } })).map((r) => r.inquiryId))
+    : null;
+  const todayEvents = ourIds ? allTodayEvents.filter((e) => ourIds.has(e.inquiryId)) : allTodayEvents;
 
   // "Received today" counts each arrival once per version; a version that came back again is an update.
   const sends = todayEvents.filter((x) => x.action === 'send_to_technical_office').sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());

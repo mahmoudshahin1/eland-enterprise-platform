@@ -8,8 +8,8 @@ import {
 import type { RequestActor } from './auth';
 import { getPrisma } from './db';
 import { legacyNumberWhere } from './legacyInquiryNumber';
-import { QuotationFlowError, VIP_NOT_ON_PATH, getQuotationFlow, isVipInquiry, salesOwnerChangeRefusal } from './quotationFlowService';
-import { loadQuotationSalesOwners, syncFamilyFlowSalesUser } from './quotationSalesOwnerRepository';
+import { QuotationFlowError, VIP_NOT_ON_PATH, getQuotationFlow, isVipInquiry, salesOwnerChangeRefusal, isSalesSectionHead } from './quotationFlowService';
+import { isUserHeadOfSales, salesTeamRegions, loadQuotationSalesOwners, syncFamilyFlowSalesUser } from './quotationSalesOwnerRepository';
 import { listAssignableSalesUsers } from './salesWorkbenchRepository';
 import { appendServerAudit } from './serverAudit';
 import { createUserNotification } from './userNotificationService';
@@ -63,6 +63,7 @@ const FAMILY_SELECT = {
   createdBy: true,
   salesAssigneeUserId: true,
   commercialMetadata: true,
+  marketRegion: true,
   quotationFlow: { select: { id: true } },
 } satisfies Prisma.CommercialInquirySelect;
 
@@ -70,15 +71,18 @@ function metaOf(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
+export const OTHER_REGION_OWNER_MESSAGE = 'This quotation belongs to another market region.';
+
 /**
- * Change owner (item 0): a Sales manager names the active Sales user who owns a Sales-path quotation from now on
+ * Change owner (item 0): a Sales manager, or the section head of the quotation's region, names the active Sales user who owns a Sales-path quotation from now on
  * (for example while its owner is on leave or after a customer's inquiry was copied). The new owner sends it to
  * the Technical Office; the manager does not, unless they named themselves. Recorded on the current version (later
  * versions keep it), set as its Sales assignee, and audited.
  */
 export async function changeQuotationSalesOwner(inquiryId: string, input: { userId?: unknown }, actor: RequestActor) {
   if (!actor.id) throw new QuotationFlowError('Sign in is required.', 'UNAUTHORIZED');
-  if (!canChangeSalesOwner(actor)) throw new QuotationFlowError(CHANGE_SALES_OWNER_MANAGER_ONLY, 'FORBIDDEN');
+  const sectionHead = await isSalesSectionHead(actor);
+  if (!canChangeSalesOwner(actor) && !sectionHead) throw new QuotationFlowError(CHANGE_SALES_OWNER_MANAGER_ONLY, 'FORBIDDEN');
   const actorId = actor.id;
   const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
   if (!userId) throw new QuotationFlowError('Choose the new owner.', 'VALIDATION_FAILED');
@@ -94,6 +98,15 @@ export async function changeQuotationSalesOwner(inquiryId: string, input: { user
   if (isVipInquiry(shown)) throw new QuotationFlowError(VIP_NOT_ON_PATH, 'INVALID_STATE');
   const target = (await listAssignableSalesUsers()).find((u) => u.userId === userId);
   if (!target) throw new QuotationFlowError('Choose an active Sales user as the owner.', 'VALIDATION_FAILED');
+  // This route has its own rule in place of the gate's: the quotation's region and the new owner's must be the person's.
+  const ownRegions = await salesTeamRegions(prisma, actorId);
+  if (ownRegions.length && shown.marketRegion && !ownRegions.includes(shown.marketRegion) && !(await isUserHeadOfSales(prisma, actorId))) {
+    throw new QuotationFlowError(OTHER_REGION_OWNER_MESSAGE, 'FORBIDDEN');
+  }
+  const targetRegions = await salesTeamRegions(prisma, userId);
+  if (targetRegions.length && shown.marketRegion && !targetRegions.includes(shown.marketRegion)) {
+    throw new QuotationFlowError('That Sales user works for another market region.', 'VALIDATION_FAILED');
+  }
   const group = shown.inquiryGroupKey || shown.inquiryNumber;
 
   // One transaction over the locked versions: two changes (or a change and a copy to a new version) at the same
@@ -106,7 +119,7 @@ export async function changeQuotationSalesOwner(inquiryId: string, input: { user
     });
     const current = family.find((row) => row.isCurrent) ?? family.find((row) => row.id === shown.id) ?? shown;
     // The same rule that shows Change owner on the Sales quotation page.
-    const refused = salesOwnerChangeRefusal(current, actor);
+    const refused = salesOwnerChangeRefusal(current, actor, sectionHead);
     if (refused) throw new QuotationFlowError(refused.message, refused.code);
     const before = await loadQuotationSalesOwners(tx, family);
     if (before.source === 'CHANGED' && before.primaryOwnerUserId === userId) return { current, before: null };

@@ -5,6 +5,8 @@ import { getPrisma } from './db';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { loadOrgContext, resolveActorVisibility } from './orgStructureRepository';
+import type { QuotationMarketRegion } from '@prisma/client';
+import { isMarketRegion } from '../domain/quotationFlow';
 import { isTechnicalOfficeSupervisor, type OrgDepartmentCode, type OrgPosition } from '../domain/orgStructure';
 import { actorRoleCodes } from './orgStructureRepository';
 
@@ -20,7 +22,15 @@ function prisma() {
   return client;
 }
 
-const DEPARTMENTS: readonly OrgDepartmentCode[] = ['TECHNICAL_OFFICE', 'SALES', 'COSTING'];
+const DEPARTMENTS: readonly OrgDepartmentCode[] = ['TECHNICAL_OFFICE', 'SALES', 'COSTING', 'PROCUREMENT', 'PLANNING', 'FINANCE'];
+/** Only these departments are split by market region. */
+const REGIONAL_DEPARTMENTS: readonly string[] = ['TECHNICAL_OFFICE', 'SALES'];
+
+function regionOf(value: unknown): QuotationMarketRegion | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (!isMarketRegion(value)) fail('VALIDATION_FAILED', 'Choose a market region.');
+  return value as QuotationMarketRegion;
+}
 const POSITIONS: readonly OrgPosition[] = ['MANAGER', 'SUPERVISOR', 'ENGINEER'];
 
 export interface OrgMeView {
@@ -76,6 +86,7 @@ export interface OrgStructureView {
       code: string;
       name: string;
       isActive: boolean;
+      marketRegion: QuotationMarketRegion | null;
       members: Array<{ userId: string; name: string; email: string; position: OrgPosition }>;
       customers: Array<{ customerId: string; code: string; name: string }>;
     }>;
@@ -111,6 +122,7 @@ export async function getOrgStructure(): Promise<OrgStructureView> {
         code: t.code,
         name: t.name,
         isActive: t.isActive,
+        marketRegion: t.marketRegion,
         members: t.members.map((m) => ({ userId: m.userId, name: m.user.fullName, email: m.user.email, position: m.position as OrgPosition })),
         customers: t.customers.map((c) => ({ customerId: c.customerId, code: c.customer.code, name: c.customer.name })),
       })),
@@ -124,7 +136,7 @@ async function audit(actor: RequestActor, action: string, entityId: string, newV
   await appendServerAudit({ actorId: actor.id, actorName: actor.name || actor.email, entity: 'OrgTeam', entityId, action, newValue, message });
 }
 
-export async function createOrgTeam(input: { departmentCode: string; code: string; name: string }, actor: RequestActor) {
+export async function createOrgTeam(input: { departmentCode: string; code: string; name: string; marketRegion?: string | null }, actor: RequestActor) {
   const departmentCode = String(input.departmentCode || '').toUpperCase() as OrgDepartmentCode;
   const code = String(input.code || '').trim().toUpperCase().replace(/[^A-Z0-9_]+/g, '_');
   const name = String(input.name || '').trim();
@@ -132,12 +144,24 @@ export async function createOrgTeam(input: { departmentCode: string; code: strin
   if (!code || code.length > 40) fail('VALIDATION_FAILED', 'Team code is required (up to 40 characters).');
   if (!name || name.length > 80) fail('VALIDATION_FAILED', 'Team name is required (up to 80 characters).');
   const client = prisma();
-  const department = await client.orgDepartment.findUnique({ where: { code: departmentCode } });
-  if (!department) fail('NOT_FOUND', `Department ${departmentCode} not found.`);
+  const marketRegion = REGIONAL_DEPARTMENTS.includes(departmentCode) ? regionOf(input.marketRegion) : null;
+  const departmentName = departmentCode.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+  const department = await client.orgDepartment.upsert({ where: { code: departmentCode }, update: {}, create: { code: departmentCode, name: departmentName } });
   if (await client.orgTeam.findUnique({ where: { code } })) fail('VALIDATION_FAILED', `Team code ${code} already exists.`);
-  const team = await client.orgTeam.create({ data: { departmentId: department.id, code, name } });
-  await audit(actor, 'ORG_TEAM_CREATE', team.id, { departmentCode, code, name }, `Created team ${name}`);
+  const team = await client.orgTeam.create({ data: { departmentId: department.id, code, name, marketRegion } });
+  await audit(actor, 'ORG_TEAM_CREATE', team.id, { departmentCode, code, name, marketRegion }, `Created team ${name}`);
   return { id: team.id };
+}
+
+/** The market region a Sales or Technical Office team serves; it limits what its people open (empty: every region). */
+export async function setOrgTeamRegion(teamId: string, input: { marketRegion?: unknown }, actor: RequestActor) {
+  const client = prisma();
+  const team = await client.orgTeam.findUnique({ where: { id: teamId }, select: { id: true, name: true, marketRegion: true, department: { select: { code: true } } } });
+  if (!team) fail('NOT_FOUND', 'Team not found.');
+  if (!REGIONAL_DEPARTMENTS.includes(team.department.code)) fail('VALIDATION_FAILED', 'Only Sales and Technical Office teams have a market region.');
+  const marketRegion = regionOf(input.marketRegion);
+  await client.orgTeam.update({ where: { id: team.id }, data: { marketRegion } });
+  await audit(actor, 'ORG_TEAM_REGION', team.id, { marketRegion, previous: team.marketRegion }, `Market region of ${team.name}: ${marketRegion ?? 'every region'}`);
 }
 
 export async function setOrgTeamMember(teamId: string, input: { userId: string; position: string }, actor: RequestActor) {
