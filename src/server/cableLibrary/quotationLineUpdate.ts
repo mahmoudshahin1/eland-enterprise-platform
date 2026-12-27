@@ -9,6 +9,7 @@
  *                      do when a line gets another cable: Release then asks for them again, and the saved container plan reads as out of date.
  *   withdrawReplaced   the upload the line used before leaves the approval queue, so a cable waits there once
  */
+import { outOfDateCosting } from '../../domain/costingOutOfDate';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import type { RequestActor } from '../auth';
@@ -156,7 +157,7 @@ const metres = (n: number) => `${new Intl.NumberFormat('en-US', { maximumFractio
 
 /** Writes the update of one line. The caller holds the quotation's lock and has compared the line. */
 export async function updateLineInTx(tx: Tx, line: LineOfCable, update: LineUpdate): Promise<UpdatedLine> {
-  const stored = await tx.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.lineId }, select: { drumSchedule: true, configurationPayload: true, cableTolerancePercent: true } });
+  const stored = await tx.commercialInquiryLine.findUniqueOrThrow({ where: { id: line.lineId }, select: { drumSchedule: true, configurationPayload: true, cableTolerancePercent: true, costingCalculationId: true, costingRunId: true, materialCost: true } });
   const changes: string[] = [];
   const data: Prisma.CommercialInquiryLineUncheckedUpdateInput = {};
   const lengthChanged = Math.abs(update.lengthMeters - line.lengthMeters) > 1e-6;
@@ -192,7 +193,7 @@ export async function updateLineInTx(tx: Tx, line: LineOfCable, update: LineUpda
     schedule = null;
   }
   // What the line was costed with is out of date now.
-  if (lengthChanged || toleranceChanged || update.design) Object.assign(data, { costingReadinessStatus: 'STALE', materialCost: null, costingCalculationId: null, costingRunId: null });
+  if (lengthChanged || toleranceChanged || update.design) Object.assign(data, outOfDateCosting(stored));
   if (Object.keys(data).length > 0) await tx.commercialInquiryLine.update({ where: { id: line.lineId }, data });
   // Another design: the TDS of the one before does not stay (owner decision, 24 Dec 2026).
   const tdsRemoved = update.design ? await removeTdsOfPreviousCable(tx, line.lineId) : [];

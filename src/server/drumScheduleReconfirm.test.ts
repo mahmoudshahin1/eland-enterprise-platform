@@ -55,6 +55,7 @@ describe('drum schedule reconfirm', () => {
             requestedQuantity: 5,
             requestedLengthMeters: 2500,
             cuttingLengthMeters: 500,
+            materialCost: 100,
             drumType: drumCode,
             drumSchedule: {
               cableTolerancePercent: 0,

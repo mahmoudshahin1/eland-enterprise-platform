@@ -1,4 +1,5 @@
 import { assertNotCostedPerDrum } from './multipliedCosting';
+import { outOfDateCosting } from '../domain/costingOutOfDate';
 import { assertCableOpenToCustomer } from './customerCatalogScope';
 import { offerLineDrumCount, offerLineQuantity } from '../domain/orderLengthPlan';
 import { resolveInquiryProcess } from './inquiryProcessRepository';
@@ -1817,14 +1818,7 @@ export async function updateInquiryLine(
               v2CurrentDrumPlanId: null,
             }
           : {}),
-        ...(costingFieldsChanged && inquiry.status === 'DRAFT'
-          ? {
-              costingReadinessStatus: 'STALE',
-              materialCost: null,
-              costingCalculationId: null,
-              costingRunId: null,
-            }
-          : {}),
+        ...(costingFieldsChanged && inquiry.status === 'DRAFT' ? outOfDateCosting(line) : {}),
       },
     });
 
@@ -1983,14 +1977,7 @@ export async function confirmInquiryDrumSchedule(
       ...(metrics.requestedLengthMeters != null ? { requestedLengthMeters: metrics.requestedLengthMeters } : {}),
       ...(metrics.cuttingLengthMeters != null ? { cuttingLengthMeters: metrics.cuttingLengthMeters } : {}),
       ...(metrics.drumType ? { drumType: metrics.drumType } : {}),
-      ...(inquiry.status === 'DRAFT'
-        ? {
-            costingReadinessStatus: 'STALE',
-            materialCost: null,
-            costingCalculationId: null,
-            costingRunId: null,
-          }
-        : {}),
+      ...(inquiry.status === 'DRAFT' ? outOfDateCosting(line) : {}),
     },
   });
   await prisma.commercialInquiry.update({

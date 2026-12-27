@@ -103,7 +103,7 @@ describe('a returned cable on a line of the quotation', { skip: !hasDb && 'DATAB
     const id = await quotation();
     const first = (await add(id, input(await readOne(id, file(10)), { tolerancePercent: 2 }))).added[0];
     await saveDrums(id, first.lineId);
-    await getPrisma()!.commercialInquiryLine.update({ where: { id: first.lineId }, data: { notes: 'Keep it dry' } });
+    await getPrisma()!.commercialInquiryLine.update({ where: { id: first.lineId }, data: { notes: 'Keep it dry', materialCost: 10 } });
     await tds(first.lineId, 'TECHNICAL_OFFER', 'old TDS.pdf');
     await tds(first.lineId, 'COSTING_TECHNICAL_SHEET', 'sheet.pdf');
     const planned = await fingerprint(id);

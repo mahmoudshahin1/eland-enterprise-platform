@@ -264,6 +264,7 @@ src/domain/costing/salesPriceCostBase.test.ts
 src/domain/costingCalculator.test.ts
 src/domain/costingDocumentSequence.test.ts
 src/domain/costingDonePlan.test.ts
+src/domain/costingOutOfDate.test.ts
 src/domain/costingEngine.test.ts
 src/domain/costingFormulaAssignment.test.ts
 src/domain/costingFormulaEngine.test.ts
