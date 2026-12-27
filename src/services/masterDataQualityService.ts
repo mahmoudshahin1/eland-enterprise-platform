@@ -67,7 +67,10 @@ export function computeMasterDataQuality(snapshot?: MasterDataQualitySnapshot): 
     })
   );
 
-  const unpriced = rms.filter((r) => r.priceStatus === 'PRICE_NOT_CONFIGURED' || r.price === null);
+  // Copper and aluminium are priced from the market metal quote, not from a price on the material.
+  const fromMarket = (r: (typeof rms)[number]) =>
+    r.metalType === 'COPPER' || r.metalType === 'ALUMINIUM' || r.pricingCategory === 'MARKET_METAL_COPPER' || r.pricingCategory === 'MARKET_METAL_ALUMINIUM';
+  const unpriced = rms.filter((r) => !fromMarket(r) && (r.priceStatus === 'PRICE_NOT_CONFIGURED' || r.price === null));
   unpriced.forEach((r) =>
     issues.push({
       severity: 'ERROR',

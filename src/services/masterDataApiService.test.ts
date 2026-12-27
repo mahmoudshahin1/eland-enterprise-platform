@@ -122,3 +122,21 @@ describe('local copy of Master Data: the same rows again announce nothing', () =
     }
   });
 });
+
+describe('Data Quality: metals are priced from the market', () => {
+  it('asks for a price of a compound, not of copper or aluminium', () => {
+    const rm = (rawMaterialCode: string, extra: Record<string, unknown>) =>
+      ({ rawMaterialCode, price: null, priceStatus: 'PRICE_NOT_CONFIGURED', metalType: 'NONE', pricingCategory: 'STANDARD_RAW_MATERIAL', ...extra }) as any;
+    const report = computeMasterDataQuality({
+      cables: [],
+      boms: [],
+      drums: [],
+      rawMaterials: [
+        rm('CU', { metalType: 'COPPER' }),
+        rm('AL', { pricingCategory: 'MARKET_METAL_ALUMINIUM' }),
+        rm('PVC', {}),
+      ],
+    });
+    assert.deepEqual(report.issues.filter((i) => i.domain === 'RawMaterial').map((i) => i.key), ['PVC']);
+  });
+});
