@@ -131,6 +131,8 @@ export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps>
         </div>
       )}
 
+      {/* The design: the unit list beside the 3D view. */}
+      <div className={webgl ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px] [&>*]:min-w-0' : 'space-y-3'}>
       {webgl ? (
         <div data-testid="techquote-arrange-3d">
           <Suspense fallback={<p className="text-[12px] text-slate-500">Loading the 3D view…</p>}>
@@ -144,6 +146,8 @@ export const TechQuoteContainerArrange: React.FC<TechQuoteContainerArrangeProps>
       )}
 
       <TechQuoteArrangeUnits control={control} canEdit={canEdit} />
+
+      </div>
 
       {check && (check.violations.length > 0 || check.missingData.length > 0) && (
         <div className="space-y-1 text-[12px]" data-testid="techquote-arrange-findings">

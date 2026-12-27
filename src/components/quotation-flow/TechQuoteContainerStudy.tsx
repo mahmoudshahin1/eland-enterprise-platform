@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { AlertTriangle, Box } from 'lucide-react';
+import { AlertTriangle, ArrowUp, Box } from 'lucide-react';
+import { Art3D } from '../ui/art3d/Art3D';
 import type { StuffingMethod } from '../../domain/energyaCertifiedContainerStudyEngine';
 import type { TechnicalContainerStudyStamp } from '../../services/quotationFlowApiService';
 import { StateBadge, TechQuoteContainerCards, TechQuoteContainerTotals } from './TechQuoteContainerCards';
@@ -23,6 +24,8 @@ export interface TechQuoteContainerStudyProps {
   stamp: TechnicalContainerStudyStamp | null | undefined;
   /** A plan was saved: the page reads the quotation again. */
   onSaved: () => Promise<void> | void;
+  /** The quotation, for the study's own page head (path, title, picture) once it is shown. */
+  head?: { number: string; customer: string | null; cables: number };
 }
 
 const INTRO: Record<'EXPORT' | 'LOCAL' | 'EX_WORKS', string> = {
@@ -37,7 +40,7 @@ const INTRO: Record<'EXPORT' | 'LOCAL' | 'EX_WORKS', string> = {
  * CANNOT STACK or is NOT CHECKED. The engineer chooses a plan, may look at it stacked two high and confirm that, and saves it;
  * the server checks it again on save.
  */
-export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = ({ inquiryId, token, shownByDefault, hiddenReason, canEdit, stamp, onSaved }) => {
+export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = ({ inquiryId, token, shownByDefault, hiddenReason, canEdit, stamp, onSaved, head }) => {
   const [shown, setShown] = useState(false);
   const [arranging, setArranging] = useState(false);
   const control = useContainerStudy(token, inquiryId, shown, onSaved);
@@ -46,9 +49,17 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
 
   return (
     <section className="eq-card space-y-3 p-4" data-testid="techquote-container">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-bold text-ink">Containers</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {shown && head && <Art3D kind="ship" className="h-[72px] w-[92px] flex-none" />}
+        <div className="mr-auto flex min-w-0 flex-col gap-1">
+          {shown && head && <p className="text-[13px] text-muted">Technical Office / {head.number} / Containers</p>}
+          <h2 className={shown && head ? 'text-[30px] font-bold leading-tight text-ink' : 'eq-h2'}>Containers</h2>
+          {shown && head && (
+            <p className="text-[13px] text-muted">
+              {[head.number, head.customer, `${head.cables} cable${head.cables === 1 ? '' : 's'}${view ? ` on ${view.units.filter((u) => u.kind === 'DRUM').length} drums` : ''}`].filter(Boolean).join(' · ')}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2 empty:hidden">
           {stamp?.stale && (
             <span className="inline-flex items-center gap-1 border border-accent-500 bg-orange-50 px-2 py-0.5 text-[12px] font-semibold text-accent-700" data-testid="techquote-container-stale">
               <AlertTriangle className="h-3.5 w-3.5" /> Out of date: the drums changed
@@ -61,10 +72,11 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
               {stamp.calculatedBy ? ` by ${stamp.calculatedBy}` : ''}
             </span>
           )}
+          </div>
         </div>
         {shown && (
-          <button type="button" className="text-[12px] text-brand-500 underline" onClick={() => setShown(false)}>
-            Hide
+          <button type="button" className="eq-btn2 inline-flex items-center gap-1.5" onClick={() => setShown(false)}>
+            <ArrowUp className="h-4 w-4" aria-hidden /> Hide
           </button>
         )}
       </div>
@@ -154,9 +166,6 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
                 </button>
                 <span className="text-[12px] text-slate-600">Move drums and pallets yourself, in the 3D view or with fields and keys. The checks stay on.</span>
               </div>
-              {arranging && (
-                <TechQuoteContainerArrange token={token} inquiryId={inquiryId} view={view} plan={plan} canEdit={canEdit && view.canEdit} adoptView={control.adoptView} onSaved={onSaved} onClose={() => setArranging(false)} />
-              )}
                 </div>
                 <aside className="space-y-4">
               <div className="space-y-2">
@@ -167,6 +176,9 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
               <TechQuoteContainerSave view={view} control={control} canEdit={canEdit && view.canEdit} />
                 </aside>
               </div>
+              {arranging && (
+                <TechQuoteContainerArrange token={token} inquiryId={inquiryId} view={view} plan={plan} canEdit={canEdit && view.canEdit} adoptView={control.adoptView} onSaved={onSaved} onClose={() => setArranging(false)} />
+              )}
               {view.history.length > 0 && (
                 <details data-testid="techquote-container-history">
                   <summary className="cursor-pointer text-[12px] font-semibold text-slate-700">Saved plans ({view.history.length}, newest first; they are never changed or deleted)</summary>

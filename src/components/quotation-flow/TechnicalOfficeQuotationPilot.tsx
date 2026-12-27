@@ -147,6 +147,7 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
         )}
         {tab === 'container' && (
           <TechQuoteContainerStudy
+            head={{ number: detail.inquiryNumber, customer: detail.customerName, cables: technical.lines.length }}
             inquiryId={detail.inquiryId}
             token={page.token}
             shownByDefault={technical.containerStudyShownByDefault ?? detail.containerStudyShownByDefault}

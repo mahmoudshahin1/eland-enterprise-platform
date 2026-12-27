@@ -151,6 +151,7 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
             <>
               <TechQuoteCablesTab page={page} />
               <TechQuoteContainerStudy
+                head={{ number: detail.inquiryNumber, customer: detail.customerName, cables: technical.lines.length }}
                 inquiryId={detail.inquiryId}
                 token={token}
                 shownByDefault={technical.containerStudyShownByDefault ?? detail.containerStudyShownByDefault}
