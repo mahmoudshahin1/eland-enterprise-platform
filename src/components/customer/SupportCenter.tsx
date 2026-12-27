@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Clock, FileText, UserRound } from 'lucide-react';
+import { CheckCircle2, Clock, FileText, UserRound, Plus, MessageSquare } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { CUSTOMER_HOME_PATH } from '../../app/shellRoutes';
 import { Badge, Button, Drawer, LoadingState, Tabs } from '../ui';
@@ -331,9 +331,9 @@ export const SupportCenter: React.FC = () => {
           subtitle="Raise a complaint, get technical support, and track your requests."
           actions={
             <>
-              <Button onClick={() => openNew(false)}>New Complaint / Support Request</Button>
+              <Button leadingIcon={Plus} onClick={() => openNew(false)}>New Complaint / Support Request</Button>
               <span className="xl:hidden">
-                <Button variant="secondary" onClick={() => setChat('AI_ASSISTANT')}>
+                <Button variant="secondary" leadingIcon={MessageSquare} onClick={() => setChat('AI_ASSISTANT')}>
                   Open support chat
                 </Button>
               </span>

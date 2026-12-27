@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Filter, Search, ShoppingCart } from 'lucide-react';
+import { Filter, Search, ShoppingCart, Plus, Box, Download } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
   CUSTOMER_CATALOG_CATEGORY_META,
@@ -386,14 +386,14 @@ export function CustomerProductsPage() {
         }
         actions={
           <>
-            <Button onClick={() => navigate('/customer/build-cable')}>Build via parameters</Button>
-            <Button variant="secondary" onClick={() => setAdvancedOpen(true)}>
+            <Button leadingIcon={Plus} onClick={() => navigate('/customer/build-cable')}>Build via parameters</Button>
+            <Button variant="secondary" leadingIcon={Filter} onClick={() => setAdvancedOpen(true)}>
               Search by parameters
             </Button>
-            <Button variant="secondary" onClick={() => navigate('/customer/cable-studio')}>
+            <Button variant="secondary" leadingIcon={Box} onClick={() => navigate('/customer/cable-studio')}>
               Cable Studio (3D)
             </Button>
-            <Button variant="secondary" onClick={() => void downloadCustomerCableProductsExcel(jwtToken, queryPayload)}>
+            <Button variant="secondary" leadingIcon={Download} onClick={() => void downloadCustomerCableProductsExcel(jwtToken, queryPayload)}>
               Download Excel
             </Button>
           </>

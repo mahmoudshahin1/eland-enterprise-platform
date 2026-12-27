@@ -1,3 +1,4 @@
+import { Download, Plus } from 'lucide-react';
 import React from 'react';
 import { Filter } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -63,25 +64,29 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = (props) =
                 id: 'new-inquiry',
                 label: creating ? 'Creating…' : 'New Inquiry',
                 kind: 'primary',
+                icon: Plus,
                 disabled: creating,
                 onClick: () => void list.handleCreate(),
               },
-              { id: 'register-filters', label: 'Filters', onClick: () => list.setFilterDrawerOpen(true) },
+              { id: 'register-filters', label: 'Filters', icon: Filter, onClick: () => list.setFilterDrawerOpen(true) },
               {
                 id: 'inquiries-export-csv',
                 label: 'Export CSV',
+                icon: Download,
                 hidden: !(tab === 'inquiries' && inquiryRows.length > 0),
                 onClick: list.handleExportCsv,
               },
               {
                 id: 'inquiries-export-excel',
                 label: 'Export Excel',
+                icon: Download,
                 hidden: !(tab === 'inquiries' && inquiryRows.length > 0),
                 onClick: list.handleExportInquiriesExcel,
               },
               {
                 id: 'quotations-export-excel',
                 label: 'Export Excel',
+                icon: Download,
                 hidden: !(tab === 'quotations' && quotationRows.length > 0),
                 onClick: list.handleExportQuotationsExcel,
               },

@@ -36,6 +36,7 @@ export function CustomerActionBar({
         title={action.disabled ? action.hint : undefined}
         data-action={action.id}
         data-tour={action.tour}
+        leadingIcon={action.icon}
         onClick={(event) => {
           event.currentTarget.closest('details')?.removeAttribute('open');
           void action.onClick?.();

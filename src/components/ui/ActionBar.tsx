@@ -6,6 +6,8 @@ export type ActionKind = 'primary' | 'secondary' | 'danger' | 'accent';
 export interface ActionBarAction {
   id: string;
   label: string;
+  /** Icon before the label (header buttons). */
+  icon?: React.ComponentType<{ className?: string }>;
   kind?: ActionKind;
   onClick?: () => void | Promise<unknown>;
   disabled?: boolean;

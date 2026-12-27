@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { quotationRef } from '../../domain/documentNumbers';
-import { CheckCircle2, Clock, Package } from 'lucide-react';
+import { CheckCircle2, Clock, Package, AlertTriangle, FileText } from 'lucide-react';
 import { MessageNotice } from '../ui/NoticeDialog';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -154,7 +154,8 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
         actions={
           <>
             <Link to="/customer/products" className="eq-btn">+ New inquiry</Link>
-            <Link to="/customer/support" className="eq-btn2">Report an issue</Link>
+            <Link to="/customer/support" className="eq-btn2"><AlertTriangle className="h-4 w-4" aria-hidden /> Report an issue</Link>
+            <Link to="/customer/documents" className="eq-btn2"><FileText className="h-4 w-4" aria-hidden /> Documents</Link>
           </>
         }
       />
