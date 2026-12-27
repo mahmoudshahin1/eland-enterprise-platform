@@ -223,7 +223,9 @@ export const SalesQuotationPage: React.FC<SalesQuotationPageProps> = ({ inquiryI
             label="Quotation sections"
             activeId={section}
             onChange={(id) => changeSection(id as SalesSection)}
-            items={SECTION_TABS}
+            items={SECTION_TABS.map((tab) => (tab.id === 'lines' && page.record?.inquiry.lines?.length
+              ? { ...tab, label: <>{tab.label} <span className="rounded-chip bg-slate-100 px-1.5 text-[12px] font-semibold text-muted">{page.record.inquiry.lines.length}</span></> }
+              : tab))}
           />
           {section === 'details' && (
             <div className={`grid items-start gap-4 ${canEditRouting(flow, page.isSales) ? 'lg:grid-cols-2' : ''}`}>

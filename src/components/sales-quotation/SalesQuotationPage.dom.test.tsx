@@ -136,10 +136,11 @@ describe('Sales quotation page: old addresses open it', { skip }, () => {
       restore = dom.restore;
       const ui = await mount(<SalesQuotations />, url);
       await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-header"]')), 'the header');
-      assert.equal(ui.all('h1').find((h) => /QUO26-00002/.test(h.textContent || ''))?.textContent, 'Quotation QUO26-00002 · V1');
+      assert.equal(ui.all('h1')[0]?.textContent, 'Acme Cables', 'the page is headed by the customer');
+      assert.match(ui.byTestId('sales-quotation-header').textContent || '', /Quotation QUO26-00002 · V1/);
       // Back from Costing: the page opens on the Offer, and the address keeps the quotation.
       await ui.waitFor(() => ui.where.search === '?inquiry=q1&section=offer', 'the address');
-      assert.match(ui.byTestId('sales-quotation-header').textContent || '', /Acme Cables.*Substation 4.*Sara Sales.*Local.*PO-7781/);
+      assert.match(ui.byTestId('sales-quotation-header').textContent || '', /Acme Cables.*QUO26-00002.*Substation 4.*Sara Sales.*Local.*PO-7781/);
       await ui.unmount();
     });
   }

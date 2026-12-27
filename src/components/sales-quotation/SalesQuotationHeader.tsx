@@ -1,4 +1,5 @@
 import React from 'react';
+import { CircleDollarSign, FileText, FolderOpen, LayoutGrid, User } from 'lucide-react';
 import type { QuotationFlowDetail } from '../../services/quotationFlowApiService';
 import { salesStepKey, type SalesStep, type SalesSteps } from '../../domain/salesQuotationPage';
 import { Badge } from '../ui/Badge';
@@ -47,11 +48,11 @@ export const SalesQuotationHeader: React.FC<{
       <PageHeader
         className="mb-0"
         align="center"
-        title={`Quotation ${flow.inquiryNumber} · V${flow.versionNo}`}
+        title={<span className="break-words">{flow.customerName ?? 'No customer yet'}</span>}
         description={
           <>
-            <span className="block break-words">{flow.customerName ?? 'No customer yet'}</span>
-            <span className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="font-semibold text-ink">{`Quotation ${flow.inquiryNumber} · V${flow.versionNo}`}</span>
               <span data-testid="sales-quotation-where-now">
                 <Badge tone={flow.toStatus === 'RETURNED_TO_SALES' ? 'returned' : stage}>{salesWhereNow(flow)}</Badge>
                 <LateBadge late={flow.late} lateDepartment={flow.lateDepartment} />
@@ -106,18 +107,17 @@ export const SalesQuotationHeader: React.FC<{
           ))}
         </div>
       </Card>
-      <Card>
         <KeyFacts
+          cards
           label="Quotation facts"
           facts={[
-            { label: 'Project', value: flow.projectName ?? '—' },
-            { label: 'Owner', value: owner ?? 'Nobody yet', testId: 'sales-quotation-owner' },
-            { label: 'Region', value: flow.marketRegionLabel ?? 'Not set', tone: flow.marketRegionLabel ? 'normal' : 'attention' },
-            ...(customerReference ? [{ label: 'Customer ref', value: customerReference }] : []),
-            ...(offerTotal ? [{ label: 'Offer total', value: offerTotal, testId: 'sales-quotation-offer-total' }] : []),
+            { label: 'Project', icon: FolderOpen, value: flow.projectName ?? '—' },
+            { label: 'Owner', icon: User, value: owner ?? 'Nobody yet', testId: 'sales-quotation-owner' },
+            { label: 'Region', icon: LayoutGrid, value: flow.marketRegionLabel ?? 'Not set', tone: flow.marketRegionLabel ? 'normal' : 'attention' },
+            ...(customerReference ? [{ label: 'Customer ref', icon: FileText, value: customerReference }] : []),
+            ...(offerTotal ? [{ label: 'Offer total', icon: CircleDollarSign, value: offerTotal, testId: 'sales-quotation-offer-total' }] : []),
           ]}
         />
-      </Card>
     </header>
   );
 };
