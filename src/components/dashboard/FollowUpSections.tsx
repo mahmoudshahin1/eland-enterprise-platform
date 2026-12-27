@@ -110,17 +110,17 @@ export const OutputSection: React.FC<{ page: FollowUpPage; onOpenToday?: () => v
   const row = (label: string, c: FollowUpPage['output']['today'], show?: () => void) => (
     <tr>
       <td className="font-semibold">{label}</td>
-      <td className="dl-num">{c.total}</td>
-      <td className="dl-num">{c.released}</td>
-      <td className="dl-num">{c.returned}</td>
-      <td className="dl-num">{c.rejected}</td>
+      <td className="dl-num" data-label="Finished">{c.total}</td>
+      <td className="dl-num" data-label="released">{c.released}</td>
+      <td className="dl-num" data-label="returned">{c.returned}</td>
+      <td className="dl-num" data-label="rejected">{c.rejected}</td>
       <td className="dl-num">{show && <button type="button" className="eq-btn2" onClick={show}>Show</button>}</td>
     </tr>
   );
   return (
     <LookPanel title="Output" sub="Finished rounds: released, returned to Sales or rejected. Only today has a list." testId="follow-output">
       <div className="overflow-x-auto">
-        <table className="dl-table">
+        <table className="dl-table eq-stack-phone eq-stack-plain">
           <thead>
             <tr>
               <th>Period</th>
@@ -137,7 +137,7 @@ export const OutputSection: React.FC<{ page: FollowUpPage; onOpenToday?: () => v
             {row('This month', o.month)}
             <tr>
               <td className="font-semibold">Average a working day</td>
-              <td className="dl-num">{average}</td>
+              <td className="dl-num" data-label="Finished a day">{average}</td>
               <td colSpan={4} />
             </tr>
           </tbody>
@@ -242,7 +242,7 @@ export const LoadSection: React.FC<{ page: FollowUpPage; onOpenEngineer: (id: st
     testId="follow-load"
   >
     <div className="overflow-x-auto">
-      <table className="dl-table">
+      <table className="dl-table eq-stack-phone eq-stack-plain">
         <thead>
           <tr>
             <th>Engineer</th>
@@ -263,17 +263,17 @@ export const LoadSection: React.FC<{ page: FollowUpPage; onOpenEngineer: (id: st
                 <button type="button" className="dl-link" onClick={() => onOpenEngineer(r.id)}>{r.name}</button>
                 {r.teamName && <span className="dl-quiet block">{r.teamName.replace(/^Technical Office:\s*/, '')}</span>}
               </td>
-              <td className="dl-num">{r.open}</td>
-              <td className="dl-num">{r.late}</td>
-              <td className="dl-num">{r.nearLimit}</td>
-              <td className="dl-num">{r.finishedWeek}</td>
-              <td className="dl-num">{r.finishedMonth}</td>
-              <td className="dl-num">{one(r.avgWorkingDays)}</td>
-              <td className="dl-num">
+              <td className="dl-num" data-label="Open">{r.open}</td>
+              <td className="dl-num" data-label="Late">{r.late}</td>
+              <td className="dl-num" data-label="Near limit">{r.nearLimit}</td>
+              <td className="dl-num" data-label="Done this week">{r.finishedWeek}</td>
+              <td className="dl-num" data-label="Done this month">{r.finishedMonth}</td>
+              <td className="dl-num" data-label="Days per quotation">{one(r.avgWorkingDays)}</td>
+              <td className="dl-num" data-label="On time · Right first time">
                 {pct(r.onTimePct)}
                 {r.rightFirstTimePct != null && <span className="dl-quiet block">{r.rightFirstTimePct}% right first time</span>}
               </td>
-              <td><span className="eq-chip" data-tone={STATE_LABEL[r.state].tone}>{STATE_LABEL[r.state].text}</span></td>
+              <td data-label="Load"><span className="eq-chip" data-tone={STATE_LABEL[r.state].tone}>{STATE_LABEL[r.state].text}</span></td>
             </tr>
           ))}
         </tbody>
@@ -299,7 +299,7 @@ export const TeamsSection: React.FC<{ page: FollowUpPage; onOpenTeam: (region: s
       </div>
       <LookPanel title="Teams">
         <div className="overflow-x-auto">
-          <table className="dl-table">
+          <table className="dl-table eq-stack-phone eq-stack-plain">
             <thead>
               <tr>
                 <th>Team</th>
@@ -313,10 +313,10 @@ export const TeamsSection: React.FC<{ page: FollowUpPage; onOpenTeam: (region: s
               {page.teams.map((t) => (
                 <tr key={t.region}>
                   <td><button type="button" className="dl-link" onClick={() => onOpenTeam(t.region)}>{t.label}</button></td>
-                  <td className="dl-num">{t.engineers}</td>
-                  <td className="dl-num">{pct(t.onTimePct)}</td>
-                  <td className="dl-num">{one(t.avgWorkingDays)}</td>
-                  <td className="dl-num">{pct(t.rightFirstTimePct)}</td>
+                  <td className="dl-num" data-label="Engineers">{t.engineers}</td>
+                  <td className="dl-num" data-label="On time">{pct(t.onTimePct)}</td>
+                  <td className="dl-num" data-label="Days per quotation">{one(t.avgWorkingDays)}</td>
+                  <td className="dl-num" data-label="Right first time">{pct(t.rightFirstTimePct)}</td>
                 </tr>
               ))}
             </tbody>
