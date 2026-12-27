@@ -131,6 +131,7 @@ describe('R13-5 Urgent request and technical offer rules', { skip: !hasDb && 'DA
       const decided = await decideUrgent(inquiryId, state.request!.id, { approve: true }, people.mgrLocal);
       assert.equal(decided.request?.status, 'APPROVED');
       assert.equal(decided.request?.decisionBasis, 'REGION_MANAGER');
+      assert.equal((await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } })).priority, 'URGENT', 'an approved request is Urgent in lists and mails');
       const prisma = getPrisma()!;
       const audit = await prisma.auditEvent.findMany({ where: { entityId: inquiryId, action: { in: ['URGENT_REQUESTED', 'URGENT_APPROVED'] } } });
       assert.deepEqual(audit.map((a) => a.action).sort(), ['URGENT_APPROVED', 'URGENT_REQUESTED']);
@@ -166,6 +167,7 @@ describe('R13-5 Urgent request and technical offer rules', { skip: !hasDb && 'DA
       }
       assert.equal((await getUrgentState(inquiryId, people.sales)).request?.status, 'PENDING');
       assert.equal((await getUrgentState(inquiryId, people.mgrLocal)).canDecide, true);
+      assert.equal((await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } })).priority, 'NORMAL', 'a pending request stays Normal');
       assert.equal((await getUrgentState(inquiryId, people.admin)).canDecide, false);
     });
 
@@ -198,6 +200,7 @@ describe('R13-5 Urgent request and technical offer rules', { skip: !hasDb && 'DA
       assert.match((await refusal(decideUrgent(inquiryId, request.id, { approve: false, reason: ' ' }, people.mgrLocal))).message, /why/i);
       const rejected = await decideUrgent(inquiryId, request.id, { approve: false, reason: 'Plant is full this week' }, people.mgrLocal);
       assert.equal(rejected.request?.status, 'REJECTED');
+      assert.equal((await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } })).priority, 'NORMAL', 'a rejected request stays Normal');
       assert.equal(rejected.request?.rejectionReason, 'Plant is full this week');
       assert.match((await refusal(decideUrgent(inquiryId, request.id, { approve: true }, people.mgrLocal))).message, /already/i);
     });

@@ -227,6 +227,9 @@ export async function decideUrgent(inquiryId: string, requestId: string, input: 
       },
     });
     if (claimed.count !== 1) throw new QuotationFlowError('This Urgent request has already been decided.', 'INVALID_STATE');
+    // An approved request makes the quotation Urgent everywhere the priority is read: lists, the box order, mails.
+    // A pending or rejected one changes nothing.
+    if (input.approve) await tx.commercialInquiry.update({ where: { id: inquiry.id }, data: { priority: 'URGENT' } });
     return { row, basis: verdict.basis };
   });
   const verb = input.approve ? 'approved' : 'rejected';
