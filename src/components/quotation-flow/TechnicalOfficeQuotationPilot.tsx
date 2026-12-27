@@ -116,6 +116,15 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
         </p>
       )}
 
+      {detail.openReturnRequest && (
+        <Note testId="techquote-return-request" title="Sales asks for this quotation back" alert>
+          <p className="text-[13px]">{detail.openReturnRequest.reason}</p>
+          <button type="button" className="pilot-btn pilot-btn--secondary" onClick={() => page.setTab('chat')}>
+            Accept or decline in Chat
+          </button>
+        </Note>
+      )}
+
       <div className="[&_.pilot-tab]:!rounded-none">
       <PilotTabs
         label="Quotation sections"

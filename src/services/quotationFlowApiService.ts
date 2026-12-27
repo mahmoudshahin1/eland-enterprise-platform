@@ -355,6 +355,7 @@ export interface QuotationFlowDetail {
   /** Not late yet and within a working day of the limit. */
   nearLimit?: boolean;
   availableActions: FlowAction[];
+  openReturnRequest?: { reason: string } | null;
   /** Why this Sales user cannot send the version to the Technical Office (only its Sales owner can), or null. */
   sendToTechnicalOfficeBlockedReason?: string | null;
   containerStudyShownByDefault: boolean;
@@ -707,6 +708,7 @@ export interface QuotationClarifications {
   threads: ClarificationThreadView[];
   canSend: boolean;
   canDraft: boolean;
+  customerHasNoAccount?: boolean;
 }
 
 export type FlowCounterKey = 'new' | 'updates' | 'clarifications' | 'returnRequests';

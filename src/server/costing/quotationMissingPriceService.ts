@@ -204,7 +204,7 @@ export async function tellManagers(version: Version, actor: RequestActor, prices
       eventCode: TYPED_PRICE_EVENT,
       entityType: 'CommercialInquiry',
       entityId: version.id,
-      link: notificationPaths.costingQuotation(version.id),
+      link: notificationPaths.costingMaterialPrices(),
     });
   }
   // The mail names no amount, and opens the prices page: it lists the waiting prices also after the quotation has left Costing.

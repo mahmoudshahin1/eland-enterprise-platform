@@ -165,6 +165,15 @@ export const TechnicalOfficeQuotationPage: React.FC<{ inquiryId: string }> = ({ 
         </div>
 
         <aside className="space-y-4">
+          {detail.openReturnRequest && (
+            <div className="eq-card space-y-2 p-4" role="alert" data-testid="techquote-return-request">
+              <h3 className="font-bold text-ink">Sales asks for this quotation back</h3>
+              <p className="text-[13px]">{detail.openReturnRequest.reason}</p>
+              <button type="button" className="eq-btn2 w-full" onClick={() => setTab('chat')}>
+                Accept or decline in Chat
+              </button>
+            </div>
+          )}
           <TechQuoteDecisions token={token} detail={detail} tds={tds} cablesAwaitingApproval={page.cablesAwaitingApproval} urgentApproved={page.urgentApproved} onChanged={page.onDecision} confirmDiscard={page.confirmDiscard} />
         </aside>
       </div>

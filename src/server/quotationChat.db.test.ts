@@ -212,6 +212,9 @@ describe('R13-4 comments, return requests, clarifications', { skip: !hasDb && 'D
       assert.equal(await bells(people.eng1, row.id, 'QUOTATION_RETURN_REQUESTED'), 0);
       assert.equal((await listQuotationChat(row.id, people.costing)).canResolve, true);
       assert.equal((await listQuotationChat(row.id, people.eng1)).canRequestReturn, true);
+      // The owning department reads it on the quotation itself, not only in Chat.
+      assert.equal((await getQuotationFlow(row.id, people.costing)).openReturnRequest?.reason, 'Core size is wrong');
+      assert.equal((await getQuotationFlow(row.id, people.eng1)).openReturnRequest, null);
 
       const accepted = await acceptReturnRequest(row.id, sent.returnRequest!.id, { comment: 'Sending it back' }, people.costing);
       assert.equal(accepted.status, 'ACCEPTED');
@@ -284,6 +287,8 @@ describe('R13-4 comments, return requests, clarifications', { skip: !hasDb && 'D
       const listed = await listQuotationClarifications(row.id, people.sales);
       assert.equal(listed.threads.length, 1);
       assert.equal(listed.canSend, true);
+      // The test customer has no portal account, so Sales is told the question reaches nobody.
+      assert.equal(listed.customerHasNoAccount, true);
     });
 
     it('the Technical Office drafts a question for Sales; only Sales sends it to the customer', async () => {

@@ -910,6 +910,11 @@ async function trackerContacts(actorIds: Array<string | null | undefined>, creat
   };
 }
 
+async function openReturnRequestOf(inquiryId: string, owner: string | null, mine: readonly string[]): Promise<{ reason: string } | null> {
+  if (!owner || !mine.includes(owner)) return null;
+  return prismaOrThrow().quotationReturnRequest.findFirst({ where: { inquiryId, status: 'OPEN', toDepartment: owner }, select: { reason: true }, orderBy: { createdAt: 'desc' } });
+}
+
 export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
   const who = requireActor(actor);
   if (!anyFlowRole(who.roles)) throw new QuotationFlowError('Your role does not take part in the quotation path.', 'FORBIDDEN');
@@ -1027,6 +1032,8 @@ export async function getQuotationFlow(inquiryId: string, actor: RequestActor) {
     canChangeSalesOwner: salesOwnerChangeRefusal(version, actor) === null,
     /** A Sales representative may take this unowned quotation of their region (Take ownership). */
     canTakeSalesOwnership: mayTake,
+    /** A request to give the quotation back that waits for the owning department's answer. */
+    openReturnRequest: await openReturnRequestOf(version.id, flowOwnerOf(state).department, viewerDepartments(who.roles)),
     lastComment: visibleComment(who.roles, version.quotationFlow?.lastAction, version.quotationFlow?.lastComment),
     stageEnteredAt: version.quotationFlow?.stageEnteredAt ?? null,
     sentToTechnicalOfficeAt: version.quotationFlow?.sentToTechnicalOfficeAt ?? null,
@@ -1224,13 +1231,13 @@ async function offerOutcomes(inquiryIds: string[]): Promise<Map<string, OfferOut
   if (inquiryIds.length === 0) return outcomes;
   const [offers, orders] = await Promise.all([
     prisma.commercialQuotation.findMany({
-      where: { inquiryId: { in: inquiryIds }, isCurrent: true, OR: [{ status: { in: ['ACCEPTED', 'REJECTED'] } }, { issuedAt: null, supersedesQuotationId: { not: null }, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL }] },
-      select: { inquiryId: true, status: true },
+      where: { inquiryId: { in: inquiryIds }, isCurrent: true, OR: [{ status: { in: ['ACCEPTED', 'REJECTED'] } }, { issuedAt: null, supersedesQuotationId: { not: null }, workflowChannel: V2_QUOTATION_WORKFLOW_CHANNEL }, { customerDecision: 'CLARIFICATION' }] },
+      select: { inquiryId: true, status: true, issuedAt: true },
     }),
     // The customer's acceptance prepares a DRAFT order; Sales creates the order by confirming it.
     prisma.epcSalesOrder.findMany({ where: { inquiryId: { in: inquiryIds }, status: 'CONFIRMED' }, select: { inquiryId: true } }),
   ]);
-  for (const o of offers) outcomes.set(o.inquiryId, o.status === 'REJECTED' ? 'REJECTED' : o.status === 'ACCEPTED' ? 'ACCEPTED' : 'REVISING');
+  for (const o of offers) outcomes.set(o.inquiryId, o.status === 'REJECTED' ? 'REJECTED' : o.status === 'ACCEPTED' ? 'ACCEPTED' : o.issuedAt ? 'CLARIFICATION' : 'REVISING');
   for (const o of orders) if (o.inquiryId) outcomes.set(o.inquiryId, 'ORDERED');
   return outcomes;
 }

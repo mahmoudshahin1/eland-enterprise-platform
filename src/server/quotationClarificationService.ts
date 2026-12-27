@@ -59,7 +59,7 @@ function text(value: unknown, label: string): string {
 const roleOf = (actor: RequestActor) => primaryStaffRole([...(actor.roles || []), actor.role || ''].filter(Boolean));
 
 /** CUSTOMER threads on this quotation (Sales scope) and the Technical Office's drafts (Sales and the Technical Office). */
-export async function listQuotationClarifications(inquiryId: string, actor: RequestActor): Promise<{ threads: ClarificationThreadView[]; canSend: boolean; canDraft: boolean }> {
+export async function listQuotationClarifications(inquiryId: string, actor: RequestActor): Promise<{ threads: ClarificationThreadView[]; canSend: boolean; canDraft: boolean; customerHasNoAccount: boolean }> {
   const roles = requireChatReader(actor);
   const prisma = prismaOrThrow();
   const { inquiry, versions } = await chatScopeOf(inquiryId);
@@ -86,6 +86,9 @@ export async function listQuotationClarifications(inquiryId: string, actor: Requ
     },
   });
   const versionOf = new Map(versions.map((v) => [v.id, v.versionNo]));
+  const ofCustomer = salesSide ? await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { customerId: true, customerMasterId: true } }) : null;
+  const customerIds = [ofCustomer?.customerMasterId, ofCustomer?.customerId].filter((v): v is string => Boolean(v));
+  const accounts = customerIds.length ? await prisma.customerUser.count({ where: { customerId: { in: customerIds }, status: 'ACTIVE', userAccount: { isActive: true } } }) : 0;
   return {
     threads: rows.map((t) => {
       const last = t.messages[t.messages.length - 1];
@@ -103,6 +106,7 @@ export async function listQuotationClarifications(inquiryId: string, actor: Requ
     }),
     canSend: salesSide,
     canDraft: roles.technicalOffice,
+    customerHasNoAccount: salesSide && accounts === 0,
   };
 }
 

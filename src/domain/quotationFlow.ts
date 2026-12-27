@@ -1009,12 +1009,13 @@ export function compareBoxRows(
 }
 
 /** What happened to an issued offer: the customer's answer, the Sales Order made from it, or a new draft that replaces it. */
-export type OfferOutcome = 'ACCEPTED' | 'REJECTED' | 'ORDERED' | 'REVISING';
+export type OfferOutcome = 'ACCEPTED' | 'REJECTED' | 'ORDERED' | 'REVISING' | 'CLARIFICATION';
 const OFFER_OUTCOME_LABEL: Readonly<Record<OfferOutcome, string>> = {
   ACCEPTED: 'Offer accepted by the customer',
   REJECTED: 'Offer rejected by the customer',
   ORDERED: 'Sales Order created',
   REVISING: 'With Sales · offer being revised',
+  CLARIFICATION: 'Offer issued · the customer asked for clarification',
 };
 
 /**

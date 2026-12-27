@@ -96,7 +96,8 @@ describe('R13-14.5: a missing price typed inside the quotation', { skip: !hasDb 
     assert.match(audit.message!, new RegExp(`${missing}: 2,150 USD per tonne typed in quotation .*Q${n}`));
     const notice = await prisma.userNotification.findFirstOrThrow({ where: { userAccountId: people.manager.id, eventCode: TYPED_PRICE_EVENT, entityId: id } });
     assert.match(notice.message, /2,150 USD per tonne in quotation/);
-    assert.match(notice.link!, /tab=quotation_box&inquiry=/);
+    // The prices page: it still lists the waiting price after the quotation has left Costing.
+    assert.match(notice.link!, /tab=raw_material_prices/);
     const mail = await prisma.emailOutbox.findFirstOrThrow({ where: { eventCode: TYPED_PRICE_EVENT, entityId: id, toAddress: people.manager.email! } });
     assert.match(mail.bodyText, /tab=raw_material_prices/);
     assert.doesNotMatch(`${mail.subject} ${mail.bodyText}`, /2,150|USD/, 'no amount in a mail');

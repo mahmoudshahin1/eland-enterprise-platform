@@ -136,6 +136,11 @@ export const ClarificationPanel: React.FC<{ token: string; inquiryId: string; mo
           ? 'A question to the customer on this quotation. The version, the prices and the stage stay the same.'
           : 'Write the question here. Sales reads it and decides whether to send it to the customer.'}
       </p>
+      {mode === 'sales' && data?.customerHasNoAccount && (
+        <p className="rounded-field border border-line bg-surface px-3.5 py-2.5 text-[13px] text-ink" role="note" data-testid="clarification-no-account">
+          This customer has no portal account and will not see a question sent here. Send it to them yourself.
+        </p>
+      )}
       {data === null && !error && <p className="text-[13px] text-muted">Loading…</p>}
       {data && customerThreads.length === 0 && mode === 'sales' && <p className="text-[13px] text-muted">No questions sent to the customer yet.</p>}
       {mode === 'sales' && customerThreads.length > 0 && <ul className="space-y-2">{customerThreads.map(thread)}</ul>}
