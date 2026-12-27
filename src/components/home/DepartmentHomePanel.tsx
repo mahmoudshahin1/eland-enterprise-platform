@@ -12,6 +12,7 @@ import { departmentBoxLink, overviewCardLink, overviewLinkAccess } from '../dash
 import { useDepartmentHome } from '../dashboard/useDashboardData';
 import { agoText } from '../quotation-flow/ToFlowModel';
 import { LateBadge } from '../quotation-flow/LateBadge';
+import { NavIcon } from '../layout/navIcons';
 import { ErrorState } from '../ui/ErrorState';
 import { PageHeader } from '../ui/PageHeader';
 import { Picture, type PictureName } from '../ui/Picture';
@@ -77,7 +78,7 @@ const FinanceQueue: React.FC<{ token: string; stamp: string | undefined; onOpen:
             <Row key={o.salesOrderId} tone={o.late ? 'late' : 'info'} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px]">
               <span className="min-w-0 flex-1 basis-[200px]">
                 <RowNumber onClick={() => onOpen(o.salesOrderId)}>{o.salesOrderNumber}</RowNumber>
-                <span className="block break-words text-[13px] text-muted">
+                <span className="block break-words text-[15px] text-muted">
                   {o.customerName}
                   {o.totalValue != null && ` · ${o.currency} ${o.totalValue.toLocaleString('en-US')}`}
                 </span>
@@ -177,7 +178,8 @@ export const DepartmentHomePanel: React.FC<{ plan: HomePlan; workPath: string }>
       )}
       {plan.work === 'finance' && jwtToken && <FinanceQueue token={jwtToken} stamp={data?.overview.generatedAt} onOpen={(id) => navigate(`/internal/order-release?order=${encodeURIComponent(id)}`)} />}
       {plan.work !== 'costing' && plan.work !== 'planning' && updated && (
-        <p className="rounded-field bg-tint px-4 py-3 text-[13px] text-ink" aria-live="polite">
+        <p className="flex min-h-[58px] items-center gap-3 rounded-panel bg-tint px-5 text-[15px] text-ink" aria-live="polite">
+          <NavIcon name="help" className="h-[18px] w-[18px] flex-none text-brand-500" />
           {updated}
         </p>
       )}
@@ -240,7 +242,7 @@ const WaitingList: React.FC<{
                 )}
                 <span className="min-w-0 flex-1 basis-[200px]">
                   <RowNumber onClick={() => onOpen(row.inquiryId)}>{row.inquiryNumber}</RowNumber>
-                  <span className="block break-words text-[13px] text-muted">
+                  <span className="block break-words text-[15px] text-muted">
                     {row.customerName || '—'}
                     {department !== 'planning' && ` · ${row.stageLabel}`}
                   </span>

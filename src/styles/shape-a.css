@@ -455,3 +455,7 @@ li.eq-row.eq-need-row .eq-row-no { max-width: 100%; white-space: normal; overflo
     [data-ui-pilot] .dash-look li.eq-row.eq-need-row > .eq-need-btn { grid-area: 1 / 3 / span 2; }
   }
 }
+/* Phones: the pictures of the figure cards are smaller, as drawn. */
+@media (max-width: 767px) {
+  .eq-stat .eq-picture { width: 36px !important; height: 36px; }
+}

@@ -150,7 +150,7 @@ export const SalesOldest: React.FC<{ d: SalesDashboardData; elapsed?: boolean }>
             </span>
             <span className="min-w-0 flex-1 basis-[200px]">
               <RowNumber onClick={() => navigate(quotationFlowLinks.sales(o.inquiryId))}>{o.number}</RowNumber>
-              <span className="block break-words text-[13px] text-muted">
+              <span className="block break-words text-[15px] text-muted">
                 {o.customerName} · {o.whereNow}
               </span>
             </span>
