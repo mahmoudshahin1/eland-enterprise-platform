@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Plus, RefreshCw } from 'lucide-react';
+import { Check, Plus, RotateCw } from 'lucide-react';
 import { flowErrorMessage, quotationFlowApi, type LinePackingChoices, type ManualPackingRowBody, type PackingRowView, type TechnicalLine } from '../../services/quotationFlowApiService';
 import { COIL_TYPE_WORD } from './techQuotePackingModel';
 import type { LinePackingControl } from './useLinePacking';
@@ -80,7 +80,7 @@ export const TechQuotePackingManual: React.FC<{
         <Check className="h-4 w-4" aria-hidden /> Save packing
       </button>
       <button type="button" className="eq-btn2 inline-flex items-center gap-1.5" disabled={busy} onClick={() => void control.set(line, true).then((ok) => ok && onClose())} data-testid="techquote-packing-auto">
-        <RefreshCw className="h-4 w-4" aria-hidden /> Back to automatic
+        <RotateCw className="h-4 w-4" aria-hidden /> Back to automatic
       </button>
       {toggle}
       <button type="button" className="eq-btn2" disabled={busy} onClick={onClose}>

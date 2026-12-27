@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { cableLibraryApi, type CableSearchQuery, type CableSearchRow } from '../../services/cableLibraryApiService';
 import { flowErrorMessage, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { formatParamValue } from '../../domain/cableLibrary/cableRematch';
+import { WINDOW_PHONE_LIST } from '../ui/Modal';
 
 // Widths on the design's grid of four.
 const FIELDS: Array<{ key: keyof CableSearchQuery; label: string; placeholder?: string; wide?: boolean }> = [
@@ -101,7 +102,7 @@ export const TechQuoteCableSearch: React.FC<{
           </p>
           {result.hits.length > 0 && (
             <div className="-mx-[22px] overflow-x-auto">
-              <table className="eq-table text-[13px]">
+              <table className={`eq-table text-[13px] ${WINDOW_PHONE_LIST}`}>
                 <thead>
                   <tr>
                     <th>Material no.</th>
@@ -115,13 +116,13 @@ export const TechQuoteCableSearch: React.FC<{
                 <tbody>
                   {result.hits.map((h) => (
                     <tr key={h.materialNumber} data-testid="cable-search-hit" data-material={h.materialNumber}>
-                      <td className="font-semibold">{h.materialNumber}<div className="text-[12px] font-normal text-muted">{h.itemCode}</div></td>
-                      <td>{h.description}</td>
-                      <td>{h.params.cores && h.params.sizeMm2 ? `${h.params.cores} × ${formatParamValue('sizeMm2', h.params.sizeMm2)}` : '—'}</td>
-                      <td className="eq-num">{h.parameterScore === null ? '—' : `${h.parameterScore}%`}</td>
-                      <td className="eq-num">{h.textSimilarity === null ? '—' : `${h.textSimilarity}%`}</td>
+                      <td data-label="Material no." className="font-semibold">{h.materialNumber}<div className="text-[12px] font-normal text-muted">{h.itemCode}</div></td>
+                      <td data-label="Description">{h.description}</td>
+                      <td data-label="Cores × size">{h.params.cores && h.params.sizeMm2 ? `${h.params.cores} × ${formatParamValue('sizeMm2', h.params.sizeMm2)}` : '—'}</td>
+                      <td data-label="Parameters" className="eq-num">{h.parameterScore === null ? '—' : `${h.parameterScore}%`}</td>
+                      <td data-label="Text" className="eq-num">{h.textSimilarity === null ? '—' : `${h.textSimilarity}%`}</td>
                       {canEdit && (
-                        <td>
+                        <td data-label="Bind">
                           <div className="flex items-center gap-1">
                             <input
                               className="eq-input !h-9 w-20 text-right"

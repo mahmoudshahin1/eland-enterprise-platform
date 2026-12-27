@@ -205,7 +205,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3" data-testid="techquote-not-in-master">
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2.5 max-sm:[&>p]:col-span-2 max-sm:[&>button]:min-h-11 max-sm:[&>button]:justify-center max-sm:[&>button:last-of-type:nth-of-type(odd)]:col-span-2" data-testid="techquote-not-in-master">
         <p className="mr-auto max-w-[360px] text-[13px] text-muted">
           Not in the Cable Master? Build it via parameters or upload its cable and BOM file.
           {adverseNotConnected && <span data-testid="techquote-adverse-note"> Adverse cable source is not connected yet.</span>}

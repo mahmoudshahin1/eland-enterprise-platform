@@ -54,13 +54,17 @@ const CloseButton: React.FC<{ onClose: () => void }> = ({ onClose }) => (
   </button>
 );
 
+/** A table of a window that reads on a phone as a list of "label: value" lines (each cell names itself with data-label). */
+export const WINDOW_PHONE_LIST = 'eq-stack-phone eq-stack-plain max-sm:[&_td]:!px-[15px] max-sm:[&_td]:!h-auto';
+
 export const ModalHeader: React.FC<{ title?: React.ReactNode; onClose: () => void; id?: string }> = ({
   title,
   onClose,
   id,
 }) => (
   <div className="px-[22px] pt-[18px] pb-3.5 border-b border-line flex items-start justify-between gap-3">
-    <h2 id={id} className="text-[19px] font-semibold leading-snug text-ink">{title}</h2>
+    {/* The line a window puts under its title (a block span) is 15px, the same in every window. */}
+    <h2 id={id} className="text-[19px] font-semibold leading-snug text-ink [&>span.block]:text-[15px] [&>span.block]:leading-[1.45]">{title}</h2>
     <CloseButton onClose={onClose} />
   </div>
 );
@@ -89,9 +93,11 @@ export const Modal: React.FC<OverlayProps> = ({
         className={`relative w-full ${widthClassName} bg-white outline-none rounded-dialog shadow-overlay flex flex-col max-h-[calc(100vh-2rem)] max-sm:rounded-b-none`}
       >
         <ModalHeader id={titleId} title={title} onClose={onClose} />
-        <div className="flex-1 overflow-auto px-[22px] py-5 space-y-3">{children}</div>
+        {/* The fields of a window: 12.9px / 600 in the muted blue, 44px high on a phone. */}
+        <div className="flex-1 overflow-auto px-[22px] py-5 space-y-3 [&_.eq-input]:text-[12.9px] [&_.eq-input]:font-semibold [&_.eq-input]:text-muted max-sm:[&_input.eq-input]:h-11 max-sm:[&_select.eq-input]:h-11 [&_.eq-btn2]:gap-2 [&_.eq-btn2_svg]:h-[18px] [&_.eq-btn2_svg]:w-[18px] [&_.eq-btn2_svg]:flex-none">{children}</div>
         {footer && (
-          <div className="px-[22px] py-3.5 border-t border-line flex flex-wrap justify-end gap-2 max-sm:gap-2.5 max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-11">{footer}</div>
+          // On a phone the buttons stand two to a row, equally wide; anything else, and an odd last button, takes the row.
+          <div className="px-[22px] py-3.5 border-t border-line flex flex-wrap justify-end gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2.5 max-sm:[&>:not(button)]:col-span-2 max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-11 max-sm:[&>button:last-of-type:nth-of-type(odd)]:col-span-2 [&_.eq-btn2]:gap-2 [&_.eq-btn2_svg]:h-[18px] [&_.eq-btn2_svg]:w-[18px] [&_.eq-btn2_svg]:flex-none">{footer}</div>
         )}
       </div>
     </div>

@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Clock, RefreshCw } from 'lucide-react';
+import { Check, Clock, RotateCw } from 'lucide-react';
 import { CableGlyph as CableIcon } from '../ui/CableGlyph';
 import { Modal } from '../ui/Modal';
 import { TechQuoteFootSlot } from './TechQuoteFootSlot';
@@ -170,6 +170,8 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
   const [match, setMatch] = useState<QuotationLineMatch | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The rematch itself failed: it can be asked again. */
+  const [retry, setRetry] = useState(false);
   const editSpecs = canEdit && Boolean(line.isCustom);
   const foot = useContext(TechQuoteFootSlot);
   const [open, setOpen] = useState(false);
@@ -178,6 +180,7 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setBusy(true);
     setError(null);
+    setRetry(false);
     try {
       await fn();
     } catch (e) {
@@ -189,8 +192,13 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
 
   const rematch = () =>
     run(async () => {
-      const [result] = await cableLibraryApi.rematchQuotation(token, inquiryId, line.id);
-      setMatch(result ?? null);
+      try {
+        const [result] = await cableLibraryApi.rematchQuotation(token, inquiryId, line.id);
+        setMatch(result ?? null);
+      } catch (e) {
+        setRetry(true);
+        throw e;
+      }
     }, 'The rematch did not go through.');
 
   const save = () =>
@@ -213,7 +221,7 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
       }}
       data-testid="techquote-rematch-line"
     >
-      <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {busy && !match ? 'Rematching…' : 'Rematch this cable'}
+      <RotateCw className="h-3.5 w-3.5" aria-hidden /> {busy && !match ? 'Rematching…' : 'Rematch this cable'}
     </button>
   );
 
@@ -235,7 +243,16 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
   );
   const version = <LineCableVersion token={token} inquiryId={inquiryId} line={line} canChange={canEdit && Boolean(canRematch)} onChanged={onChanged} />;
   const newCable = <NewCableSection token={token} inquiryId={inquiryId} line={line} canBuild={canEdit && canRematch} canApprove={canApproveNewCable} onChanged={onChanged} />;
-  const errorNote = error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert">{error}</p>;
+  const errorNote = error && (
+    <div className="flex flex-wrap items-center gap-3 border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert">
+      <span className="min-w-[200px] flex-1">{error}</span>
+      {retry && (
+        <button type="button" className="eq-btn2" disabled={busy} onClick={() => void rematch()} data-testid="techquote-rematch-retry">
+          Try again
+        </button>
+      )}
+    </div>
+  );
   const results = match && (
     <>
       <div className="rounded-panel border border-line bg-white p-4">
@@ -290,7 +307,7 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
                 onClick={() => void rematch()}
                 data-testid="techquote-rematch-again"
               >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {busy ? 'Rematching…' : 'Rematch this cable'}
+                <RotateCw className="h-3.5 w-3.5" aria-hidden /> {busy ? 'Rematching…' : 'Rematch this cable'}
               </button>
               <button type="button" className="eq-btn2" onClick={() => setOpen(false)}>
                 Close

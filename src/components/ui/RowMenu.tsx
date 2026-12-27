@@ -29,6 +29,9 @@ export const RowMenu: React.FC<{
     if (!open) return undefined;
     const el = popup.current;
     el?.showPopover?.();
+    // Beside a button at the left of a phone the menu would run off the screen: it is kept inside.
+    const shown = el?.getBoundingClientRect();
+    if (shown && shown.width > 0 && shown.left < 14) setAt((now) => now && { ...now, right: 'auto', left: 14 });
     return () => {
       if (el?.isConnected) el.hidePopover?.();
     };

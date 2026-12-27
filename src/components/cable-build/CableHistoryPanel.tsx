@@ -2,6 +2,7 @@ import React from 'react';
 import { Badge } from '../ui/Badge';
 import type { CableHistory } from '../../domain/cableLibrary/cableRematch';
 import { formatDate, sourceLabel, SOURCE_TONE } from './cableBuildFormat';
+import { WINDOW_PHONE_LIST } from '../ui/Modal';
 
 /**
  * Cable history: how many times this cable came before (quotations and VIP requests), for which customers,
@@ -17,7 +18,7 @@ export const CableHistoryPanel: React.FC<{ history: CableHistory; testId?: strin
   }
   return (
     <div className="space-y-2 text-[12px]" data-testid={testId}>
-      <table className="eq-table w-full">
+      <table className={`eq-table w-full ${WINDOW_PHONE_LIST}`}>
         <thead>
           <tr>
             <th className="text-left">When</th>
@@ -29,12 +30,12 @@ export const CableHistoryPanel: React.FC<{ history: CableHistory; testId?: strin
         <tbody>
           {history.items.map((item) => (
             <tr key={`${item.source}|${item.id}`}>
-              <td className="whitespace-nowrap">{formatDate(item.at)}</td>
-              <td className="whitespace-nowrap">
+              <td data-label="When" className="whitespace-nowrap">{formatDate(item.at)}</td>
+              <td data-label="Where" className="whitespace-nowrap">
                 <Badge tone={SOURCE_TONE[item.source]}>{sourceLabel(item.source)}</Badge> {item.reference}
               </td>
-              <td>{item.customerName || ''}</td>
-              <td>
+              <td data-label="Customer">{item.customerName || ''}</td>
+              <td data-label="What differed">
                 {item.identical ? (
                   <span className="text-success-500">Same cable</span>
                 ) : item.differences.length > 0 ? (

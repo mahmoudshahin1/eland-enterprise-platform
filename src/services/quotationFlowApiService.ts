@@ -975,6 +975,10 @@ export function flowErrorMessage(err: unknown, fallback = 'Something went wrong.
     const body = err.body as { error?: string } | undefined;
     return body?.error || err.error || err.message || fallback;
   }
+  // The browser's own words for a call that never reached the server ("Failed to fetch") tell the reader nothing.
+  if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) {
+    return `${fallback} The server could not be reached. Check your connection and try again.`;
+  }
   return err instanceof Error ? err.message : fallback;
 }
 

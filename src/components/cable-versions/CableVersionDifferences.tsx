@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type { CableVersionDifference } from '../../domain/cableVersions/cableVersionDiff';
+import { WINDOW_PHONE_LIST } from '../ui/Modal';
 
 export function formatVersionDate(iso: string): string {
   const d = new Date(iso);
@@ -15,14 +16,14 @@ export const CableVersionDifferences: React.FC<{ differences: CableVersionDiffer
   return (
     <div data-testid="cable-version-differences">
       {differences.length > 0 && (
-        <table className={`eq-table text-[13px] ${fullBleed ? '-mx-[22px] !w-[calc(100%+44px)]' : 'mt-1'}`}>
+        <table className={`eq-table text-[13px] ${WINDOW_PHONE_LIST} ${fullBleed ? '-mx-[22px] !w-[calc(100%+44px)]' : 'mt-1'}`}>
           <thead><tr><th>Field</th><th>Was</th><th>Now</th></tr></thead>
           <tbody>
             {differences.map((d) => (
               <tr key={d.key} data-testid={`cable-version-diff-${d.key}`}>
-                <td>{d.label}</td>
-                <td>{show(d.from)}</td>
-                <td className="font-semibold">{show(d.to)}</td>
+                <td data-label="Field">{d.label}</td>
+                <td data-label="Was">{show(d.from)}</td>
+                <td data-label="Now" className="font-semibold">{show(d.to)}</td>
               </tr>
             ))}
           </tbody>

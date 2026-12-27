@@ -4,6 +4,7 @@ import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
 import { cableLibraryApi, type BrowseCable } from '../../services/cableLibraryApiService';
 import { flowErrorMessage } from '../../services/quotationFlowApiService';
 import { paramPairs } from './cableBuildFormat';
+import { WINDOW_PHONE_LIST } from '../ui/Modal';
 
 const PAGE_SIZE = 25;
 
@@ -59,8 +60,8 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
         />
       </label>
       {error && <p className="text-[12px] text-red-700" role="alert">{error}</p>}
-      <div className="max-h-[420px] overflow-auto">
-        <table className="eq-table w-full text-[13px]">
+      <div className="overflow-auto max-sm:-mx-4 sm:max-h-[420px]">
+        <table className={`eq-table w-full text-[13px] ${WINDOW_PHONE_LIST}`}>
           <thead>
             <tr>
               <th className="text-left">Material</th>
@@ -81,10 +82,10 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
                       {c.materialNumber}
                     </span>
                   </td>
-                  <td>{c.itemCode}</td>
-                  <td className="min-w-[200px]">{c.description}</td>
-                  <td className="text-slate-600">{paramPairs(c.params).slice(0, 6).map(([k, v]) => `${k} ${v}`).join(' · ')}</td>
-                  <td className="text-right">
+                  <td data-label="Item Code">{c.itemCode}</td>
+                  <td data-label="Description" className="min-w-[200px]">{c.description}</td>
+                  <td data-label="Construction" className="text-slate-600">{paramPairs(c.params).slice(0, 6).map(([k, v]) => `${k} ${v}`).join(' · ')}</td>
+                  <td className="text-right max-sm:[&>button]:w-full max-sm:[&>button]:justify-center">
                     <button type="button" className={isChosen ? 'eq-btn inline-flex items-center gap-1' : 'eq-btn2 !border-transparent !bg-tint'} aria-pressed={isChosen} onClick={() => onChoose(isChosen ? null : c)}>
                       {isChosen && <Check className="h-4 w-4" aria-hidden />}
                       {isChosen ? 'Chosen' : 'Choose'}

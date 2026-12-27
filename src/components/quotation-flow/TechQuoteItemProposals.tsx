@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Check, FileText, List, RefreshCw } from 'lucide-react';
-import { Modal } from '../ui/Modal';
+import { Modal, WINDOW_PHONE_LIST } from '../ui/Modal';
 import { ROW_MENU_ITEM } from '../ui/RowMenu';
 import { TechQuoteCableSection } from './TechQuoteCableSection';
 import { cableLibraryApi, type ItemProposal, type ItemProposalList } from '../../services/cableLibraryApiService';
@@ -167,7 +168,7 @@ export const TechQuoteItemProposals: React.FC<{
 
       {data.proposals.length > 0 && (
         <div className={`overflow-x-auto ${inMenu || card ? '-mx-[22px]' : ''}`}>
-          <table className="eq-table text-[13px]">
+          <table className={`eq-table text-[13px] ${WINDOW_PHONE_LIST}`}>
             <thead>
               <tr>
                 <th>Item</th>
@@ -182,10 +183,10 @@ export const TechQuoteItemProposals: React.FC<{
               const bound = p.status === 'BOUND';
               const rows = bound || p.candidates.length === 0 ? [null] : p.candidates;
               return (
-                <tbody key={p.id} className="border-t border-line" data-testid="item-proposal" data-item={p.itemNo} data-status={p.status}>
+                <tbody key={p.id} className="border-t border-line max-sm:border-t-0" data-testid="item-proposal" data-item={p.itemNo} data-status={p.status}>
                   {rows.map((c, index) => {
                     const item = index === 0 && (
-                      <td rowSpan={rows.length} className="!align-top">
+                      <td data-label="Item" rowSpan={rows.length} className="!align-top">
                         <div className="flex flex-wrap items-start gap-2">
                           <div>
                             <p className="font-semibold text-ink">
@@ -222,8 +223,8 @@ export const TechQuoteItemProposals: React.FC<{
                             <span className="eq-chip" data-tone={bound ? 'ok' : 'near'}>{bound ? 'On the quotation' : 'No proposal'}</span>
                             <p className="mt-1 text-[12px] text-muted">{bound ? 'A cable was chosen for this item and it is on the quotation.' : 'No cable of the library is proposed for this item. Add it with Add cable or the search.'}</p>
                           </td>
-                          <td>—</td>
-                          <td>—</td>
+                          <td className="max-sm:!hidden">—</td>
+                          <td className="max-sm:!hidden">—</td>
                           <td />
                         </tr>
                       );
@@ -251,7 +252,7 @@ export const TechQuoteItemProposals: React.FC<{
                           </div>
                           {lines.length > 0 && <ItemOnLineChoice id={key} material={c.materialNumber!} lines={lines} choice={choice} lengthMeters={length.metres ?? (statesLength(p) ? lengthMetersOf(p.quantity!, p.uom) : null)} onChoose={(v) => setChoices((all) => ({ ...all, [key]: v }))} />}
                         </td>
-                        <td>
+                        <td data-label="Parameters">
                           <div className="flex items-center gap-2" title="The share of the stated parameters this cable meets (the library weights)">
                             <span className="h-1.5 w-[84px] overflow-hidden rounded-full bg-brand-50" aria-hidden>
                               <span className={`block h-full rounded-full ${c.parameterScore >= 90 ? 'bg-success-500' : 'bg-brand-500'}`} style={{ width: `${c.parameterScore}%` }} />
@@ -259,10 +260,10 @@ export const TechQuoteItemProposals: React.FC<{
                             <span className="font-semibold tabular-nums"><span className="sr-only">Parameters </span>{c.parameterScore}%</span>
                           </div>
                         </td>
-                        <td className="tabular-nums" title="How alike the two descriptions read; not part of the parameter score">
+                        <td data-label="Text" className="tabular-nums" title="How alike the two descriptions read; not part of the parameter score">
                           <span className="sr-only">Text </span>{c.textSimilarity}%
                         </td>
-                        <td className="text-right">
+                        <td className="text-right max-sm:[&>button]:min-h-11 max-sm:[&>button]:w-full">
                           {canEdit && (
                             <button
                               type="button"
@@ -294,6 +295,27 @@ export const TechQuoteItemProposals: React.FC<{
   );
 
   if (inMenu || card) {
+    const proposalsWindow = (
+        <Modal
+          open={windowOpen}
+          onClose={() => setOpen(false)}
+          title={
+            <>
+              Proposals for the item list
+              <span className="block text-[13px] font-normal text-muted">{sub}</span>
+            </>
+          }
+          footer={
+            <>
+              {acts}
+              <button type="button" className="eq-btn2" onClick={() => setOpen(false)}>Close</button>
+            </>
+          }
+          widthClassName="max-w-[1180px]"
+        >
+          <section aria-label="Cable proposals for the item list" data-testid="techquote-item-proposals">{body}</section>
+        </Modal>
+    );
     const read = data.itemLists.find((l) => l.items > 0);
     return (
       <>
@@ -317,29 +339,12 @@ export const TechQuoteItemProposals: React.FC<{
             </div>
           </div>
         ) : (
-        <button type="button" className={ROW_MENU_ITEM} onClick={() => setOpen(true)} data-testid="techquote-open-proposals">
+        <button type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => setOpen(true)} data-testid="techquote-open-proposals">
           <List className="h-3.5 w-3.5" aria-hidden /> Proposals for the item list
         </button>
         )}
-        <Modal
-          open={windowOpen}
-          onClose={() => setOpen(false)}
-          title={
-            <>
-              Proposals for the item list
-              <span className="block text-[13px] font-normal text-muted">{sub}</span>
-            </>
-          }
-          footer={
-            <>
-              {acts}
-              <button type="button" className="eq-btn2" onClick={() => setOpen(false)}>Close</button>
-            </>
-          }
-          widthClassName="max-w-[1180px]"
-        >
-          <section aria-label="Cable proposals for the item list" data-testid="techquote-item-proposals">{body}</section>
-        </Modal>
+        {/* Out of the "More" menu, so that the menu closes and the window stays. */}
+        {inMenu && windowOpen ? createPortal(proposalsWindow, document.body) : proposalsWindow}
       </>
     );
   }

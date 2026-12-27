@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Package } from 'lucide-react';
-import { Modal } from '../ui/Modal';
+import { Modal, WINDOW_PHONE_LIST } from '../ui/Modal';
 import type { TechnicalLine } from '../../services/quotationFlowApiService';
 import { TechQuotePackingManual } from './TechQuotePackingManual';
 import { alarmsOf, dash, heightText, packingIsOn, packingKindWord, PACKING_OFF_TEXT, palletsText, weightText } from './techQuotePackingModel';
@@ -59,7 +59,7 @@ export const TechQuotePackingPanel: React.FC<{
       {on && plan && plan.rows.length > 0 && (
         <div className="-mx-[22px]" data-testid="techquote-packing-plan">
           <div className="overflow-x-auto">
-            <table className="eq-table text-[13px]">
+            <table className={`eq-table text-[13px] ${WINDOW_PHONE_LIST}`}>
               <thead>
                 <tr>
                   <th>Packing</th>
@@ -74,16 +74,16 @@ export const TechQuotePackingPanel: React.FC<{
               <tbody>
                 {plan.rows.map((r, i) => (
                   <tr key={`${r.code}-${i}`} data-testid="techquote-packing-row">
-                    <td className="font-semibold">{r.label || r.code}</td>
-                    <td>{packingKindWord(r)}</td>
-                    <td className="eq-num">{dash(r.pieceLengthM)}</td>
-                    <td className="eq-num">
+                    <td data-label="Packing" className="font-semibold">{r.label || r.code}</td>
+                    <td data-label="Type">{packingKindWord(r)}</td>
+                    <td data-label="Piece length (m)" className="eq-num">{dash(r.pieceLengthM)}</td>
+                    <td data-label="Pieces" className="eq-num">
                       {dash(r.pieces)}
                       {r.lastPieceLengthM ? ` (last ${r.lastPieceLengthM} m)` : ''}
                     </td>
-                    <td className="eq-num">{dash(r.piecesPerPallet)}</td>
-                    <td>{palletsText(r)}</td>
-                    <td className="eq-num">{heightText(r)}</td>
+                    <td data-label="Per pallet" className="eq-num">{dash(r.piecesPerPallet)}</td>
+                    <td data-label="Pallets">{palletsText(r)}</td>
+                    <td data-label="Loaded height (mm)" className="eq-num">{heightText(r)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -166,7 +166,7 @@ export const TechQuotePackingWindow: React.FC<Omit<React.ComponentProps<typeof T
             <p className="mr-auto max-w-[400px] text-[13px] text-muted">
               Press Packing: {on ? 'On to turn it off' : 'Off to turn it on'}. Lagging is for drums only: spools, coils and pallets have none.
             </p>
-            <div ref={setFoot} className="flex flex-wrap items-center justify-end gap-2" />
+            <div ref={setFoot} className="flex flex-wrap items-center justify-end gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2.5 max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-11 max-sm:[&>button:last-of-type:nth-of-type(odd)]:col-span-2" />
           </>
         }
         widthClassName="max-w-[1180px]"
