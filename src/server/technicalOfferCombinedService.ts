@@ -2,8 +2,8 @@
  * R13-5: one combined Technical Offer PDF for several cables.
  *
  * The Technical Office (or Costing, for an approved Urgent request) uploads one PDF (by its magic bytes, at most 25 MB).
- * It is stored once and linked as the TECHNICAL_OFFER of each chosen cable with that cable's pages (default two pages
- * per cable in line order, editable before saving). A per-line upload still replaces one cable's file. Release and
+ * It is stored once and linked as the TECHNICAL_OFFER of each chosen cable with that cable's pages: the pages that name the
+ * cable's number (combinedTdsPages.ts), or two pages per cable in line order when no page names a number; editable before saving. A per-line upload still replaces one cable's file. Release and
  * Issue read the links through the same coverage function as any other technical offer.
  */
 
@@ -15,7 +15,9 @@ import { precheckTechnicalOfferRole, requireTechnicalOfferWriter } from './techn
 import { decodeAttachmentContent } from './attachmentRepository';
 import { writeStoredFile } from './fileStorage';
 import { LINE_ATTACHMENT_KIND_TECHNICAL_OFFER, ATTACHMENT_SOURCE_APPROVED_CABLE_TDS, ATTACHMENT_SOURCE_MANUAL } from '../domain/inquiryLineAttachments';
-import { COMBINED_OFFER_MAX_BYTES, defaultPageRanges, isPdf, pdfPageCount, rangeViolation, type PageRange } from '../domain/urgentRequest';
+import { numberWordsOf, planCombinedTds, type CombinedTdsPlan } from '../domain/combinedTdsPages';
+import { readPdfText } from './cableLibrary/cableDocumentReader';
+import { COMBINED_OFFER_MAX_BYTES, isPdf, pdfPageCount, rangeViolation, type PageRange } from '../domain/urgentRequest';
 
 export interface CombinedOfferLineChoice {
   lineId: string;
@@ -25,8 +27,15 @@ export interface CombinedOfferLineChoice {
 
 export interface CombinedOfferPlan {
   pageCount: number | null;
-  ranges: PageRange[];
+  ranges: Array<PageRange & { materialNumber: string | null }>;
+  basis: CombinedTdsPlan['basis'];
+  unplaced: Array<CombinedTdsPlan['unplaced'][number] & { materialNumber: string | null }>;
+  otherPages: CombinedTdsPlan['otherPages'];
+  continued: number[];
 }
+
+/** 300 cables of three pages; pages after these are not read and go to no cable. */
+const MAX_PAGES_READ = 900;
 
 function prismaOrThrow() {
   const prisma = getPrisma();
@@ -74,31 +83,51 @@ function coverable(lines: Array<{ id: string; lineNumber: number; materialNumber
   return lines.filter((l) => !(l.technicalOfficeRequestId && !l.materialNumber));
 }
 
-function planRanges(
-  lines: Array<{ id: string; lineNumber: number }>,
-  choices: CombinedOfferLineChoice[] | undefined,
-  pageCount: number
-): PageRange[] {
+type CoverableLine = { id: string; lineNumber: number; materialNumber: string | null };
+
+/** The pages by the numbers printed on them. A PDF whose text cannot be read is planned by line order (basis ORDER). */
+async function planFromPdf(content: Buffer, lines: CoverableLine[]): Promise<{ pageCount: number; plan: CombinedTdsPlan }> {
+  const read = await readPdfText(content, MAX_PAGES_READ).catch(() => null);
+  const pageCount = read?.pageCount || pdfPageCount(content);
+  const pages: string[] = Array.from({ length: Math.min(pageCount, MAX_PAGES_READ) }, () => '');
+  for (const l of read?.lines ?? []) pages[l.page - 1] += `${l.text}\n`;
+  const words = [...new Set(pages.flatMap(numberWordsOf))];
+  const own = lines.map((l) => l.materialNumber).filter((n): n is string => Boolean(n));
+  const master = words.length || own.length
+    ? await prismaOrThrow().cableMaster.findMany({ where: { OR: [{ materialNumber: { in: [...words, ...own] } }, { itemCode: { in: words } }] }, select: { materialNumber: true, itemCode: true } })
+    : [];
+  const plan = planCombinedTds(
+    pages,
+    lines.map((l) => ({ lineId: l.id, lineNumber: l.lineNumber, materialNumber: l.materialNumber, otherNumbers: master.filter((m) => m.itemCode && m.materialNumber === l.materialNumber).map((m) => m.itemCode!) })),
+    master.flatMap((m) => [m.materialNumber, m.itemCode ?? '']).filter(Boolean)
+  );
+  return { pageCount, plan };
+}
+
+/** The pages to save: the engineer's own ranges, and the plan's for a cable sent without one. A cable without pages stops the save. */
+function rangesToSave(lines: CoverableLine[], choices: CombinedOfferLineChoice[] | undefined, plan: CombinedTdsPlan): PageRange[] {
   const chosen: CombinedOfferLineChoice[] = choices && choices.length > 0 ? choices : lines.map((l) => ({ lineId: l.id }));
-  const known = new Map(lines.map((l) => [l.id, l]));
-  for (const c of chosen) if (!known.has(c.lineId)) fail('A chosen cable is not on this quotation.');
-  const defaults = defaultPageRanges(chosen.map((c) => ({ lineId: c.lineId, lineNumber: known.get(c.lineId)!.lineNumber })), pageCount);
-  return defaults.map((d) => {
-    const choice = chosen.find((c) => c.lineId === d.lineId)!;
-    const edited = choice.from !== undefined && choice.to !== undefined;
-    return edited ? { ...d, from: Number(choice.from), to: Number(choice.to) } : d;
+  return chosen.map((c) => {
+    const line = lines.find((l) => l.id === c.lineId);
+    if (!line) fail('A chosen cable is not on this quotation.');
+    if (c.from !== undefined && c.to !== undefined) return { lineId: line.id, lineNumber: line.lineNumber, from: Number(c.from), to: Number(c.to) };
+    const planned = plan.ranges.find((r) => r.lineId === c.lineId);
+    if (!planned) fail(`Line ${line.lineNumber}: ${plan.unplaced.find((u) => u.lineId === c.lineId)?.why ?? 'its pages were not found.'} Enter its pages.`);
+    return planned;
   });
 }
 
-/** What the screen proposes before saving: the PDF's page count and the default ranges; nothing is stored. */
+/** What the screen proposes before saving: the PDF's page count and the pages of each cable; nothing is stored. */
 export async function previewCombinedTechnicalOffer(inquiryId: string, body: Record<string, unknown>, actor: RequestActor): Promise<CombinedOfferPlan> {
   precheckTechnicalOfferRole(actor);
   const inquiry = await loadTarget(inquiryId);
   await requireTechnicalOfferWriter(actor, inquiry.id);
   assertWritable(inquiry, actor);
   const { content } = readPdf(body);
-  const pageCount = pdfPageCount(content);
-  return { pageCount: pageCount > 0 ? pageCount : null, ranges: planRanges(coverable(inquiry.lines), undefined, pageCount) };
+  const lines = coverable(inquiry.lines);
+  const { pageCount, plan } = await planFromPdf(content, lines);
+  const named = <T extends { lineId: string }>(rows: T[]) => rows.map((r) => ({ ...r, materialNumber: lines.find((l) => l.id === r.lineId)?.materialNumber ?? null }));
+  return { ...plan, pageCount: pageCount > 0 ? pageCount : null, ranges: named(plan.ranges), unplaced: named(plan.unplaced) };
 }
 
 export async function uploadCombinedTechnicalOffer(inquiryId: string, body: Record<string, unknown>, actor: RequestActor) {
@@ -110,8 +139,8 @@ export async function uploadCombinedTechnicalOffer(inquiryId: string, body: Reco
   const lines = coverable(inquiry.lines);
   if (lines.length === 0) fail('This quotation has no cables to attach the technical offer to.');
   const choices = Array.isArray(body.lines) ? (body.lines as CombinedOfferLineChoice[]) : undefined;
-  const pageCount = pdfPageCount(content);
-  const ranges = planRanges(lines, choices, pageCount);
+  const { pageCount, plan } = await planFromPdf(content, lines);
+  const ranges = rangesToSave(lines, choices, plan);
   const violation = rangeViolation(ranges, pageCount);
   if (violation) fail(violation);
 

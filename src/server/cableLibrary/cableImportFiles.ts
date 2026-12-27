@@ -140,7 +140,9 @@ export async function readCableFiles(files: unknown, storedCode: ReadonlyMap<str
     }
     const grids = workbook.SheetNames.map((n) => XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[n], { header: 1, defval: null, raw: true }));
     const result = readBomGrids(grids, known, limits);
-    if (result.cables.length === 0) leaveOut(result.notes.join(' ') || 'The file is empty.');
+    // The reader takes any text for a table of one column: say that the file is no workbook, not that its BOM is empty.
+    const isWorkbook = bytes.subarray(0, 2).toString('latin1') === 'PK' || bytes.subarray(0, 4).toString('hex') === 'd0cf11e0';
+    if (result.cables.length === 0) leaveOut(isWorkbook ? result.notes.join(' ') || 'The file is empty.' : 'It could not be read as an Excel workbook.');
     for (const cable of result.cables) read.push({ fileName, cable });
   }
   // The same cable in two files: the same content is one cable; different content is for a person.

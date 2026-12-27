@@ -23,7 +23,7 @@ describe('C2 cables on a quotation', { skip }, () => {
     ui = dom = null;
   });
 
-  const open = async (review: Partial<CableUploadReview>, tds?: () => { status: number; body: unknown }) => {
+  const open = async (review: Partial<CableUploadReview>, tds?: () => { status: number; body: unknown }, combined: (call: FetchCall) => { status?: number; body: unknown } = () => ({ body: { pageCount: 1, basis: 'ORDER', ranges: [] } })) => {
     const added: unknown[] = [];
     dom = installDom((call: FetchCall) => {
       if (/\/cables\/(read|find)$/.test(call.url)) return { body: { cables: [], items: [], unusedFiles: [], ...review } };
@@ -35,6 +35,7 @@ describe('C2 cables on a quotation', { skip }, () => {
           technical: { lines: [] },
         } };
       }
+      if (/\/technical-offer\/combined(\/preview)?$/.test(call.url)) return combined(call);
       if (call.url.endsWith('/tds')) return tds?.() ?? { body: { technical: { lines: [] } } };
       return undefined;
     });
@@ -180,6 +181,27 @@ describe('C2 cables on a quotation', { skip }, () => {
     assert.equal(ui!.host.querySelector('[aria-label="Add as a new line for 10000010"]'), null, 'it stays on its line until it is in the master');
     assert.match(ui!.byTestId('quotation-cable-review').textContent!, /List item and TDS/);
     assert.doesNotMatch(ui!.byTestId('quotation-cable-review').textContent!, /Sales/);
+  });
+
+  it('the complete BOM file and one combined TDS go together: each added cable takes the pages that name it', async () => {
+    const plan = { pageCount: 4, basis: 'TEXT', unplaced: [], continued: [], otherPages: [{ page: 4, number: '99999999' }], ranges: [{ lineId: 'line-1', lineNumber: 2, from: 1, to: 1 }, { lineId: 'line-0', lineNumber: 1, from: 2, to: 3 }, { lineId: 'older-line', lineNumber: 9, from: 4, to: 4 }] };
+    await open({ cables: [cable('10000001', { lengthMeters: 500 }), cable('10000002', { lengthMeters: 500 })], unusedFiles: [{ fileName: 'all.pdf', reason: 'No number.' }] }, undefined, (call) => ({ body: call.url.endsWith('/preview') ? plan : { lines: [] } }));
+    await choose(['all.xlsx', 'all.pdf']);
+    assert.match(ui!.byTestId('quotation-cable-unused').textContent!, /each cable takes the pages with its number/);
+    await ui!.click(ui!.byTestId('quotation-cable-add'));
+    await ui!.waitFor(() => /TDS by page/.test(ui!.text()), 'the pages');
+    const sent = bodyOf('/technical-offer/combined') as unknown as Array<{ lines: unknown }>;
+    assert.deepEqual(sent.map((b) => b.lines), [[{ lineId: 'line-1', from: 1, to: 1 }, { lineId: 'line-0', from: 2, to: 3 }]], 'only the cables added now');
+    assert.match(ui!.byTestId('quotation-cable-notice').textContent!, /page 4 is of 99999999, not on this quotation/);
+  });
+
+  it('a combined PDF without cable numbers is never spread by order', async () => {
+    await open({ cables: [cable('10000001', { lengthMeters: 500 })], unusedFiles: [{ fileName: 'scan.pdf', reason: 'No number.' }] }, undefined, () => ({ body: { pageCount: 2, basis: 'ORDER', ranges: [{ lineId: 'line-0', lineNumber: 1, from: 1, to: 2 }] } }));
+    await choose(['all.xlsx', 'scan.pdf']);
+    await ui!.click(ui!.byTestId('quotation-cable-add'));
+    await ui!.waitFor(() => /not every TDS/.test(ui!.text()), 'the failure');
+    assert.equal(bodyOf('/technical-offer/combined').length, 0);
+    assert.match(ui!.byTestId('quotation-cable-error').textContent!, /scan\.pdf: no page names a cable added now/);
   });
 
   it('a TDS that was not sent is named, and the cables stay added; PDFs alone are explained', async () => {

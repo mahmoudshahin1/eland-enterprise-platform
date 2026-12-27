@@ -888,7 +888,15 @@ export interface CombinedOfferInfo {
 }
 export interface CombinedOfferPlan {
   pageCount: number | null;
-  ranges: Array<{ lineId: string; lineNumber: number; from: number; to: number }>;
+  ranges: Array<{ lineId: string; lineNumber: number; from: number; to: number; materialNumber?: string | null }>;
+  /** TEXT: the pages were read. ORDER: no page names a cable, so the pages are a guess by line order. */
+  basis?: 'TEXT' | 'ORDER';
+  /** Cables without pages, and why. */
+  unplaced?: Array<{ lineId: string; lineNumber: number; materialNumber?: string | null; why: string }>;
+  /** Pages of no cable of the quotation. */
+  otherPages?: Array<{ page: number; number: string | null }>;
+  /** Pages without a number, taken with the page before. */
+  continued?: number[];
 }
 export interface RegionCoverageView {
   gaps: Array<{ region: string; label: string }>;

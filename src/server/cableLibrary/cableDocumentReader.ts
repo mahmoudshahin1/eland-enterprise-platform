@@ -137,13 +137,19 @@ interface PdfTextItem {
 
 /** The text of a PDF as lines (items on the same baseline joined left to right), page by page. */
 export async function readPdfLines(bytes: Buffer): Promise<Array<{ text: string; page: number }>> {
+  return (await readPdfText(bytes, 50)).lines;
+}
+
+/** The same, with the number of pages the PDF has; only the first `maxPages` are read. */
+export async function readPdfText(bytes: Buffer, maxPages: number): Promise<{ pageCount: number; lines: Array<{ text: string; page: number }> }> {
   const pdfjs = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as unknown as {
     getDocument: (src: Record<string, unknown>) => { promise: Promise<{ numPages: number; getPage: (n: number) => Promise<{ getTextContent: () => Promise<{ items: PdfTextItem[] }> }>; destroy: () => Promise<void> }> };
   };
   const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, useSystemFonts: false, disableFontFace: true, verbosity: 0 }).promise;
+  const pageCount = doc.numPages;
   const out: Array<{ text: string; page: number }> = [];
   try {
-    for (let p = 1; p <= Math.min(doc.numPages, 50); p += 1) {
+    for (let p = 1; p <= Math.min(pageCount, maxPages); p += 1) {
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
       const rows: Array<{ y: number; parts: Array<{ x: number; s: string }> }> = [];
@@ -165,7 +171,7 @@ export async function readPdfLines(bytes: Buffer): Promise<Array<{ text: string;
   } finally {
     await doc.destroy().catch(() => undefined);
   }
-  return out;
+  return { pageCount, lines: out };
 }
 
 /**

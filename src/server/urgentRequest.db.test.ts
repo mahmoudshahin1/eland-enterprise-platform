@@ -306,6 +306,29 @@ describe('R13-5 Urgent request and technical offer rules', { skip: !hasDb && 'DA
       assert.deepEqual(after.map((r) => r.fileName), ['all.pdf', 'own.pdf', 'all.pdf']);
     });
 
+    it('the pages follow the numbers on them, not the line order; a cable no page names stops a save without its pages', async () => {
+      const { inquiryId, lineIds } = await atTechnicalOffice('COMBTXT', ['ok', 'ok', 'ok']);
+      const numbers = [1, 2, 3].map((n) => `COMBTXT-${Date.now()}${n}`);
+      for (const [i, id] of lineIds.entries()) await getPrisma()!.commercialInquiryLine.update({ where: { id }, data: { materialNumber: numbers[i] } });
+      const PDFDocument = (await import('pdfkit')).default;
+      const sheets = (texts: string[]) => new Promise<string>((resolve) => {
+        const doc = new PDFDocument({ autoFirstPage: false });
+        const parts: Buffer[] = [];
+        doc.on('data', (d: Buffer) => parts.push(d)).on('end', () => resolve(b64(Buffer.concat(parts))));
+        for (const t of texts) doc.addPage().text(t);
+        doc.end();
+      });
+      const all = await sheets([`Material No. ${numbers[2]}`, `Material No. ${numbers[0]}`, 'Page 2 of 2', `Material No. ${numbers[1]}`]);
+      const plan = await previewCombinedTechnicalOffer(inquiryId, { fileName: 'all.pdf', contentBase64: all }, people.engineer);
+      assert.equal(plan.basis, 'TEXT');
+      assert.deepEqual(plan.ranges.map((r) => [r.materialNumber, r.from, r.to]), [[numbers[0], 2, 3], [numbers[1], 4, 4], [numbers[2], 1, 1]]);
+      await uploadCombinedTechnicalOffer(inquiryId, { fileName: 'all.pdf', contentBase64: all }, people.engineer);
+      const rows = await getPrisma()!.commercialInquiryLineAttachment.findMany({ where: { inquiryLineId: { in: lineIds }, kind: 'TECHNICAL_OFFER' }, orderBy: { inquiryLine: { lineNumber: 'asc' } } });
+      assert.deepEqual(rows.map((r) => [r.pageFrom, r.pageTo]), [[2, 3], [4, 4], [1, 1]]);
+      const part = await sheets([`Material No. ${numbers[0]}`]);
+      assert.match((await refusal(uploadCombinedTechnicalOffer(inquiryId, { fileName: 'part.pdf', contentBase64: part }, people.engineer))).message, /Line 2: No page names .* Enter its pages/);
+    });
+
     it('positive: a PDF whose page count cannot be read still gets two pages per cable, and Save stores them', async () => {
       const { inquiryId, lineIds } = await atTechnicalOffice('COMBUNK', ['ok', 'ok']);
       const unreadable = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');

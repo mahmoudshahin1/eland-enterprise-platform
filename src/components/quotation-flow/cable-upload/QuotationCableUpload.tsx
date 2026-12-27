@@ -6,7 +6,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Upload } from 'lucide-react';
 import { cableLibraryApi, filesToUpload, type CableUploadReview } from '../../../services/cableLibraryApiService';
-import { flowErrorMessage, type TechnicalQuotation } from '../../../services/quotationFlowApiService';
+import { flowErrorMessage, quotationFlowApi, type TechnicalQuotation } from '../../../services/quotationFlowApiService';
 import { Badge } from '../../ui/Badge';
 import { CableReviewBom } from './CableReviewBom';
 import { CableOnLineChoice } from './CableOnLineChoice';
@@ -70,7 +70,8 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
       const r = await cableLibraryApi.readCables(token, inquiryId, await filesToUpload(books), sheets.map((f) => f.name));
       setPdfs((all) => [...all.filter((f) => !sheets.some((s) => s.name === f.name)), ...sheets]);
       const others = files.filter((f) => !isWorkbook(f) && !isPdf(f)).map((f) => ({ fileName: f.name, reason: 'It is not an Excel or PDF file.' }));
-      take({ ...r, unusedFiles: [...r.unusedFiles, ...others] });
+      const byPage = r.unusedFiles.map((u) => (sheets.some((s) => s.name === u.fileName) ? { ...u, reason: `${u.reason} If it holds the TDS of several cables, each cable takes the pages with its number when it is added.` } : u));
+      take({ ...r, unusedFiles: [...byPage, ...others] });
     }, 'The files could not be read.');
   };
   const find = () => void run('Looking for the cables…', async () => {
@@ -101,14 +102,36 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
         failed.push(`${file.name}: ${flowErrorMessage(e, 'it was not sent.')}`);
       }
     }
+    // A PDF no cable took by its name may be the combined TDS: each added cable takes the pages that name it. Never by order.
+    const needing = new Map(saved.filter((a) => !ready.find((d) => d.cable.materialNumber === a.materialNumber)?.tdsFileName).map((a) => [a.lineId, a]));
+    const byPage: string[] = [];
+    for (const file of pdfs.filter((f) => !takenPdfs.has(f.name))) {
+      if (needing.size === 0) break;
+      try {
+        const plan = await quotationFlowApi.previewCombinedOffer(token, inquiryId, file);
+        const mine = plan.basis === 'TEXT' ? plan.ranges.filter((x) => needing.has(x.lineId)) : [];
+        if (mine.length === 0) {
+          failed.push(`${file.name}: no page names a cable added now.`);
+          continue;
+        }
+        technical = await quotationFlowApi.uploadCombinedOffer(token, inquiryId, file, mine.map(({ lineId, from, to }) => ({ lineId, from, to })));
+        for (const x of mine) needing.delete(x.lineId);
+        byPage.push(`${file.name}: ${mine.map((x) => `line ${x.lineNumber} (pages ${x.from}-${x.to})`).join(', ')}.`);
+        if (needing.size) failed.push(`${file.name}: no pages were found for ${[...needing.values()].map((a) => a.materialNumber).join(', ')}.`);
+        const stray = (plan.otherPages ?? []).filter((o) => o.number);
+        if (stray.length) byPage.push(`Not used in ${file.name}: ${stray.map((o) => `page ${o.page} is of ${o.number}, not on this quotation`).join('; ')}.`);
+      } catch (e) {
+        failed.push(`${file.name}: ${flowErrorMessage(e, 'it was not read.')}`);
+      }
+    }
     const waits = saved.filter((a) => a.waits).length;
     const redo = (r.updated ?? []).filter((u) => u.drumsToRedo).map((u) => u.lineNumber);
     const done = new Set(saved.map((a) => a.materialNumber));
     setDrafts((all) => all.filter((d) => !done.has(d.cable.materialNumber)));
     setItems((all) => all.filter((i) => !ready.some((d) => d.itemId === i.id)));
     setUnused([]);
-    setNotice(`${[r.added.length || !r.updated?.length ? `${plural(r.added.length, 'cable')} added.` : '', r.updated?.length ? `${plural(r.updated.length, 'line')} updated.` : ''].filter(Boolean).join(' ')}${redo.length ? ` Save the Cutting & Drums of line ${redo.join(' and line ')} again.` : ''}${waits ? ` ${waits} not in the Cable Master yet: the quotation goes on, and a manager or Section Head adds ${waits === 1 ? 'it' : 'them'} later.` : ''}`);
-    if (failed.length) setError(`The cables were saved, but not every TDS. Upload it on the cable's line. ${failed.join(' ')}`);
+    setNotice(`${[r.added.length || !r.updated?.length ? `${plural(r.added.length, 'cable')} added.` : '', r.updated?.length ? `${plural(r.updated.length, 'line')} updated.` : ''].filter(Boolean).join(' ')}${redo.length ? ` Save the Cutting & Drums of line ${redo.join(' and line ')} again.` : ''}${waits ? ` ${waits} not in the Cable Master yet: the quotation goes on, and a manager or Section Head adds ${waits === 1 ? 'it' : 'them'} later.` : ''}${byPage.length ? ` TDS by page: ${byPage.join(' ')}` : ''}`);
+    if (failed.length) setError(`The cables were saved, but not every TDS. Upload it on the cable's line, or in Combined technical offer. ${failed.join(' ')}`);
     onAdded(technical);
   }, 'The cables were not added.');
 
@@ -117,7 +140,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
       <div className="grid gap-3 md:grid-cols-2">
         <div className="space-y-2 border border-dashed border-line-strong p-3" data-testid="quotation-cable-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!busy) readFiles(Array.from(e.dataTransfer.files)); }}>
           <p className="font-semibold text-ink">BOM and TDS files from C2</p>
-          <p className="text-slate-600">Drop them here all together. Each TDS is named by its material number.</p>
+          <p className="text-slate-600">Drop them here all together. Name each TDS by its material number, or add one PDF with the TDS of all cables.</p>
           <label className="eq-btn2 inline-flex cursor-pointer items-center gap-1">
             <Upload className="h-3.5 w-3.5" aria-hidden /> Choose files
             <input ref={input} type="file" multiple accept=".xlsx,.xlsm,.xls,.pdf" className="sr-only" aria-label="BOM and TDS files" disabled={busy !== null} onChange={(e) => readFiles(Array.from(e.target.files ?? []))} />
@@ -154,7 +177,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
                 {drafts.map((d) => {
                   const no = d.cable.materialNumber;
                   const need = stillNeeded(d);
-                  const label = STATE_LABEL[d.cable.state];
+                  const label = d.cable.waiting && d.cable.state === 'IN_MASTER' ? { text: 'Waiting for approval', tone: 'info' as const } : STATE_LABEL[d.cable.state];
                   const shown = open.has(no);
                   return (
                     <React.Fragment key={no}>
@@ -168,7 +191,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
                             <Badge tone={label.tone}>{label.text}</Badge>
                           </div>
                           <div>{d.description || '—'}</div>
-                          <div className="text-slate-500">{plural(d.lines.length, 'material')}{d.weight ? ` · ${d.weight} kg/km` : ''}{d.cable.fileName ? ` · ${d.cable.fileName}` : ''}</div>
+                          <div className="text-slate-500">{plural(d.lines.length, 'material')}{d.lines.some((l) => l.isNew) ? ` (${d.lines.filter((l) => l.isNew).length} new)` : ''}{d.weight ? ` · ${d.weight} kg/km` : ''}{d.cable.fileName ? ` · ${d.cable.fileName}` : ''}</div>
                           <div className={`font-semibold ${need.length ? 'text-accent-700' : 'text-green-700'}`} data-testid={`cable-review-need-${no}`}>{need.length ? need.join('. ') : 'Ready'}</div>
                         </td>
                         <td className="w-[220px]">

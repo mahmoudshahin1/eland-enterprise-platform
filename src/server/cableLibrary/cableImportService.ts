@@ -258,8 +258,8 @@ export async function stageCableImport({ fileName, fileHash, workbook, newMateri
     ...counted(listCount, 'cable drum list', 'cable drum lists'),
   ].join(', ');
   await tellCableApprovers(actor, {
-    title: 'Cable import waiting for approval',
-    message: `${actor.name || 'A Technical Office user'} uploaded ${fileName} with ${contents}${quotation ? ` on quotation ${quotation.label}. The quotation goes on meanwhile` : ''}. Open the cable import queue to approve or reject it.`,
+    title: quotation ? `Cables of quotation ${quotation.label} waiting for approval` : 'Cable import waiting for approval',
+    message: `${actor.name || 'A Technical Office user'} uploaded ${fileName} with ${contents}${quotation ? '. The quotation goes on meanwhile' : ''}. Open the cable import queue to approve or reject it.`,
     eventCode: 'CABLE_IMPORT_PENDING',
     entityType: 'CableImportBatch',
     entityId: batch.id,

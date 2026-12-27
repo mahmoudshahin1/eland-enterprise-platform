@@ -39,6 +39,7 @@ const row = (over: Record<string, unknown> = {}) => ({
 let urgent: Record<string, unknown> = {};
 let waiting: unknown[] = [];
 let combined: unknown = null;
+let preview: unknown = null;
 let coverage: Record<string, unknown> = { gaps: [], warning: null };
 let calls: FetchCall[] = [];
 let failNext: { status: number; body: unknown } | null = null;
@@ -59,6 +60,7 @@ function route(call: FetchCall) {
   if (call.method === 'GET' && /\/region-coverage$/.test(call.url)) return { body: coverage };
   if (call.method === 'GET' && /\/technical-offer\/combined$/.test(call.url)) return { body: { combined } };
   if (call.method === 'POST' && /\/technical-offer\/combined\/preview$/.test(call.url)) {
+    if (preview) return { body: preview };
     return { body: { pageCount: 4, ranges: [{ lineId: 'l1', lineNumber: 1, from: 1, to: 2 }, { lineId: 'l2', lineNumber: 2, from: 3, to: 4 }] } };
   }
   if (call.method === 'POST' && /\/technical-offer\/combined$/.test(call.url)) return { body: { inquiryId: 'q1', lines: [] } };
@@ -233,6 +235,29 @@ describe('R13-5 combined technical offer on the screen', { skip }, () => {
     assert.ok(body.contentBase64.length > 0);
     assert.equal(saved, 1);
     assert.equal(page.all('[data-testid="combined-offer-plan"]').length, 0, 'the form resets after saving');
+    await page.unmount();
+  });
+
+  it('pages read by number: the cable is named, one without pages stays empty and is not sent, a page of another cable is said', async () => {
+    combined = null;
+    preview = { pageCount: 3, basis: 'TEXT', ranges: [{ lineId: 'l2', lineNumber: 2, materialNumber: '10000002', from: 1, to: 2 }], unplaced: [{ lineId: 'l1', lineNumber: 1, materialNumber: '10000001', why: 'No page names 10000001.' }], otherPages: [{ page: 3, number: '99999999' }], continued: [2] };
+    const page = await mount(<CombinedOfferPanel token="tok" inquiryId="q1" lines={lines} canWrite />);
+    await page.upload(page.byTestId('combined-offer-file'), [{ name: 'all.pdf', content: '%PDF-1.4 test' }]);
+    const plan = page.byTestId('combined-offer-plan').textContent ?? '';
+    for (const said of [/found by the number/, /10000002/, /No page names 10000001/, /page 3 \(99999999, not on this quotation\)/, /taken with the page before: page 2/]) assert.match(plan, said);
+    assert.equal(page.all('[data-testid="combined-offer-unchecked"]').length, 0);
+    calls.length = 0;
+    await page.click(page.byTestId('combined-offer-save'));
+    assert.deepEqual((sent(/\/technical-offer\/combined$/)[0].body as { lines: unknown }).lines, [{ lineId: 'l2', from: 1, to: 2 }]);
+    await page.unmount();
+  });
+
+  it('no number in the PDF: the pages by order carry a warning', async () => {
+    preview = { pageCount: 4, basis: 'ORDER', unplaced: [], otherPages: [], continued: [], ranges: [{ lineId: 'l1', lineNumber: 1, from: 1, to: 2 }, { lineId: 'l2', lineNumber: 2, from: 3, to: 4 }] };
+    const page = await mount(<CombinedOfferPanel token="tok" inquiryId="q1" lines={lines} canWrite />);
+    await page.upload(page.byTestId('combined-offer-file'), [{ name: 'scan.pdf', content: '%PDF-1.4 test' }]);
+    assert.match(page.byTestId('combined-offer-unchecked').textContent ?? '', /these pages are a guess/);
+    preview = null;
     await page.unmount();
   });
 
