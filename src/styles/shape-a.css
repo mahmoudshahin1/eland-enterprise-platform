@@ -381,3 +381,18 @@
   .eq-stack-phone td[data-label]::before { content: attr(data-label); float: left; margin-inline-end: 12px; color: var(--color-muted); text-align: start; }
   .eq-stack-phone td[data-label] > div { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 }
+
+/* Sales home, the figures in the fold: bordered tiles, the number on top and the whole tile opening its list. */
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] > div { position: relative; flex-direction: row; align-items: center; border: 1px solid var(--color-line); border-radius: 12px; box-shadow: none; }
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] .eq-stat { flex: 1; min-width: 0; min-height: 0; grid-template-columns: auto minmax(0, 1fr); grid-auto-rows: min-content; align-content: center; column-gap: 12px; }
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] .eq-stat > span:first-child { grid-column: 1; grid-row: 1 / span 3; align-self: center; }
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] .eq-stat-value { grid-column: 2; grid-row: 1; justify-self: start; }
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] .eq-stat-label { grid-column: 2; grid-row: 2; font-weight: 600; color: var(--color-ink); white-space: normal; }
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] .eq-stat-note { grid-column: 2; grid-row: 3; }
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] .mt-auto { margin: 0; padding: 0 12px 0 0; }
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] .mt-auto button { font-size: 0; }
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] .mt-auto button::before { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+[data-ui-pilot] .dash-look [data-testid="sales-cards"] .mt-auto button::after { content: "›"; font-size: 22px; line-height: 1; color: var(--color-brand-500); }
+@media (max-width: 639px) {
+  [data-ui-pilot] .dash-look [data-testid="sales-cards"] { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

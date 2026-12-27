@@ -183,6 +183,35 @@ export const ColumnTrend: React.FC<{ data: Array<{ day: string; total: number }>
   );
 };
 
+/** The last ten working days (Sunday to Thursday; a Friday or Saturday only when something was sent), each bar with its number and day. */
+export const WorkingDayTrend: React.FC<{ data: Array<{ day: string; total: number }>; unit: string }> = ({ data, unit }) => {
+  const days = data.filter((d) => d.total > 0 || new Date(`${d.day}T00:00:00Z`).getUTCDay() < 5).slice(-10);
+  const top = Math.max(1, ...days.map((d) => d.total));
+  return (
+    <div>
+      <p className="mb-2 text-[15px] text-muted">{days.reduce((sum, d) => sum + d.total, 0)} {unit} in {days.length} working days</p>
+      <div className="flex h-44 items-stretch gap-2.5">
+        {days.map((d, i) => {
+          const last = i === days.length - 1;
+          return (
+            <div key={d.day} className="flex min-w-0 flex-1 flex-col justify-end text-center">
+              <span className="mb-1 text-[13px] font-semibold tabular-nums text-ink">{d.total}</span>
+              <span className="flex min-h-0 flex-1 flex-col justify-end">
+                <Mark
+                  datum={{ key: d.day, label: d.day, value: d.total, hint: `${dayLabel(d.day)}: ${d.total} ${unit}` }}
+                  className="eq-bar-y block rounded-t-[4px]"
+                  style={{ height: `${Math.max(d.total > 0 ? 4 : 1, (d.total / top) * 100)}%`, background: last ? SERIES_COLORS[0] : '#b8cce2', animationDelay: `${i * 20}ms` }}
+                />
+              </span>
+              <span className={`mt-1.5 whitespace-nowrap text-[12px] ${last ? 'font-semibold text-brand-500' : 'text-muted'}`}>{Number(d.day.slice(8))}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
 export function dayLabel(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number);
   if (!y || !m || !d) return ymd;

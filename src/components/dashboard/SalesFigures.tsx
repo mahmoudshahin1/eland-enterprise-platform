@@ -11,7 +11,7 @@ import type { SalesDashboard as SalesDashboardData, SalesWhereNow } from '../../
 import { SALES_WHERE_NOW_LABEL } from '../../domain/salesDashboard';
 import { DashboardStatCard } from '../common/DashboardStatCard';
 import { Row, RowList, RowNumber } from '../ui/Row';
-import { BarList, ChartFrame, ColumnTrend, SERIES_COLORS, StackedBar } from './DashboardCharts';
+import { BarList, ChartFrame, WorkingDayTrend, SERIES_COLORS, StackedBar } from './DashboardCharts';
 import { salesListLink } from './dashboardLinks';
 
 /** The four open groups drawn per region, in the fixed series order. */
@@ -116,7 +116,7 @@ export const SalesTrendCharts: React.FC<{ d: SalesDashboardData }> = ({ d }) => 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <ChartFrame title="Sent to the Technical Office per working day" rows={d.trend.map((t) => ({ label: t.day, value: t.total }))} testId="sales-trend">
-        <ColumnTrend data={d.trend} unit="sent" />
+        <WorkingDayTrend data={d.trend} unit="sent" />
       </ChartFrame>
       <ChartFrame title="Top customers (last 90 days)" rows={d.customers.map((c) => ({ label: c.name, value: c.quotations }))} valueHead="Quotations">
         <BarList
