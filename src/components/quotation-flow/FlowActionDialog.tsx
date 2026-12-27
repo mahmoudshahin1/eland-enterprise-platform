@@ -232,7 +232,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       )}
       {isReject && (
         <label className="eq-label">
-          <span>Reason (required)</span>
+          <span>Reason (required)<b className="text-late" aria-hidden> *</b></span>
           <select className="eq-input w-full" value={rejectReasonCode} onChange={(e) => setRejectReasonCode(e.target.value)} data-testid="flow-reject-reason">
             <option value="">Choose…</option>
             {rejectReasons.map((r) => (
