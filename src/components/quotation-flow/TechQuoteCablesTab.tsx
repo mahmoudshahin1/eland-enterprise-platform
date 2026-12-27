@@ -191,7 +191,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
         lines={technical.lines}
         canEdit={canEdit}
         openFirst={detail.toStatus === 'IN_PROGRESS'}
-        renderLineExtra={(line) => <TechQuoteLineCablePanel token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} canRematch={technical.canUseCableLibrary === true} canApproveNewCable={technical.canApproveNewCables === true} onChanged={onCableChanged} />}
+        renderLineExtra={(line) => <TechQuoteLineCablePanel windowed token={token} inquiryId={detail.inquiryId} line={line} canEdit={canEdit} canRematch={technical.canUseCableLibrary === true} canApproveNewCable={technical.canApproveNewCables === true} onChanged={onCableChanged} />}
         busyLineId={busyLineId}
         drums={technical.drums}
         onSaveColour={(line, value) =>

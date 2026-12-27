@@ -36,14 +36,16 @@ export interface CableSpecFormProps {
   tolerance?: string;
   onToleranceChange?: (value: string) => void;
   disabled?: boolean;
+  /** Two fields a row, as in the cable window. */
+  wide?: boolean;
 }
 
 /** The cable's specs, one input per parameter, plus the length tolerance. */
-export const CableSpecForm: React.FC<CableSpecFormProps> = ({ draft, onChange, tolerance, onToleranceChange, disabled }) => (
-  <div className="grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4 lg:grid-cols-7" data-testid="cable-spec-form">
+export const CableSpecForm: React.FC<CableSpecFormProps> = ({ draft, onChange, tolerance, onToleranceChange, disabled, wide }) => (
+  <div className={wide ? 'grid gap-x-4 gap-y-3 sm:grid-cols-2' : 'grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4 lg:grid-cols-7'} data-testid="cable-spec-form">
     {CABLE_PARAM_FIELDS.map((f) => (
-      <label key={f.key} className="block">
-        <span className="block text-[12px] text-slate-500">
+      <label key={f.key} className={wide ? 'eq-label' : 'block'}>
+        <span className={wide ? undefined : 'block text-[12px] text-slate-500'}>
           {f.label}
           {f.unit ? ` (${f.unit})` : ''}
         </span>
@@ -51,7 +53,7 @@ export const CableSpecForm: React.FC<CableSpecFormProps> = ({ draft, onChange, t
           type={f.kind === 'number' ? 'number' : 'text'}
           min={f.kind === 'number' ? 0 : undefined}
           step="any"
-          className="w-full border border-line px-2 py-1 focus:border-brand-500 focus:outline-none"
+          className={wide ? 'eq-input w-full' : 'w-full border border-line px-2 py-1 focus:border-brand-500 focus:outline-none'}
           value={draft[f.key] ?? ''}
           placeholder={HINT[f.key]}
           aria-label={f.label}
@@ -61,14 +63,14 @@ export const CableSpecForm: React.FC<CableSpecFormProps> = ({ draft, onChange, t
       </label>
     ))}
     {onToleranceChange && (
-      <label className="block">
-        <span className="block text-[12px] text-slate-500">Tolerance (%)</span>
+      <label className={wide ? 'eq-label' : 'block'}>
+        <span className={wide ? undefined : 'block text-[12px] text-slate-500'}>Tolerance (%)</span>
         <input
           type="number"
           min={0}
           max={100}
           step="any"
-          className="w-full border border-line px-2 py-1 focus:border-brand-500 focus:outline-none"
+          className={wide ? 'eq-input w-full' : 'w-full border border-line px-2 py-1 focus:border-brand-500 focus:outline-none'}
           value={tolerance ?? ''}
           aria-label="Tolerance"
           disabled={disabled}

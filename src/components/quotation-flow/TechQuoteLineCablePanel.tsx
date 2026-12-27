@@ -1,6 +1,8 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RefreshCw } from 'lucide-react';
+import { Check, Clock, RefreshCw } from 'lucide-react';
+import { CableGlyph as CableIcon } from '../cable-build/CableGlyph';
+import { Modal } from '../ui/Modal';
 import { TechQuoteFootSlot } from './TechQuoteFootSlot';
 import { cableLibraryApi, type QuotationLineMatch, type TechnicalLineWithSpec } from '../../services/cableLibraryApiService';
 import { flowErrorMessage, type TechnicalLine, type TechnicalQuotation } from '../../services/quotationFlowApiService';
@@ -23,6 +25,8 @@ export interface TechQuoteLineCablePanelProps {
   /** The viewer is a Technical Office manager or Section Head: adds the new cable to the master, whoever holds the quotation. */
   canApproveNewCable?: boolean;
   onChanged: (next: TechnicalQuotation, message: string) => void;
+  /** The quotation page: specs, rematch and history open in their own window from Rematch this cable. */
+  windowed?: boolean;
 }
 
 /** The saved new cable as the starting values of the cable form (to edit it before approval). */
@@ -93,27 +97,33 @@ const NewCableSection: React.FC<{
       onChanged(next, `Cable ${nc?.materialNumber ?? ''} added to the Cable Master.`);
     }, 'The cable was not added to the master.');
   return (
-    <div className="space-y-2 border border-line bg-brand-surface p-2" data-testid="techquote-new-cable">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold text-ink">New cable</span>
+    <div className="space-y-2 rounded-panel border border-line bg-white p-4 shadow-sm" data-testid="techquote-new-cable">
+      <p className="text-[15px] font-semibold text-ink">New cable</p>
+      <div className="flex flex-wrap items-center gap-3 text-[13px]">
+        <span className="grid h-9 w-9 flex-none place-items-center rounded-lg bg-tint text-brand-500" aria-hidden>
+          {pending ? <Clock className="h-4 w-4" /> : <CableIcon className="h-4 w-4" />}
+        </span>
         {pending ? (
-          <span className="text-warning-700" data-testid="techquote-new-cable-status">
+          <span className="min-w-[200px] flex-1 text-ink" data-testid="techquote-new-cable-status">
             {nc!.returned
               ? `${nc!.materialNumber} was returned${nc!.returned.by ? ` by ${nc!.returned.by}` : ''}: ${nc!.returned.reason}. Correct it and save it again. The quotation goes on.`
               : <>{nc!.materialNumber} saved{nc!.builtBy ? ` by ${nc!.builtBy}` : ''}.{' '}
             {nc!.cable ? 'Not in the Cable Master yet: a manager or Section Head adds it. The quotation goes on.' : 'Its Cable Master record is not available here: save the new cable again.'}</>}
           </span>
         ) : (
-          <span className="text-slate-600">Not in the Cable Master yet. Give it a material number, its construction and BOM.</span>
+          <span className="min-w-[200px] flex-1 text-ink">Not in the Cable Master yet. Give it a material number, its construction and BOM.</span>
+        )}
+        {pending && !nc!.returned && (
+          <span className="eq-chip" data-tone="near">Waiting for approval</span>
         )}
         {canBuild && !open && (
-          <button type="button" className="eq-btn2" disabled={busy} onClick={() => setOpen(true)} data-testid="techquote-new-cable-open">
+          <button type="button" className={`eq-btn2 ${pending ? '' : '!border-transparent !bg-tint'}`} disabled={busy} onClick={() => setOpen(true)} data-testid="techquote-new-cable-open">
             {pending ? 'Edit new cable' : 'Save as a new cable'}
           </button>
         )}
         {pending && canApprove && nc!.canApprove !== false && !nc!.returned && nc!.cable && (
-          <button type="button" className="eq-btn" disabled={busy} onClick={() => void approve()} data-testid="techquote-new-cable-approve">
-            {busy ? 'Adding…' : 'Add to master'}
+          <button type="button" className="eq-btn2 inline-flex items-center gap-1.5 !border-transparent !bg-tint" disabled={busy} onClick={() => void approve()} data-testid="techquote-new-cable-approve">
+            <Check className="h-4 w-4" aria-hidden /> {busy ? 'Adding…' : 'Approve new cable'}
           </button>
         )}
       </div>
@@ -139,7 +149,7 @@ const NewCableSection: React.FC<{
  * Under an opened cable row: the custom cable's specs (diameter and weight feed the drums), Rematch this
  * cable with % and differences, "Use this", and the cable's history.
  */
-export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = ({ token, inquiryId, line, canEdit, canRematch = false, canApproveNewCable = false, onChanged }) => {
+export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = ({ token, inquiryId, line, canEdit, canRematch = false, canApproveNewCable = false, onChanged, windowed = false }) => {
   const spec = (line as TechnicalLineWithSpec).spec ?? null;
   const [draft, setDraft] = useState<CableSpecDraft>(() => specDraftFrom(spec?.params));
   // The colour can also be set in the grid. When the stored colour changes from outside, the draft takes it,
@@ -162,6 +172,8 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
   const [error, setError] = useState<string | null>(null);
   const editSpecs = canEdit && Boolean(line.isCustom);
   const foot = useContext(TechQuoteFootSlot);
+  const [open, setOpen] = useState(false);
+  const inWindow = windowed && canRematch;
 
   const run = async (fn: () => Promise<void>, fallback: string) => {
     setBusy(true);
@@ -191,59 +203,124 @@ export const TechQuoteLineCablePanel: React.FC<TechQuoteLineCablePanelProps> = (
     }, 'The specs were not saved.');
 
   const rematchButton = (
-    <button type="button" className="eq-btn2 inline-flex items-center gap-1" disabled={busy} onClick={() => void rematch()} data-testid="techquote-rematch-line">
+    <button
+      type="button"
+      className="eq-btn2 inline-flex items-center gap-1.5"
+      disabled={busy}
+      onClick={() => {
+        setOpen(true);
+        void rematch();
+      }}
+      data-testid="techquote-rematch-line"
+    >
       <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {busy && !match ? 'Rematching…' : 'Rematch this cable'}
     </button>
   );
 
+  const specs = editSpecs ? (
+    <div className="space-y-3">
+      <div className={inWindow ? 'text-[15px] font-semibold text-ink' : 'font-semibold text-ink'}>
+        Cable specs{spec?.fileName ? ` · read from ${spec.fileName}` : ''}
+        {spec?.matchedFrom?.reference ? ` · from ${spec.matchedFrom.reference}` : ''}
+      </div>
+      <CableSpecForm wide={inWindow} draft={draft} onChange={setDraft} tolerance={tolerance} onToleranceChange={setTolerance} disabled={busy} />
+    </div>
+  ) : spec && paramPairs(spec.params).length > 0 ? (
+    <div className="text-muted">Specs: {paramPairs(spec.params).map(([k, v]) => `${k} ${v}`).join(' · ')}</div>
+  ) : null;
+  const saveButton = editSpecs && (
+    <button type="button" className="eq-btn inline-flex items-center gap-1.5" disabled={busy} onClick={() => void save()} data-testid="techquote-save-specs">
+      <Check className="h-4 w-4" aria-hidden /> Save specs
+    </button>
+  );
+  const version = <LineCableVersion token={token} inquiryId={inquiryId} line={line} canChange={canEdit && Boolean(canRematch)} onChanged={onChanged} />;
+  const newCable = <NewCableSection token={token} inquiryId={inquiryId} line={line} canBuild={canEdit && canRematch} canApprove={canApproveNewCable} onChanged={onChanged} />;
+  const errorNote = error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert">{error}</p>;
+  const results = match && (
+    <>
+      <div className="rounded-panel border border-line bg-white p-4">
+        <p className="mb-1 text-[13px] font-semibold text-ink">Matched as: {paramPairs(match.params).map(([k, v]) => `${k} ${v}`).join(' · ') || match.description}</p>
+        <RematchResults
+          candidates={match.candidates}
+          busy={busy}
+          onUse={
+            canEdit
+              ? (c) =>
+                  void run(async () => {
+                    const next = await cableLibraryApi.useMatch(token, inquiryId, line.id, { source: c.source, id: c.id });
+                    setMatch(null);
+                    setOpen(false);
+                    onChanged(next, `Line ${line.lineNumber} now uses ${c.reference || c.materialNumber || 'the chosen cable'}.`);
+                  }, 'The match was not used.')
+              : undefined
+          }
+        />
+      </div>
+      <div>
+        <h4 className="mb-1 text-[15px] font-semibold text-ink">Cable history</h4>
+        <CableHistoryPanel history={match.history} />
+      </div>
+    </>
+  );
+
+  if (inWindow) {
+    return (
+      <div className="space-y-3 text-[12px]" data-testid="techquote-line-cable-panel">
+        {version}
+        {foot ? createPortal(rematchButton, foot) : !open && <div>{rematchButton}</div>}
+        {!open && errorNote}
+        <Modal
+          open={open}
+          onClose={() => setOpen(false)}
+          title={
+            <>
+              Cable specs and rematch
+              <span className="block text-[13px] font-normal text-muted">
+                {[`Line ${line.lineNumber}`, line.isCustom ? 'Custom' : line.materialNumber, line.description].filter(Boolean).join(' · ')}
+              </span>
+            </>
+          }
+          footer={
+            <>
+              {saveButton}
+              <button
+                type="button"
+                className="eq-btn2 inline-flex items-center gap-1.5"
+                disabled={busy}
+                onClick={() => void rematch()}
+                data-testid="techquote-rematch-again"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {busy ? 'Rematching…' : 'Rematch this cable'}
+              </button>
+              <button type="button" className="eq-btn2" onClick={() => setOpen(false)}>
+                Close
+              </button>
+            </>
+          }
+          widthClassName="max-w-[1180px]"
+          keepOnOutsidePress
+        >
+          <div className="space-y-4 text-[13px]">
+            {specs}
+            {newCable}
+            {errorNote}
+            {results}
+          </div>
+        </Modal>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3 border-t border-line pt-2 text-[12px]" data-testid="techquote-line-cable-panel">
-      {editSpecs ? (
-        <div className="space-y-2">
-          <div className="font-semibold text-ink">
-            Cable specs{spec?.fileName ? ` · read from ${spec.fileName}` : ''}
-            {spec?.matchedFrom?.reference ? ` · from ${spec.matchedFrom.reference}` : ''}
-          </div>
-          <CableSpecForm draft={draft} onChange={setDraft} tolerance={tolerance} onToleranceChange={setTolerance} disabled={busy} />
-          <button type="button" className="eq-btn" disabled={busy} onClick={() => void save()} data-testid="techquote-save-specs">
-            Save specs
-          </button>
-        </div>
-      ) : spec && paramPairs(spec.params).length > 0 ? (
-        <div className="text-slate-600">Specs: {paramPairs(spec.params).map(([k, v]) => `${k} ${v}`).join(' · ')}</div>
-      ) : null}
-      <LineCableVersion token={token} inquiryId={inquiryId} line={line} canChange={canEdit && Boolean(canRematch)} onChanged={onChanged} />
-      <NewCableSection token={token} inquiryId={inquiryId} line={line} canBuild={canEdit && canRematch} canApprove={canApproveNewCable} onChanged={onChanged} />
+      {specs}
+      {saveButton}
+      {version}
+      {newCable}
       {canRematch && foot && createPortal(rematchButton, foot)}
-      {canRematch && (!foot || match) && (
-        <div className="flex items-center gap-2">
-          {!foot && rematchButton}
-          {match && <span className="text-slate-500">Matched as: {paramPairs(match.params).map(([k, v]) => `${k} ${v}`).join(' · ') || match.description}</span>}
-        </div>
-      )}
-      {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert">{error}</p>}
-      {match && (
-        <>
-          <RematchResults
-            candidates={match.candidates}
-            busy={busy}
-            onUse={
-              canEdit
-                ? (c) =>
-                    void run(async () => {
-                      const next = await cableLibraryApi.useMatch(token, inquiryId, line.id, { source: c.source, id: c.id });
-                      setMatch(null);
-                      onChanged(next, `Line ${line.lineNumber} now uses ${c.reference || c.materialNumber || 'the chosen cable'}.`);
-                    }, 'The match was not used.')
-                : undefined
-            }
-          />
-          <div>
-            <h4 className="mb-1 font-semibold text-slate-500">Cable history</h4>
-            <CableHistoryPanel history={match.history} />
-          </div>
-        </>
-      )}
+      {canRematch && !foot && <div>{rematchButton}</div>}
+      {errorNote}
+      {results}
     </div>
   );
 };

@@ -1,4 +1,5 @@
 import React from 'react';
+import { CableGlyph as CableIcon } from './CableGlyph';
 import { Badge } from '../ui/Badge';
 import type { RematchCandidate } from '../../domain/cableLibrary/cableRematch';
 import { candidateKind, formatDate, matchTone, sourceLabel, SOURCE_TONE } from './cableBuildFormat';
@@ -30,41 +31,41 @@ export const RematchResults: React.FC<RematchResultsProps> = ({ candidates, onUs
         No cable in the Cable Master, the C2 library, earlier quotations or VIP requests shares these parameters.
       </p>
     ) : (
-      <ul className="divide-y divide-line border border-line">
+      <ul className="divide-y divide-line">
         {candidates.map((c, i) => {
           const kind = candidateKind(c);
           const key = candidateKey(c);
           return (
-            <li key={key} className={`flex flex-wrap items-start gap-3 px-3 py-2 text-[12px] ${chosenKey === key ? 'bg-brand-surface' : ''}`} data-testid="rematch-candidate">
-              <div className="w-16 shrink-0 text-center">
-                <div className="text-[18px] font-bold tabular-nums text-ink" data-testid="rematch-percent">{c.matchPercent}%</div>
-                <Badge tone={matchTone(c.matchPercent)}>{kind ?? 'Partial'}</Badge>
+            <li key={key} className={`flex flex-wrap items-center gap-3 px-1 py-2.5 text-[13px] ${chosenKey === key ? 'bg-brand-surface' : ''}`} data-testid="rematch-candidate">
+              <span className="grid h-9 w-9 flex-none place-items-center rounded-lg bg-tint text-brand-500" aria-hidden>
+                <CableIcon className="h-4 w-4" />
+              </span>
+              <div className="min-w-[220px] flex-1">
+                <p className="font-semibold text-ink">
+                  <span className="tabular-nums" data-testid="rematch-percent">{c.matchPercent}%</span> · {c.reference || c.materialNumber || c.id}
+                  {c.customerName && <span className="ml-2 font-normal text-muted">{c.customerName}</span>}
+                  {c.at && <span className="ml-2 font-normal text-muted">{formatDate(c.at)}</span>}
+                </p>
+                <p className="text-muted">
+                  {c.description}
+                  {c.differences.length > 0 ? (
+                    <span data-testid="rematch-differences">
+                      {c.differences.map((d) => (
+                        <span key={d.key}> · {d.label}: asked {d.requested}, this cable {d.candidate}</span>
+                      ))}
+                    </span>
+                  ) : (
+                    ' · No differences in the stated parameters.'
+                  )}
+                  {c.unknown.length > 0 && ` · Not stated on this cable: ${c.unknown.join(', ')}`}
+                </p>
               </div>
-              <div className="min-w-[220px] flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={SOURCE_TONE[c.source]}>{sourceLabel(c.source)}</Badge>
-                  <span className="font-semibold text-ink">{c.reference || c.materialNumber || c.id}</span>
-                  {c.customerName && <span className="text-slate-500">{c.customerName}</span>}
-                  {c.at && <span className="text-slate-400">{formatDate(c.at)}</span>}
-                </div>
-                <div className="text-slate-700">{c.description}</div>
-                {c.differences.length > 0 ? (
-                  <ul className="space-y-0.5" data-testid="rematch-differences">
-                    {c.differences.map((d) => (
-                      <li key={d.key} className="text-accent-700">
-                        {d.label}: asked {d.requested}, this cable {d.candidate}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="text-success-500">No differences in the stated parameters.</div>
-                )}
-                {c.unknown.length > 0 && <div className="text-slate-400">Not stated on this cable: {c.unknown.join(', ')}</div>}
-              </div>
+              <Badge tone={matchTone(c.matchPercent)}>{kind ?? 'Partial'}</Badge>
+              <Badge tone={SOURCE_TONE[c.source]}>{sourceLabel(c.source)}</Badge>
               {onUse && (
                 <button
                   type="button"
-                  className={chosenKey === key ? 'eq-btn' : 'eq-btn2'}
+                  className={chosenKey === key ? 'eq-btn' : `eq-btn2 ${i === 0 ? '!border-transparent !bg-tint' : ''}`}
                   onClick={() => onUse(c)}
                   disabled={busy}
                   aria-pressed={chosenKey === key}

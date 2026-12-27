@@ -17,14 +17,6 @@ export const CableHistoryPanel: React.FC<{ history: CableHistory; testId?: strin
   }
   return (
     <div className="space-y-2 text-[12px]" data-testid={testId}>
-      <p className="text-ink" data-testid="cable-history-summary">
-        <strong>{history.timesSeen}</strong> time{history.timesSeen === 1 ? '' : 's'} before: {history.quotationCount} quotation
-        {history.quotationCount === 1 ? '' : 's'}, {history.vipRequestCount} VIP request{history.vipRequestCount === 1 ? '' : 's'}.{' '}
-        {history.identicalCount} the same, {history.differentCount} with differences.
-      </p>
-      <p className="text-slate-600">
-        Customers: {history.customers.map((c) => `${c.name} (${c.count})`).join(', ')}
-      </p>
       <table className="eq-table w-full">
         <thead>
           <tr>
@@ -55,6 +47,16 @@ export const CableHistoryPanel: React.FC<{ history: CableHistory; testId?: strin
           ))}
         </tbody>
       </table>
+      <div className="text-muted">
+      <p className="text-muted" data-testid="cable-history-summary">
+        <strong>{history.timesSeen}</strong> time{history.timesSeen === 1 ? '' : 's'} before: {history.quotationCount} quotation
+        {history.quotationCount === 1 ? '' : 's'}, {history.vipRequestCount} VIP request{history.vipRequestCount === 1 ? '' : 's'}.{' '}
+        {history.identicalCount} the same, {history.differentCount} with differences.
+      </p>
+      <p className="text-muted">
+        Customers: {history.customers.map((c) => `${c.name} (${c.count})`).join(', ')}
+      </p>
+      </div>
     </div>
   );
 };
