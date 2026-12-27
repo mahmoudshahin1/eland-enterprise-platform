@@ -1,4 +1,5 @@
 import React from 'react';
+import { AlertTriangle } from 'lucide-react';
 import type { CableVersionDifference } from '../../domain/cableVersions/cableVersionDiff';
 
 export function formatVersionDate(iso: string): string {
@@ -9,25 +10,29 @@ export function formatVersionDate(iso: string): string {
 const show = (v: string | number | null) => (v === null ? 'none' : String(v));
 
 /** What differs between two cable versions: one row per field, then a note when the BOM version differs. */
-export const CableVersionDifferences: React.FC<{ differences: CableVersionDifference[]; bomChanged: boolean; fieldCount?: number }> = ({ differences, bomChanged }) => {
+export const CableVersionDifferences: React.FC<{ differences: CableVersionDifference[]; bomChanged: boolean; fieldCount?: number; /** In a window: the table runs to its edges. */ fullBleed?: boolean }> = ({ differences, bomChanged, fullBleed }) => {
   if (differences.length === 0 && !bomChanged) return <p className="text-xs text-slate-500" data-testid="cable-version-no-differences">No difference in the design or weight.</p>;
   return (
     <div data-testid="cable-version-differences">
       {differences.length > 0 && (
-        <table className="w-full text-[11px] mt-1">
-          <thead className="bg-slate-50"><tr><th className="p-1 text-left">Field</th><th className="p-1 text-left">Was</th><th className="p-1 text-left">Now</th></tr></thead>
+        <table className={`eq-table text-[13px] ${fullBleed ? '-mx-[22px] !w-[calc(100%+44px)]' : 'mt-1'}`}>
+          <thead><tr><th>Field</th><th>Was</th><th>Now</th></tr></thead>
           <tbody>
             {differences.map((d) => (
-              <tr key={d.key} className="border-t border-slate-100" data-testid={`cable-version-diff-${d.key}`}>
-                <td className="p-1 font-bold">{d.label}</td>
-                <td className="p-1">{show(d.from)}</td>
-                <td className="p-1">{show(d.to)}</td>
+              <tr key={d.key} data-testid={`cable-version-diff-${d.key}`}>
+                <td>{d.label}</td>
+                <td>{show(d.from)}</td>
+                <td className="font-semibold">{show(d.to)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {bomChanged && <p className="text-xs text-amber-700 mt-1" data-testid="cable-version-bom-changed">The BOM is a different version, so the cost will change.</p>}
+      {bomChanged && (
+        <p className="mt-3 flex items-center gap-3 rounded-panel bg-warning-50 px-5 py-4 text-[13px] text-ink" data-testid="cable-version-bom-changed">
+          <AlertTriangle className="h-4 w-4 flex-none text-warning-700" aria-hidden /> The BOM is a different version, so the cost will change.
+        </p>
+      )}
     </div>
   );
 };
