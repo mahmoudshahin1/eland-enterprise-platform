@@ -84,7 +84,7 @@ export const SalesPathTable: React.FC<{
   };
   return (
     <div data-testid="sales-path-table">
-      <Table raised minWidth={1080}>
+      <Table raised minWidth={960} className="max-[1599px]:[&_td]:!px-2 max-[1599px]:[&_th]:!px-2 max-[1599px]:[&_td]:text-[13px] max-[1599px]:[&_td]:!whitespace-normal max-[1599px]:[&_td_*]:!whitespace-normal">
         <THead>
           <tr>
             <Th>Quotation · Created</Th>
