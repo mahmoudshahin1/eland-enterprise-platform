@@ -147,3 +147,12 @@ export function applyLineToleranceToDrumRows<
   });
   return changed ? next : rows;
 }
+
+/** Whether two sets of drum lines say the same: per line the drum, the number of drums and the cutting length. */
+export function sameDrumEntries(
+  a: ReadonlyArray<{ drumCode?: string; noOfDrums: number | string; cuttingLengthM: number | string }>,
+  b: ReadonlyArray<{ drumCode?: string; noOfDrums: number | string; cuttingLengthM: number | string }>
+): boolean {
+  const entries = (rows: typeof a) => rows.map((r) => `${r.drumCode ?? ''}|${r.noOfDrums}|${r.cuttingLengthM}`).join(';');
+  return entries(a) === entries(b);
+}

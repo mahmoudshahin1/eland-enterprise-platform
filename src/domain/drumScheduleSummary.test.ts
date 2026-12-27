@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { formatLineTolerance, resolveLineTolerance, summarizeDrumSchedule } from './drumScheduleSummary';
+import { formatLineTolerance, resolveLineTolerance, sameDrumEntries, summarizeDrumSchedule } from './drumScheduleSummary';
 
 describe('summarizeDrumSchedule', () => {
   const drums = [
@@ -49,4 +49,11 @@ describe('resolveLineTolerance', () => {
     assert.equal(formatLineTolerance({ plusPercent: 3, minusPercent: 1 }), '+3% / −1%');
     assert.equal(formatLineTolerance({ plusPercent: 2, minusPercent: 2 }), '±2%');
   });
+});
+
+it('an automatic choice made for "10" is not put over the "100" typed since', () => {
+  const seen = [{ drumCode: '', noOfDrums: 2, cuttingLengthM: '10' }];
+  assert.equal(sameDrumEntries(seen, [{ drumCode: '', noOfDrums: 2, cuttingLengthM: '100' }]), false);
+  assert.equal(sameDrumEntries(seen, [{ drumCode: '', noOfDrums: 2, cuttingLengthM: '10' }]), true);
+  assert.equal(sameDrumEntries(seen, []), false);
 });

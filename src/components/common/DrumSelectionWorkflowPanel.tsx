@@ -45,6 +45,7 @@ import {
   applyLineToleranceToDrumRows,
   formatLineTolerance,
   lineToleranceLocksDrumTolerance,
+  sameDrumEntries,
   summarizeDrumSchedule,
   type LineTolerance,
 } from '../../domain/drumScheduleSummary';
@@ -183,7 +184,19 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
   // Phase 6: the line tolerance set outside this modal is every drum line's +/− drum tolerance and
   // stays fixed here, so every schedule the panel emits carries it.
   const drumToleranceLocked = lineToleranceLocksDrumTolerance(tolerance);
-  const onRowsChange = (next: DrumScheduleRow[]) => onRowsChangeProp(applyLineToleranceToDrumRows(next, tolerance));
+  // The newest drum lines, the ones still on their way to the screen included. An automatic write (an effect, a server
+  // answer) works from the lines it saw, and must not put them back over what has been typed since.
+  const latestRowsRef = useRef(rows);
+  const seenRowsRef = useRef(rows);
+  if (seenRowsRef.current !== rows) {
+    seenRowsRef.current = rows;
+    latestRowsRef.current = rows;
+  }
+  const rowsMovedOn = (seen: DrumScheduleRow[]) => !sameDrumEntries(seen, latestRowsRef.current);
+  const onRowsChange = (next: DrumScheduleRow[]) => {
+    latestRowsRef.current = applyLineToleranceToDrumRows(next, tolerance);
+    onRowsChangeProp(latestRowsRef.current);
+  };
   // Total Length First: a new line (no cutting lengths yet) opens in Automatic mode.
   // Lines that already have a schedule keep opening in Manual so nothing saved is replaced.
   const [mode, setMode] = useState<DrumSelectionMode>(() =>
@@ -253,7 +266,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
     if (readOnly || !drumToleranceLocked || rows.length === 0) return;
     if (planLifecycle === 'CONFIRMED') return;
     const next = applyLineToleranceToDrumRows(rows, tolerance);
-    if (next !== rows) onRowsChangeProp(next);
+    if (next !== rows && !rowsMovedOn(rows)) onRowsChangeProp(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly, toleranceKey, rows, planLifecycle]);
   jwtTokenRef.current = jwtToken;
@@ -625,7 +638,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
       changed = true;
       return { ...row, drumCode: best.drum.drumCode };
     });
-    if (changed) onRowsChangeRef.current(next);
+    if (changed && !rowsMovedOn(rows)) onRowsChangeRef.current(next);
   }, [mode, readOnly, evaluationComplete, busy, fetchFailureKind, candidatesByLength, rows, dimensionFilter]);
 
   // Manual plan validation — refs for parent callbacks to avoid effect loops.
@@ -771,6 +784,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
           return;
         }
         const stamp = Date.now().toString(36);
+        if (rowsMovedOn(rows)) return;
         onRowsChangeRef.current(scheduleRowsFromPlanLines(plan.lines, (i) => `auto-${stamp}-${i}`));
         onPlanValidityChangeRef.current(true, plan);
         setTechnicalPlanValid(true);
@@ -847,6 +861,7 @@ export const DrumSelectionWorkflowPanel: React.FC<DrumSelectionWorkflowPanelProp
         });
         return;
       }
+      if (rowsMovedOn(rows)) return;
       setAutoPlan(plan);
       onRowsChangeRef.current(applyAutomaticPlanToCuttingRequirements(rows, plan));
       onPlanValidityChangeRef.current(plan.isValid, plan);
