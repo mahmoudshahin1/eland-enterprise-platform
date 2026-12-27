@@ -33,6 +33,8 @@ export const notificationPaths = {
   /** Sales: one request focused in the Sales workbench. */
   salesRequest: (requestId: string) => `/internal/quotations?request=${enc(requestId)}`,
   costingQuotation: (inquiryId: string) => `/internal/costing?tab=quotation_box&inquiry=${enc(inquiryId)}`,
+  /** The raw material prices, where a waiting one is approved whatever the stage of its quotation. */
+  costingMaterialPrices: () => '/internal/costing?tab=raw_material_prices',
   costingRequest: (requestId: string) => `/internal/costing?request=${enc(requestId)}`,
   /** Costing: the custom cable queue opened on the inquiry's request (for rows that stored only the inquiry). */
   costingInquiry: (inquiryId: string) => `/internal/costing?inquiry=${enc(inquiryId)}`,

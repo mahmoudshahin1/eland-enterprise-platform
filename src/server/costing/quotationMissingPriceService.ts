@@ -18,6 +18,8 @@ import {
 } from '../rbac';
 import { appendServerAuditTx } from '../serverAudit';
 import { createUserNotification } from '../userNotificationService';
+import { deliverQuotationNotice } from '../quotationNoticeDelivery';
+import { disabledChannelsFor } from '../notificationEventChannels';
 import { displayInquiryNumber } from '../../domain/inquiryPortalLifecycle';
 import { notificationPaths } from '../../domain/notificationTargets';
 import { priceBasisFromPriceUom } from '../../domain/priceUom';
@@ -191,7 +193,7 @@ export async function saveTypedPriceTx(tx: Tx, input: TypedPriceInput, code: str
 export async function tellManagers(version: Version, actor: RequestActor, prices: PriceRow[]) {
   const managers = await prismaOrThrow().userAccount.findMany({
     where: { isActive: true, isLocked: false, status: 'ACTIVE', userType: 'internal', roles: { some: { role: { code: COSTING_MANAGER_ROLE } } }, ...(actor.id ? { id: { not: actor.id } } : {}) },
-    select: { id: true },
+    select: { id: true, email: true },
   });
   const list = prices.map((p) => `${p.rawMaterialCode} ${priceAmountText(recordOf(p))}`).join('; ');
   for (const m of managers) {
@@ -205,6 +207,20 @@ export async function tellManagers(version: Version, actor: RequestActor, prices
       link: notificationPaths.costingQuotation(version.id),
     });
   }
+  // The mail names no amount, and opens the prices page: it lists the waiting prices also after the quotation has left Costing.
+  const off = await disabledChannelsFor(TYPED_PRICE_EVENT).catch(() => new Set<'EMAIL' | 'WHATSAPP' | 'BELL'>());
+  await deliverQuotationNotice(
+    managers,
+    {
+      title: prices.length === 1 ? `Material price to approve: ${quotationName(version)}` : `${prices.length} material prices to approve: ${quotationName(version)}`,
+      message: `${nameOf(actor)} entered the price of ${prices.map((p) => p.rawMaterialCode).join(', ')} in quotation ${quotationName(version)}. Until you approve or reject it, Sales needs a manager's reason to approve the offer.`,
+      link: notificationPaths.costingMaterialPrices(),
+      eventCode: TYPED_PRICE_EVENT,
+      entityId: version.id,
+    },
+    new Set([...off, 'BELL' as const]),
+    { email: true, emailFailure: '[quotationMissingPrice] mail not queued (prices kept)' }
+  );
 }
 
 export interface TypedPricesSaved {
