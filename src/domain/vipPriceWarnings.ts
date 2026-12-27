@@ -4,12 +4,15 @@
  * Read from the alarm codes stored on the quotation lines. Pure domain.
  */
 import { canCalculateInquiry } from './inquiryProcessCommands';
-import { ALARM_FALLBACK_0PCT_MARGIN, ALARM_QUOTE_FX_NOT_CONFIGURED, asAlarmCodeArray, quoteRateMissingText } from './pricingAlarms';
+import { ALARM_DRUM_PRICE_MISSING, ALARM_FALLBACK_0PCT_MARGIN, ALARM_FX_NOT_CONFIGURED, ALARM_QUOTE_FX_NOT_CONFIGURED, asAlarmCodeArray, quoteRateMissingText } from './pricingAlarms';
 
 export interface PricedQuotationFacts {
   currency?: string | null;
+  inquiry?: { commercialMetadata?: unknown } | null;
   lines?: ReadonlyArray<{ lineNumber?: number; alarmCodes?: unknown; sellingPrice?: unknown }> | null;
 }
+
+import { missingCarriageWarnings } from './salesTerms';
 
 const NO_RULE_LEAD = 'No approved pricing rule';
 
@@ -31,6 +34,10 @@ export function missingDataPriceWarnings(quotation: PricedQuotationFacts | null 
   if (linesWith(ALARM_QUOTE_FX_NOT_CONFIGURED).length > 0) {
     warnings.push(`${quoteRateMissingText(quotation?.currency)} Check before using this price.`);
   }
+  // Said once: the quotation currency's own sentence already names the missing rate.
+  else if (linesWith(ALARM_FX_NOT_CONFIGURED).length > 0) warnings.push('An exchange rate is missing: part of the cost is not in this price.');
+  if (linesWith(ALARM_DRUM_PRICE_MISSING).length > 0) warnings.push('A drum has no price: the drums are not fully in this price.');
+  if (priced.length > 0) warnings.push(...missingCarriageWarnings(quotation?.inquiry?.commercialMetadata, quotation?.currency));
   return warnings;
 }
 

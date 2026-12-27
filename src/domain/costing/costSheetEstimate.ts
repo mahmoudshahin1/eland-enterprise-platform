@@ -55,6 +55,11 @@ export function computeCostSheetEstimate(input: CostSheetEstimateInput): CostShe
   const priceAlarms: CostSheetGateError[] = [];
   // The figures stay as they are worked out (converted at 1); the alarm says so.
   if (!quoteRateFound) priceAlarms.push({ code: 'QUOTE_FX_NOT_CONFIGURED', message: quoteRateMissingText(input.quoteCurrency) });
+  // A drum priced in a currency with no rate counts as 0: the same alarm a material in that currency raises.
+  const drumCurrencies = new Set(drums.filter((d) => d.price > 0 && d.priceCurrency && !isBaseCurrency(d.priceCurrency)).map((d) => d.priceCurrency!.trim().toUpperCase()));
+  for (const code of drumCurrencies) {
+    if (!Number.isFinite(csRate(rateCtx, code))) priceAlarms.push({ code: 'FX_NOT_CONFIGURED', message: `Missing exchange rate for ${code}: the drums priced in it are not in the cost.` });
+  }
   let tot = 0;
   for (const b of input.bom) {
     const m = input.materials.find((x) => x.code === b.materialCode);

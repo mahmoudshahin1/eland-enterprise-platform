@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { NO_SALES_TERMS, allocate, applySalesTerms, readSalesTerms, vatRate, type SalesTerms, type TermsInput } from './salesTerms';
+import { NO_SALES_TERMS, allocate, applySalesTerms, readSalesTerms, vatRate, type SalesTerms, type TermsInput, missingCarriageWarnings } from './salesTerms';
 
 const run = (terms: Partial<SalesTerms>, over: Partial<TermsInput> = {}) =>
   applySalesTerms({ marketRegion: 'LOCAL', terms: { ...NO_SALES_TERMS, ...terms }, lineTotals: [60000, 40000], transport: 5000, insurance: null, vatRatePercent: null, ...over });
@@ -62,4 +62,13 @@ describe('delivery and VAT choices', () => {
     assert.match(exp('CIF').reminders.join(), /insurance/);
     assert.equal(exp('CIF').insuranceLine, null);
   });
+});
+
+it('a price still waiting for its transport or insurance says so, and collection does not', () => {
+  const warn = (salesTerms: object, extra: object = {}) => missingCarriageWarnings({ salesTerms, ...extra }, 'USD');
+  assert.deepEqual(warn({ delivery: 'COLLECT' }), []);
+  assert.deepEqual(warn({ incoterm: 'EXW' }), []);
+  assert.deepEqual(warn({ delivery: 'SITE_SEPARATE' }), ['The transport amount is not in this price yet.']);
+  assert.equal(warn({ incoterm: 'CIF' }).length, 2);
+  assert.deepEqual(warn({ delivery: 'SITE_SEPARATE' }, { quotationFreight: { mode: 'AMOUNT', total: 100, currency: 'USD' } }), []);
 });

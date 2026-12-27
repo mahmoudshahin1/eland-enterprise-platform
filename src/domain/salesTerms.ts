@@ -164,6 +164,16 @@ export function readQuotationVat(metadata: unknown): QuotationVat | null {
   return raw && rate !== null ? ({ ...raw, ratePercent: rate } as unknown as QuotationVat) : null;
 }
 
+/** What the chosen delivery or incoterm still waits for, in words for whoever reads the price; empty on collection, EXW or FCA. */
+export function missingCarriageWarnings(metadata: unknown, currency?: string | null): string[] {
+  const { delivery, incoterm } = readSalesTerms(metadata);
+  const delivers = incoterm ? !NO_CARRIAGE.includes(incoterm) : delivery === 'SITE_INSIDE' || delivery === 'SITE_SEPARATE';
+  const warnings: string[] = [];
+  if (delivers && quotationFreightTotal(metadata, currency) === null) warnings.push('The transport amount is not in this price yet.');
+  if (incoterm && INSURED.includes(incoterm) && readQuotationInsurance(metadata, currency) === null) warnings.push('The insurance amount is not in this price yet.');
+  return warnings;
+}
+
 /** Whether Sales chose anything: with nothing chosen every figure and word stays as before. */
 export const hasSalesTerms = (terms: SalesTerms) => Boolean(terms.delivery || terms.vatMode || terms.incoterm);
 

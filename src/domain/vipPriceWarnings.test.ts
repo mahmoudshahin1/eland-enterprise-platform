@@ -40,11 +40,20 @@ describe('price worked out with missing data: the warning words', () => {
   });
 
   it('nothing when nothing is missing, and no other alarm is shown to the VIP', () => {
-    const others = ['FX_NOT_CONFIGURED', 'UNPRICED_RAW_MATERIAL', 'DRUM_PRICE_MISSING', 'LME_NOT_PUBLISHED', 'ZERO_MATERIAL_COST', 'ZERO_SELLING_PRICE', 'PACKING_NOT_PRICED'];
+    const others = ['UNPRICED_RAW_MATERIAL', 'LME_NOT_PUBLISHED', 'ZERO_MATERIAL_COST', 'ZERO_SELLING_PRICE', 'PACKING_NOT_PRICED'];
     assert.deepEqual(missingDataPriceWarnings({ currency: 'EUR', lines: [line(1, others)] }), []);
     assert.deepEqual(missingDataPriceWarnings({ currency: 'EUR', lines: [line(1, []), line(2, undefined), line(3, 'x')] }), []);
     assert.deepEqual(missingDataPriceWarnings({ currency: 'EUR', lines: [] }), []);
     assert.deepEqual(missingDataPriceWarnings(null), []);
+  });
+
+  it('a drum without a price, a missing exchange rate or a transport not entered: the total does not look complete (27 Dec)', () => {
+    assert.deepEqual(missingDataPriceWarnings({ currency: 'USD', lines: [line(1, ['DRUM_PRICE_MISSING', 'FX_NOT_CONFIGURED'])] }), [
+      'An exchange rate is missing: part of the cost is not in this price.',
+      'A drum has no price: the drums are not fully in this price.',
+    ]);
+    const inquiry = { commercialMetadata: { salesTerms: { delivery: 'SITE_SEPARATE' } } };
+    assert.deepEqual(missingDataPriceWarnings({ currency: 'USD', inquiry, lines: [line(1, [])] }), ['The transport amount is not in this price yet.']);
   });
 
   it('only a VIP (Eland) quotation gets them', () => {

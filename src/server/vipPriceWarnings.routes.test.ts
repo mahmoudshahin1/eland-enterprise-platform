@@ -76,7 +76,9 @@ describe('GET /:id/quotation: the missing-data warning of a VIP quotation', () =
   it('the VIP customer reads the words, and nothing else internal comes with them', async () => {
     const { status, body } = await get('customer', quotation(vip, [...MISSING, 'DRUM_PRICE_MISSING', 'UNPRICED_RAW_MATERIAL']));
     assert.equal(status, 200);
-    assert.deepEqual(body.quotation?.priceWarnings, WORDS);
+    // 27 Dec: a drum without a price is said too.
+    const [, ...shown] = WORDS;
+    assert.deepEqual(body.quotation?.priceWarnings, [...shown, 'A drum has no price: the drums are not fully in this price.']);
     const text = JSON.stringify(body);
     assert.doesNotMatch(text, /alarmCodes|DRUM_PRICE_MISSING|UNPRICED_RAW_MATERIAL|FALLBACK_0PCT_MARGIN|commercialMetadata/);
   });

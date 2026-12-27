@@ -667,7 +667,7 @@ async function calculateInquiryOnTarget(
     vipCalculateSnapshot: buildVipCalculateSnapshot(optionalComponents),
   });
   // Owner decision 24 Dec: the price is worked out as before when data is missing, and the answer says so.
-  const priceWarnings = missingDataPriceWarnings(pricedQuotation);
+  const priceWarnings = missingDataPriceWarnings({ ...pricedQuotation, inquiry });
   const warned = priceWarnings.length > 0 ? { priceWarnings } : {};
 
   let financialOffer: VipCalculateResult['financialOffer'] = null;

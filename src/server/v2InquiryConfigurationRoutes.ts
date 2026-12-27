@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { salesPricingApprovalFor } from './salesPricingApproval';
 import { buildPricingAlarmView } from '../domain/pricingAlarms';
 import { customerPriceWarnings, vipQuotationPriceWarnings } from '../domain/vipPriceWarnings';
+import { missingCarriageWarnings } from '../domain/salesTerms';
 import { salesOfferOwnerViewFor } from './salesOfferOwnerGuard';
 import { isVipFastTrackOffer } from '../domain/inquiryProcessCommands';
 import { issuedOfferNumber, offerFileStem } from '../domain/quotationDraftNumber';
@@ -630,7 +631,11 @@ export function v2QuotationReadHandler(deps: V2QuotationReadDeps) {
       // Owner decision 24 Dec: a VIP quotation priced with missing data says so, to the customer and to Sales. The
       // field is sent only then: every other answer is as before. Ordinary customers get the filtered view and,
       // an ordinary customer never gets the warning field, even on a VIP-recorded inquiry.
-      const all = isInternalActor(actor) || isVipCustomer(actor) ? vipQuotationPriceWarnings(quotation) : [];
+      const vip = isInternalActor(actor) || isVipCustomer(actor) ? vipQuotationPriceWarnings(quotation) : [];
+      // Staff, and the manager who approves the price among them, also read what a chosen delivery still waits for.
+      const all = vip.length || !quotation || !isInternalActor(actor)
+        ? vip
+        : missingCarriageWarnings((quotation as { inquiry?: { commercialMetadata?: unknown } }).inquiry?.commercialMetadata, quotation.currency);
       const priceWarnings = isInternalActor(actor) ? all : customerPriceWarnings(all);
       const warned = <T extends object>(view: T | null) => (view && priceWarnings.length > 0 ? { ...view, priceWarnings } : view);
       if (!isInternalActor(actor)) {
