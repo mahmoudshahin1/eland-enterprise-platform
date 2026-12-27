@@ -188,6 +188,8 @@ describe('Task 05I-DF-F2 — Financial Offer + customer visibility', () => {
         isCurrent: true,
         versionNo: 1,
         currency,
+        // An ordinary customer reads an offer's money only once it is issued.
+        issuedAt: new Date(),
       },
     });
     const quotationLine = await prisma.commercialQuotationLine.create({
@@ -514,6 +516,11 @@ describe('Task 05I-DF-F2 — Financial Offer + customer visibility', () => {
       body: JSON.stringify({ inquiryId: priced.inquiry.id }),
     });
     assert.equal(created.status, 201, JSON.stringify(created.body));
+    // An ordinary customer reads the money only once the offer is issued.
+    await getPrisma()!.commercialQuotation.update({ where: { id: priced.quotation.id }, data: { issuedAt: null } });
+    const early = await json(base, `/api/v2/inquiries/${priced.inquiry.id}/customer-financial-offer`, { headers: custAuth() });
+    assert.equal(early.status, 404, JSON.stringify(early.body));
+    await getPrisma()!.commercialQuotation.update({ where: { id: priced.quotation.id }, data: { issuedAt: new Date() } });
     const customer = await json(base, `/api/v2/inquiries/${priced.inquiry.id}/customer-financial-offer`, {
       headers: custAuth(),
     });
@@ -606,6 +613,7 @@ describe('Task 05I-DF-F2 — Financial Offer + customer visibility', () => {
         status: 'DRAFT',
         isCurrent: true,
         versionNo: 2,
+        issuedAt: new Date(),
         currency: 'USD',
       },
     });

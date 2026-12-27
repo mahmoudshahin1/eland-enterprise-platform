@@ -406,7 +406,7 @@ describe('Task 05I-DF-B4-D — Financial Offer Snapshot', () => {
     assert.ok(audit);
   });
 
-  it('is idempotent for the same pin set and freezes copied amounts if live pricing later changes', async () => {
+  it('makes the offer again when a recalculation changed the money, and keeps the earlier amounts', async () => {
     const prisma = getPrisma()!;
     const priced = await seedPricedInquiry({ lineTotal: '2000' });
     const group = await seedGroup(priced.inquiry.id, 'G1');
@@ -426,9 +426,19 @@ describe('Task 05I-DF-B4-D — Financial Offer Snapshot', () => {
       headers: auth(),
       body: JSON.stringify({ inquiryId: priced.inquiry.id }),
     });
-    assert.equal(second.status, 200);
-    assert.equal(second.body.id, first.body.id);
-    assert.equal(second.body.productsTotal, '2000');
+    assert.equal(second.status, 201, JSON.stringify(second.body));
+    assert.notEqual(second.body.id, first.body.id);
+    assert.equal(second.body.productsTotal, '9999');
+    const earlier = await prisma.financialOfferSnapshot.findUniqueOrThrow({ where: { id: first.body.id } });
+    assert.equal(earlier.productsTotal.toString(), '2000');
+    // Nothing changed since: the same offer again, no third one.
+    const third = await json(base, '/api/v2/financial-offer-snapshots', {
+      method: 'POST',
+      headers: auth(),
+      body: JSON.stringify({ inquiryId: priced.inquiry.id }),
+    });
+    assert.equal(third.status, 200);
+    assert.equal(third.body.id, second.body.id);
     const audits = await prisma.auditEvent.count({
       where: { action: 'FINANCIAL_OFFER_SNAPSHOT_CREATED', entityId: first.body.id },
     });

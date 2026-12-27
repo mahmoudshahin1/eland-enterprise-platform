@@ -131,6 +131,8 @@ interface Scenario {
   metal?: { AL: number; CU: number };
   fx?: Record<string, { sell: number; buy: number }>;
   expectError?: boolean;
+  /** Owner decision, 21 Dec (deb26c15): an alarm, not a stop. The workbook still refuses; the application goes on. */
+  tsAllows?: boolean;
 }
 
 const seed = present
@@ -242,10 +244,10 @@ const SCENARIOS: Scenario[] = [
   base({ name: 'EX WORK longest-prefix wins over EXW semantics, GBP quote', qccy: 'GBP', ship: { c20: 1, c40: 1, r20: 1500, r40: 2600, term: 'EX WORK', ins: 0.003 } }),
   base({ name: 'DDP with markup, quote GBP, BUY basis', qccy: 'GBP', basis: 'buy', mode: 'markup', margin: 0.25, ship: { ...SHIP_CIF, term: 'DDP', c20: 1, c40: 1, r20: 1900, r40: 3000 } }),
   base({ name: 'ERROR margin on price >= 100 %', margin: 1, expectError: true }),
-  base({ name: 'ERROR empty drum plan', drums: [], expectError: true }),
-  base({ name: 'ERROR missing AL LME price', metal: { AL: 0, CU: 0 }, expectError: true }),
-  base({ name: 'ERROR missing EUR exchange rate', fx: { USD: FX.USD, GBP: FX.GBP }, expectError: true }),
-  base({ name: 'ERROR missing shipping rate for used container', ship: { c20: 1, c40: 0, r20: null, r40: null, term: 'CIF', ins: 0.003 }, expectError: true }),
+  base({ name: 'ERROR empty drum plan', tsAllows: true, drums: [], expectError: true }),
+  base({ name: 'ERROR missing AL LME price', tsAllows: true, metal: { AL: 0, CU: 0 }, expectError: true }),
+  base({ name: 'ERROR missing EUR exchange rate', tsAllows: true, fx: { USD: FX.USD, GBP: FX.GBP }, expectError: true }),
+  base({ name: 'ERROR missing shipping rate for used container', tsAllows: true, ship: { c20: 1, c40: 0, r20: null, r40: null, term: 'CIF', ins: 0.003 }, expectError: true }),
 ];
 
 function legacyState(sc: Scenario) {
@@ -367,7 +369,7 @@ test('CostSheet parity: calc() matches CostSheet.html on every scenario', { skip
     const out = computeCostSheetEstimate(tsInput(sc));
     if (sc.expectError) {
       assert.equal(old.ok, false, `${sc.name}: legacy should fail`);
-      assert.equal(out.ok, false, `${sc.name}: TS should fail (legacy said: ${old.message})`);
+      assert.equal(out.ok, Boolean(sc.tsAllows), `${sc.name}: TS (legacy said: ${old.message})`);
       continue;
     }
     assert.equal(old.ok, true, `${sc.name}: legacy failed: ${old.message}`);
