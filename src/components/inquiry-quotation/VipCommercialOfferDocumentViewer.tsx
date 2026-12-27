@@ -307,8 +307,9 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
               <span>1. Commercial Offer</span>
             </h3>
 
-            <div className="overflow-x-auto rounded-panel border border-slate-200 shadow-sm">
-              <table className="w-full text-left text-[13px] border-collapse">
+            {/* On a phone each offer line is a card of "name: value" lines, so the unit price and the value stay on screen. */}
+            <div className="eq-stack-phone eq-stack-plain overflow-x-auto rounded-panel border border-slate-200 shadow-sm max-sm:px-3 max-sm:[&_td]:!px-0 max-sm:[&_tr[hidden]]:!hidden">
+              <table className="w-full text-left text-[13px] border-collapse max-sm:!block">
                 <thead>
                   <tr className="bg-brand-50 text-muted text-[13px] font-semibold">
                     <th className="py-2.5 px-3 w-10 text-center">#</th>
@@ -325,32 +326,32 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                     const { main, subtitle } = splitOfferLineDescription(line.itemDescription);
                     return (
                       <tr key={line.lineNumber} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-3 px-3 text-center font-semibold text-muted">{line.lineNumber}</td>
+                        <td data-label="#" className="py-3 px-3 text-center font-semibold text-muted">{line.lineNumber}</td>
                         <td className="py-3 px-3">
                           <p className="font-semibold text-slate-900">{main}</p>
                           {subtitle ? (
                             <p className="text-[12px] text-muted tabular-nums mt-0.5">{subtitle}</p>
                           ) : null}
                         </td>
-                        <td className="py-3 px-3 text-center tabular-nums font-medium">
+                        <td data-label={`MOQ (${offerDoc.lines[0]?.quantityUom || 'Km'})`} className="py-3 px-3 text-center tabular-nums font-medium">
                           {line.moqKm != null ? line.moqKm.toFixed(3) : NOT_SET}
                         </td>
-                        <td className="py-3 px-3 text-center tabular-nums">
+                        <td data-label="CU weight (kg/km)" className="py-3 px-3 text-center tabular-nums">
                           {line.cuWeightKgPerKm != null
                             ? line.cuWeightKgPerKm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                             : '—'}
                         </td>
-                        <td className="py-3 px-3 text-center tabular-nums">
+                        <td data-label="AL weight (kg/km)" className="py-3 px-3 text-center tabular-nums">
                           {line.alWeightKgPerKm != null
                             ? line.alWeightKgPerKm.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                             : '—'}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-medium">
+                        <td data-label={`Unit price (${currency}/Km)`} className="py-3 px-3 text-right tabular-nums font-medium">
                           {line.unitSellingPrice != null
                             ? line.unitSellingPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                             : 'Unpriced'}
                         </td>
-                        <td className="py-3 px-3 text-right tabular-nums font-semibold text-slate-900">
+                        <td data-label={`Total value (${currency})`} className="py-3 px-3 text-right tabular-nums font-semibold text-slate-900">
                           {line.lineTotal != null
                             ? line.lineTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                             : 'Unpriced'}
@@ -359,7 +360,7 @@ export const VipCommercialOfferDocumentViewer: React.FC<VipCommercialOfferDocume
                     );
                   })}
                 </tbody>
-                <tfoot className="border-t-2 border-line-strong bg-slate-50 font-sans text-[13px]">
+                <tfoot className="border-t-2 border-line-strong bg-slate-50 font-sans text-[13px] max-sm:!block">
                   <tr>
                     <td colSpan={5} className="py-2.5 px-3 font-semibold text-slate-700 text-right">
                       {offerDoc.productsTotalLabel}
