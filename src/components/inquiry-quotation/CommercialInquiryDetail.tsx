@@ -4087,7 +4087,12 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 />
 
                 {isCustomer ? (
-                  <CustomerContainerStudyStatus inquiryId={inquiry.id} refreshToken={refreshGeneration} hideFreight={freightHiddenHere} />
+                  <CustomerContainerStudyStatus
+                    inquiryId={inquiry.id}
+                    refreshToken={refreshGeneration}
+                    hideFreight={freightHiddenHere}
+                    freightEstimated={!salesPage && !isOrdinaryQuotation(inquiry) && !inquiry.commercialFreightCoverage?.allGroupsCosted}
+                  />
                 ) : (
                   <InquiryContainerStudyPanel
                     key={containerStudyRefreshKey}

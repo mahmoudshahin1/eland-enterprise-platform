@@ -11,10 +11,14 @@ import {
 } from '../../domain/financialOfferCustomerProjection';
 import { Package } from 'lucide-react';
 
-export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refreshToken?: number; hideFreight?: boolean }> = ({
+export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refreshToken?: number; hideFreight?: boolean;
+  /** The page's total holds an estimated sea freight: a group with no confirmed charge must not read as 0. */
+  freightEstimated?: boolean;
+}> = ({
   inquiryId,
   refreshToken = 0,
   hideFreight = false,
+  freightEstimated = false,
 }) => {
   const { jwtToken } = useAuth();
   const [view, setView] = useState<CustomerContainerStudyVisibility | null>(null);
@@ -73,6 +77,8 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
       ) : null}
       {view?.groups.map((group) => {
         const shipmentPresentation = formatCustomerShipmentTotalPresentation(group);
+        const unconfirmed = freightEstimated && !hideFreight && !group.hasPersistedShipmentSnapshot && group.missingChargeCount > 0;
+        const information = unconfirmed ? 'No shipping rate is confirmed yet. The sea freight shown on this page is an estimate.' : group.information;
         const showChargeColumn = group.containers.some((row) => row.rate != null || row.total != null);
         return (
           <div key={group.shipmentGroupId} className="rounded-panel border border-slate-200 p-3 space-y-2">
@@ -94,9 +100,9 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
                 <span className="font-semibold">{CS_REQUIRED_TITLE}. </span>
                 {group.information}
               </p>
-            ) : group.information ? (
+            ) : information ? (
               <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-field px-2 py-1">
-                {group.information}
+                {information}
               </p>
             ) : null}
             {group.containers.length === 0 ? (
@@ -128,7 +134,7 @@ export const CustomerContainerStudyStatus: React.FC<{ inquiryId: string; refresh
                 })}
               </ul>
             )}
-            {!hideFreight && shipmentPresentation.amountLine ? (
+            {!hideFreight && !unconfirmed && shipmentPresentation.amountLine ? (
               <div className="text-right space-y-0.5">
                 <p className="font-semibold">{shipmentPresentation.amountLine}</p>
                 {shipmentPresentation.reason ? (

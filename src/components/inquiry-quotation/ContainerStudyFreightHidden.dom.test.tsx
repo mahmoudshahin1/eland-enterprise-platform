@@ -71,6 +71,23 @@ describe('Container study page of a customer: freight figures (jsdom)', { skip }
     assert.match(await open(quoted, 'container_study'), /Offer ready.*Grand total\s*\d[\d,.]* USDValid until/is);
   });
 
+  it('a VIP customer whose total holds an estimate: the shipment status does not report the freight as 0', async () => {
+    const unconfirmed = {
+      ...shipment,
+      groups: [{ ...shipment.groups[0], shipmentTotal: '0', hasPersistedShipmentSnapshot: false, information: 'Calculation completed using available data. 1 charge value was not available and was treated as 0.', missingChargeCount: 1 }],
+    };
+    restore = installDom(buyer, (call: FetchCall) => {
+      const path = call.url.split('?')[0];
+      if (path === '/api/inquiries/inq-1' && call.method === 'GET') return { body: { inquiry: inquiry({}) } };
+      return path.endsWith('/customer-container-study') ? { body: unconfirmed } : undefined;
+    }).restore;
+    const ui = await mount(<CommercialInquiryDetail inquiryId="inq-1" initialTab="container_study" onBack={() => undefined} portalMode="customer" />, '/');
+    await ui.waitFor(() => /ROTTERDAM · CIF/.test(ui.text()), 'the shipment status');
+    assert.doesNotMatch(ui.text(), /Shipment total 0|treated as 0/);
+    assert.match(ui.text(), /sea freight shown on this page is an estimate/i);
+    await ui.unmount();
+  });
+
   it('the other tabs of an ordinary customer are not part of the decision', async () => {
     assert.match(await open({ freightHidden: true }, 'lines'), /Sea Freight \(\w+\)/);
   });
