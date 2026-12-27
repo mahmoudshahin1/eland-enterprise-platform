@@ -16,6 +16,7 @@ import {
   withOfferLineTolerance,
   type OfferToleranceLine,
 } from '../domain/commercialOfferDocument';
+import { commercialOfferTemplateFor } from '../domain/commercialOfferTemplate';
 import { attachMissingLineTds } from './lineTdsAttachment';
 import { approvedTdsVersionNotes, attachApprovedLineTds } from './approvedLineTds';
 import { issueMissingUploadedTds } from './urgentRelease';
@@ -1224,6 +1225,7 @@ async function buildIssuedOfferForQuotation(
     salesAgent?: string | null;
     quotationOwner?: string | null;
     status: string;
+    marketRegion?: string | null;
     lines?: Array<{
       id: string;
       cableTolerancePercent?: unknown;
@@ -1484,6 +1486,7 @@ async function buildIssuedOfferForQuotation(
     ownerTelephone: typeof meta.ownerTelephone === 'string' ? meta.ownerTelephone : null,
     ownerMobile: typeof meta.ownerMobile === 'string' ? meta.ownerMobile : null,
     customerCountry: customerCountry,
+    template: commercialOfferTemplateFor(inquiry.marketRegion),
     lines: mappedLines,
   });
 }
@@ -1508,6 +1511,7 @@ export async function buildCurrentCommercialOfferDocument(quotationId: string, a
       salesAgent: true,
       quotationOwner: true,
       status: true,
+      marketRegion: true,
       lines: {
         select: {
           id: true,

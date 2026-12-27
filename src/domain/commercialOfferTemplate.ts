@@ -129,6 +129,27 @@ export const ENERGYA_COMMERCIAL_OFFER_TEMPLATE: CommercialOfferTemplate = {
   },
 };
 
+/**
+ * The wording a Local (inside Egypt) offer prints in place of the export wording: nothing is exported and nothing goes
+ * by sea. The owner's words "for now" (27 Dec 2026), so they are kept here together. Export and VIP offers keep the
+ * template above, and an issued offer keeps what it was issued with (its stored document).
+ */
+export const LOCAL_OFFER_WORDING = {
+  contactName: 'Sales Coordination',
+  contactTitle: 'Sales Coordinator',
+  packing: 'Standard packing on wooden drums.',
+} as const;
+
+export function commercialOfferTemplateFor(marketRegion: string | null | undefined): CommercialOfferTemplate {
+  const template = ENERGYA_COMMERCIAL_OFFER_TEMPLATE;
+  if (marketRegion !== 'LOCAL') return template;
+  return {
+    ...template,
+    defaultSalesContact: { ...template.defaultSalesContact, name: LOCAL_OFFER_WORDING.contactName, title: LOCAL_OFFER_WORDING.contactTitle },
+    packingDefault: LOCAL_OFFER_WORDING.packing,
+  };
+}
+
 export const FORMULA_DEFINITIONS = [
   { code: 'F.P.', meaning: 'Final Unit Price' },
   { code: 'U.P.', meaning: 'Offered Unit Price' },
