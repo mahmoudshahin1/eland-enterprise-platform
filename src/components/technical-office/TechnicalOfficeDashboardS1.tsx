@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ErrorState } from '../ui/ErrorState';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, BellRing, CheckCircle2, Clock, RefreshCw, Users } from 'lucide-react';
+import { RefreshCw, User } from 'lucide-react';
+import { Picture, type PictureName } from '../ui/Picture';
 import { useAuth } from '../../context/AuthContext';
 import { internalPathForTab } from '../../app/shellRoutes';
 import { UserIdentityText } from '../common/UserIdentityText';
-import { DashboardStatCard } from '../common/DashboardStatCard';
 import { chaseRequestApi, escalateRequestApi, fetchSectionHeadDashboard } from '../../services/technicalOfficeV3ApiService';
 import { TechnicalOfficeWorkTable } from './TechnicalOfficeWorkTable';
 import { TechnicalOfficeAssignControl, useAssignRequest } from './TechnicalOfficeAssignControl';
@@ -15,6 +15,15 @@ import { TechnicalOfficeRowMenu } from './TechnicalOfficeRowMenu';
 import { SECTION_HEAD_ALL_SCOPE_LIMIT, canAssignFromRow, isWithTechnicalOffice, type TechnicalOfficeWorkItem } from './technicalOfficeWorkPresentation';
 
 type Scope = 'all' | 'open';
+
+/** The five figures of the workspace, each with its picture and how it is counted. */
+const KPIS: ReadonlyArray<{ key: string; label: string; note: string; picture: PictureName }> = [
+  { key: 'activeToRequests', label: 'Active TO Requests', note: 'with the office now', picture: 'box' },
+  { key: 'unassignedPool', label: 'Unassigned Pool', note: 'waiting for an engineer', picture: 'user' },
+  { key: 'awaitingApproval', label: 'Awaiting Approval', note: 'Tech Lead', picture: 'wait' },
+  { key: 'slaBreached', label: 'SLA Breached (24h)', note: 'over 24 hours', picture: 'late' },
+  { key: 'openEscalations', label: 'Open Escalations', note: '', picture: 'bell' },
+];
 
 /**
  * Item 12: the Technical Office manager's dashboard. Every inquiry sent to the office, newest first,
@@ -128,12 +137,18 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <DashboardStatCard icon={Users} label="Active TO Requests" value={data?.kpis?.activeToRequests ?? 0} />
-        <DashboardStatCard icon={Clock} label="Unassigned Pool" value={data?.kpis?.unassignedPool ?? 0} />
-        <DashboardStatCard icon={CheckCircle2} label="Awaiting Approval" value={data?.kpis?.awaitingApproval ?? 0} />
-        <DashboardStatCard icon={AlertTriangle} label="SLA Breached (24h)" value={data?.kpis?.slaBreached ?? 0} />
-        <DashboardStatCard icon={BellRing} label="Open Escalations" value={data?.kpis?.openEscalations ?? 0} />
+      <div className="grid grid-cols-2 gap-5 md:grid-cols-5">
+        {KPIS.map((k) => {
+          const value: number = data?.kpis?.[k.key] ?? 0;
+          return (
+            <div key={k.key} className="eq-panel eq-lift eq-stat" data-tone={k.key === 'slaBreached' && value > 0 ? 'late' : 'info'}>
+              <span className="row-span-2"><Picture name={k.picture} size={46} /></span>
+              <span className="eq-stat-label">{k.label}</span>
+              <span className="eq-stat-value">{value}</span>
+              <span className="eq-stat-note">{k.note}</span>
+            </div>
+          );
+        })}
       </div>
 
       <section className="eq-panel p-0 overflow-visible" aria-labelledby="to-inquiries-title">
@@ -145,14 +160,13 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
             <p className="text-[12px] text-muted">Newest first. Click a row to open it; assign from the row.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="Which inquiries" className="inline-flex border border-line">
+            <div role="group" aria-label="Which inquiries" className="eq-seg">
               {(['all', 'open'] as Scope[]).map((s) => (
                 <button
                   key={s}
                   type="button"
                   aria-pressed={scope === s}
                   onClick={() => setScope(s)}
-                  className={`px-3 py-1.5 text-[12px] font-semibold ${scope === s ? 'bg-brand-500 text-white' : 'bg-white text-brand-500'}`}
                 >
                   {s === 'all' ? 'All sent to the office' : 'With the office now'}
                 </button>
@@ -179,12 +193,13 @@ export const TechnicalOfficeDashboardS1: React.FC = () => {
         )}
       </section>
 
-      <TechnicalOfficeSection title="Engineer workload" subtitle="Open requests per engineer · Technical Office stage target: 24 hours" defaultOpen={false}>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <TechnicalOfficeSection title="Engineer workload" subtitle="Open requests per engineer · Technical Office stage target: 24 hours" >
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
           {(data?.engineers || []).map((eng: any) => (
-            <div key={eng.id} className="border border-line p-3 flex items-center justify-between gap-2">
+            <div key={eng.id} className="eq-panel eq-lift flex flex-col items-start gap-3 p-5">
+              <span className="eq-icotile" aria-hidden><User className="h-[18px] w-[18px]" /></span>
               <UserIdentityText fullName={eng.fullName} role={eng.roleCode} jobTitle={eng.jobTitle} />
-              <span className="px-2 py-1 text-[12px] font-bold bg-brand-surface border border-line text-brand-500 tabular-nums">
+              <span className="eq-chip tabular-nums" data-tone={eng.activeLoad > 1 ? 'near' : undefined}>
                 {eng.activeLoad} active
               </span>
             </div>

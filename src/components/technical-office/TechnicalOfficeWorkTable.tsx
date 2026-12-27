@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { VersionLabel } from '../ui/VersionLabel';
+import { Badge, type BadgeTone } from '../ui/Badge';
 import { shouldOpenOnRowClick } from '../ui/rowClick';
 import { safeCustomerDisplayName } from '../../domain/safeDisplayLabels';
 import {
@@ -20,24 +21,38 @@ import {
  * SLA and assignee. A click anywhere on a row opens it; controls on the row keep their own action.
  * The manager dashboard (S1) and the engineer's My work (S6) both use it.
  */
+const BADGE: Record<WorkTone, BadgeTone> = { error: 'late', warning: 'near', success: 'success', brand: 'info', neutral: 'neutral' };
+
 export const WorkStatusDot: React.FC<{ tone: WorkTone; label: string }> = ({ tone, label }) => (
-  <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-slate-800">
+  <Badge tone={BADGE[tone]}>
     <span className="eq-status-dot" data-tone={tone} aria-hidden="true" />
     {label}
+  </Badge>
+);
+
+/** The colour of a row's edge: its time limit first, then its status. */
+function rowToneOf(item: Pick<TechnicalOfficeWorkItem, 'sla' | 'state'>): string {
+  const sla = technicalOfficeSlaLabel(item.sla, item.state).tone;
+  if (sla === 'error') return 'late';
+  const status = technicalOfficeStateLabel(item.state).tone;
+  if (status === 'error') return 'late';
+  if (sla === 'warning') return 'near';
+  return status === 'success' ? 'ok' : status === 'warning' ? 'warn' : 'info';
+}
+
+/** The engineer's initials beside the name, as drawn. */
+const Person: React.FC<{ name: string }> = ({ name }) => (
+  <span className="inline-flex items-center gap-2">
+    <span className="grid h-8 w-8 flex-none place-items-center rounded-full bg-tint text-[12px] font-semibold text-brand-500" aria-hidden>
+      {name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase()}
+    </span>
+    {name}
   </span>
 );
 
-const SLA_TEXT: Record<WorkTone, string> = {
-  error: 'text-error-600 font-semibold',
-  warning: 'text-warning-700 font-semibold',
-  success: 'text-success-500',
-  brand: 'text-brand-600',
-  neutral: 'text-slate-500',
-};
-
 export const WorkSlaText: React.FC<{ item: Pick<TechnicalOfficeWorkItem, 'sla' | 'state'> }> = ({ item }) => {
   const sla = technicalOfficeSlaLabel(item.sla, item.state);
-  return <span className={`whitespace-nowrap text-[13px] tabular-nums ${SLA_TEXT[sla.tone]}`}>{sla.label}</span>;
+  return <span className="whitespace-nowrap tabular-nums"><Badge tone={BADGE[sla.tone]}>{sla.label}</Badge></span>;
 };
 
 export interface TechnicalOfficeWorkTableProps {
@@ -66,7 +81,7 @@ export interface TechnicalOfficeWorkTableProps {
 
 /** The inquiry number and the request number (TCR) read as links: underlined on hover, focusable. */
 const WORK_LINK =
-  'font-mono font-semibold text-brand-700 hover:underline focus-visible:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 text-left';
+  'font-semibold text-brand-700 hover:underline focus-visible:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 text-left';
 
 const COLUMNS = ['Inquiry', 'Customer', 'Sent by', 'Sent', 'Status', 'SLA'];
 
@@ -107,8 +122,8 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
   };
 
   return (
-    <div className="overflow-x-auto">
-      <table className="eq-table" data-testid="to-work-table">
+    <div className="overflow-x-auto px-3 pb-2.5">
+      <table className="eq-table eq-table-rows w-full" data-testid="to-work-table">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
           <tr>
@@ -135,7 +150,8 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
             return (
               <React.Fragment key={group.key}>
                 <tr
-                  className="cursor-pointer hover:bg-slate-50"
+                  className="eq-row cursor-pointer"
+                  data-tone={rowToneOf(group.lead)}
                   data-testid="to-inquiry-row"
                   tabIndex={0}
                   onKeyDown={(event) => keyOpen(event, () => openGroup(group))}
@@ -169,7 +185,7 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                               {group.inquiryNumber}
                             </button>
                           ) : (
-                            <span className="font-mono font-semibold text-brand-700">{group.inquiryNumber || group.lead.requestNumber}</span>
+                            <span className="font-semibold text-brand-700">{group.inquiryNumber || group.lead.requestNumber}</span>
                           )}
                           {group.inquiryVersion && <VersionLabel version={group.inquiryVersion} />}
                         </div>
@@ -204,7 +220,7 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                     <WorkSlaText item={group.lead} />
                   </td>
                   {showAssignee && (
-                    <td>{group.assigneeSummary === 'Unassigned' ? <span className="eq-muted">Unassigned</span> : group.assigneeSummary}</td>
+                    <td>{group.assigneeSummary === 'Unassigned' ? <span className="eq-muted">Unassigned</span> : /,|Unassigned/.test(group.assigneeSummary) ? group.assigneeSummary : <Person name={group.assigneeSummary} />}</td>
                   )}
                   {renderActions && <td>{single ? renderActions(group.lead) : null}</td>}
                 </tr>
@@ -215,7 +231,8 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                     return (
                       <tr
                         key={item.id}
-                        className="cursor-pointer bg-slate-50/60 hover:bg-slate-100"
+                        className="eq-row cursor-pointer"
+                        data-tone={rowToneOf(item)}
                         data-testid="to-request-row"
                         tabIndex={0}
                         onKeyDown={(event) => keyOpen(event, () => onOpenRequest(item))}
@@ -244,7 +261,7 @@ export const TechnicalOfficeWorkTable: React.FC<TechnicalOfficeWorkTableProps> =
                         <td>
                           <WorkSlaText item={item} />
                         </td>
-                        {showAssignee && <td>{item.assignedToName || <span className="eq-muted">Unassigned</span>}</td>}
+                        {showAssignee && <td>{item.assignedToName ? <Person name={item.assignedToName} /> : <span className="eq-muted">Unassigned</span>}</td>}
                         {renderActions && <td>{renderActions(item)}</td>}
                       </tr>
                     );
