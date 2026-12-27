@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ACTION_LABEL, flowErrorMessage, quotationFlowApi, type NotificationSetting } from '../../services/quotationFlowApiService';
-import { LATE_NOTIFICATION_EVENT, NOTIFICATION_CHANNEL_LABEL, NOTIFICATION_CHANNEL_ORDER, workflowNotificationEvents } from '../../domain/workflowNotificationEvents';
+import { ADMIN_COMPLETION_EVENT, LATE_NOTIFICATION_EVENT, NOTIFICATION_CHANNEL_LABEL, NOTIFICATION_CHANNEL_ORDER, workflowNotificationEvents } from '../../domain/workflowNotificationEvents';
 import { Card, Table, TBody, Td, Th, THead } from '../ui';
 import { Failure } from './admin/AdminParts';
 
@@ -99,6 +99,25 @@ export const WorkflowNotificationSwitches: React.FC<{ token: string | null }> = 
                     checked={isOn(LATE_NOTIFICATION_EVENT.eventCode, channel)}
                     disabled={busy}
                     onChange={(e) => void toggle(LATE_NOTIFICATION_EVENT.eventCode, channel, e.target.checked)}
+                  />
+                )}
+              </Td>
+            ))}
+          </tr>
+          <tr data-testid={`notification-event-${ADMIN_COMPLETION_EVENT.eventCode}`}>
+            <Td className="font-semibold">{ADMIN_COMPLETION_EVENT.label}</Td>
+            {NOTIFICATION_CHANNEL_ORDER.map((channel) => (
+              <Td key={channel}>
+                {channel !== 'EMAIL' ? (
+                  <span className="text-muted" title="The summary goes by email only">—</span>
+                ) : (
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    aria-label={`${ADMIN_COMPLETION_EVENT.label}: ${NOTIFICATION_CHANNEL_LABEL[channel]}`}
+                    checked={isOn(ADMIN_COMPLETION_EVENT.eventCode, channel)}
+                    disabled={busy}
+                    onChange={(e) => void toggle(ADMIN_COMPLETION_EVENT.eventCode, channel, e.target.checked)}
                   />
                 )}
               </Td>

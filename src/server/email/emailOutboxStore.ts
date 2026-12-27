@@ -21,6 +21,7 @@ const toRow = (r: {
   attempts: number;
   status: string;
   intendedAddress: string | null;
+  createdAt: Date;
   attachments?: unknown;
 }): OutboxRow => ({
   id: r.id,
@@ -31,6 +32,7 @@ const toRow = (r: {
   attempts: r.attempts,
   status: r.status,
   intendedAddress: r.intendedAddress,
+  createdAt: r.createdAt,
   attachments: readEmailAttachments(r.attachments),
 });
 

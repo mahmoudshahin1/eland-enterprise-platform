@@ -25,6 +25,8 @@ export interface QuotationNoticeToSend {
   entityId: string | null;
   /** What `entityId` is, when it is not a quotation. */
   entityType?: string;
+  /** The mail when it says more than the bell; without it the mail is the message and the link. */
+  mail?: { text: string; html: string };
 }
 
 const EMAIL_PARALLEL = 4;
@@ -37,7 +39,7 @@ export async function deliverQuotationNotice(
   people: NoticePerson[],
   notice: QuotationNoticeToSend,
   off: ReadonlySet<NotificationChannel | 'WHATSAPP'>,
-  options: { email: boolean; emailFailure: string }
+  options: { email: boolean; emailFailure: string; noMail?: ReadonlySet<string> }
 ): Promise<void> {
   const prisma = getPrisma();
   if (!prisma) return;
@@ -48,7 +50,7 @@ export async function deliverQuotationNotice(
     else await prisma.userNotification.createMany({ data: people.map((p) => ({ userAccountId: p.id, ...base })) });
   }
   if (options.email && !off.has('EMAIL')) {
-    const addresses = resolveNotificationEmailRecipients(process.env, people.map((p) => p.email).filter((e): e is string => Boolean(e)));
+    const addresses = resolveNotificationEmailRecipients(process.env, people.filter((p) => !options.noMail?.has(p.id)).map((p) => p.email).filter((e): e is string => Boolean(e)));
     // A few at a time rather than one by one; each mail still goes through the outbox on its own.
     for (let i = 0; i < addresses.length; i += EMAIL_PARALLEL) {
       await Promise.all(
@@ -56,7 +58,8 @@ export async function deliverQuotationNotice(
           enqueueEmail({
             toAddress,
             subject: notice.title,
-            bodyText: `${notice.message}\n\nOpen in Energya Quotation: ${absolute(notice.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
+            bodyText: notice.mail?.text ?? `${notice.message}\n\nOpen in Energya Quotation: ${absolute(notice.link, process.env.APP_BASE_URL ?? process.env.PUBLIC_APP_URL ?? null)}`,
+            bodyHtml: notice.mail?.html,
             eventCode: notice.eventCode,
             entityType,
             entityId: notice.entityId ?? undefined,

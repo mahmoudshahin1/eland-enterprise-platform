@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildNotificationEmail, firstReferenceIn, plainTextToEmailHtml, referenceBadge } from './notificationEmailTemplate';
+import { buildNotificationEmail, buildQuotationEmail, firstReferenceIn, plainTextToEmailHtml, referenceBadge } from './notificationEmailTemplate';
 
 describe('notification e-mail template', () => {
   it('html_escapesUserText', () => {
@@ -45,5 +45,43 @@ describe('notification e-mail template', () => {
     assert.equal(referenceBadge('INQ-26-11-000023'), 'Inquiry');
     assert.equal(firstReferenceIn('Your quotation QUO26-00019 · V2 was returned'), 'QUO26-00019');
     assert.equal(firstReferenceIn('Inquiry INQ26-01489 submitted'), 'INQ26-01489');
+  });
+});
+
+describe('quotation mail', () => {
+  const base = {
+    subject: 'QUO26-00019 V2 was released to Costing',
+    heading: 'QUO26-00019 V2 was released to Costing',
+    lead: 'Eng One released it for A & B.',
+    todo: 'Price the cables.',
+    number: 'QUO26-00019',
+    versionNo: 2,
+    urgent: true,
+    facts: [['Customer', 'A & B <Ltd>'], ['Project', ''], ['Region', null]] as Array<[string, string | null]>,
+    cables: Array.from({ length: 12 }, (_, i) => ({ line: i + 1, description: `Cable ${i + 1}`, length: '1,000 m' })),
+    cableCount: 12,
+    actionUrl: 'https://app.test/q/1',
+  };
+
+  it('carries the number, the facts, up to ten cables and one button, escaped, in both parts', () => {
+    const mail = buildQuotationEmail(base);
+    for (const part of [mail.html, mail.text]) {
+      assert.match(part, /QUO26-00019/);
+      assert.match(part, /Price the cables\./);
+      assert.match(part, /and 2 more/);
+      assert.match(part, /Cable 10/);
+      assert.doesNotMatch(part, /Cable 11\b/);
+      assert.doesNotMatch(part, /Project|Region/, 'an empty fact is left out');
+    }
+    assert.match(mail.html, /A &amp; B &lt;Ltd&gt;/);
+    assert.match(mail.html, />Urgent</);
+    assert.equal(mail.html.match(/<a /g)?.length, 1);
+    assert.match(mail.text, /Open quotation: https:\/\/app\.test\/q\/1/);
+  });
+
+  it('shows a timeline with the total days', () => {
+    const mail = buildQuotationEmail({ ...base, urgent: false, cables: [], cableCount: 0, timeline: [{ step: 'Released', who: 'Eng One', when: '1 Dec 2026, 10:00' }], totalDays: 3 });
+    assert.match(mail.text, /Released: Eng One, 1 Dec 2026, 10:00\nTotal: 3 days/);
+    assert.doesNotMatch(mail.html, />Urgent<|Cables \(/);
   });
 });

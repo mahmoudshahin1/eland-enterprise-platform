@@ -13,6 +13,8 @@ import { REGION_LABEL, type FlowAction } from '../domain/quotationFlow';
 import { technicalSummaryLine, type QuotationTechnicalSummary } from './quotationFlowReleaseSummary';
 import { notificationPaths } from '../domain/notificationTargets';
 import { disabledChannelsFor } from './notificationEventChannels';
+import { completionSummaryMail, loadMailFacts, quotationStepMail } from './quotationFlowMail';
+import { ADMIN_COMPLETION_EVENT } from '../domain/workflowNotificationEvents';
 
 export interface QuotationFlowNotice {
   /** A path step, or new_version: Sales copied a version that was on the path to a new version. */
@@ -48,6 +50,7 @@ export const COSTING_ROLES: string[] = [...COSTING_ROLE_CODES];
 export const PROCUREMENT_ROLES = ['PROCUREMENT_USER', 'PROCUREMENT_MANAGER'];
 export const PLANNING_ROLES = ['PLANNING_USER'];
 export const TECHNICAL_OFFICE_MANAGER_ROLES = ['TECHNICAL_OFFICE_MANAGER'];
+export const ADMINISTRATOR_ROLES = ['SYSTEM_ADMINISTRATOR'];
 
 export function technicalOfficeQuotationLink(inquiryId: string) {
   return notificationPaths.toQuotation(inquiryId);
@@ -284,6 +287,11 @@ export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<
   // One bell per person for the whole step: someone with two of the roles (Sales and the manager, say)
   // hears once, through the first entry that names them. Never for your own step.
   const told = new Set<string>();
+  // A mail that cannot read its facts falls back to the plain one: the notice still goes.
+  const facts = await loadMailFacts(notice.inquiryId).catch(() => null);
+  // The administrator gets no step mail, only the summary at the end.
+  const admins = await recipientsFor([], ADMINISTRATOR_ROLES, '').catch(() => []);
+  const noMail = new Set(admins.map((a) => a.id));
   for (const r of planQuotationFlowNotice(notice)) {
     try {
       const fresh = (await recipientsFor(r.users.filter(Boolean), r.roles, notice.actorUserId)).filter((u) => !told.has(u.id));
@@ -293,15 +301,29 @@ export async function notifyQuotationFlow(notice: QuotationFlowNotice): Promise<
       // one insert per person kept the Sales user waiting (seconds once the server was busy).
       await deliverQuotationNotice(
         fresh,
-        { title: r.title, message: r.message, link: r.link, eventCode, entityId: notice.inquiryId },
+        { title: r.title, message: r.message, link: r.link, eventCode, entityId: notice.inquiryId, mail: facts ? quotationStepMail(notice, r, facts) : undefined },
         off,
-        { email: Boolean(r.email), emailFailure: '[quotation-flow] email enqueue failed (step kept)' }
+        { email: Boolean(r.email), emailFailure: '[quotation-flow] email enqueue failed (step kept)', noMail }
       );
       for (const userAccountId of off.has('WHATSAPP') ? [] : userIds) {
         await sendWhatsAppMessage({ userAccountId, text: `${r.title}\n${r.message}`, link: r.link });
       }
     } catch (err) {
       console.warn('[quotation-flow] notification failed (step kept)', err);
+    }
+  }
+  if (notice.action === 'costing_complete' && facts) {
+    try {
+      const mail = await completionSummaryMail(notice, facts);
+      const offAdmin = await disabledChannelsFor(ADMIN_COMPLETION_EVENT.eventCode);
+      await deliverQuotationNotice(
+        admins,
+        { title: mail.subject, message: mail.text, link: salesQuotationLink(notice.inquiryId), eventCode: ADMIN_COMPLETION_EVENT.eventCode, entityId: notice.inquiryId, mail },
+        new Set([...offAdmin, 'BELL' as const]),
+        { email: true, emailFailure: '[quotation-flow] administrator summary not queued (step kept)' }
+      );
+    } catch (err) {
+      console.warn('[quotation-flow] administrator summary failed (step kept)', err);
     }
   }
 }

@@ -19,6 +19,7 @@ export interface OutboxRow {
   attempts: number;
   status: string;
   intendedAddress?: string | null;
+  createdAt?: Date;
   attachments?: EmailAttachment[];
 }
 
@@ -79,6 +80,22 @@ export function applyTestMode(row: Pick<OutboxRow, 'toAddress' | 'subject'>, con
   return { to: config.testTo, subject: `[TEST for ${row.toAddress}] ${row.subject}`, intended: row.toAddress };
 }
 
+/** Why this mail must stay unsent (MAIL_MAX_AGE_HOURS, MAIL_ALLOWED_RECIPIENTS); null when it may go. */
+export function blockedReason(row: Pick<OutboxRow, 'toAddress' | 'subject' | 'createdAt'>, config: MailConfig, now: Date): string | null {
+  if (config.maxAgeHours && row.createdAt && now.getTime() - row.createdAt.getTime() > config.maxAgeHours * 3_600_000) {
+    return `Not sent: queued, but older than ${config.maxAgeHours} hours (MAIL_MAX_AGE_HOURS).`;
+  }
+  const allowed = config.allowedRecipients;
+  if (allowed.length) {
+    const refused = applyTestMode(row, config).to.filter((to) => {
+      const address = to.trim().toLowerCase();
+      return !allowed.some((entry) => (entry.startsWith('@') ? address.endsWith(entry) : address === entry));
+    });
+    if (refused.length) return 'Not sent: the recipient is not in the allowed list (MAIL_ALLOWED_RECIPIENTS).';
+  }
+  return null;
+}
+
 export type DeliveryOutcome = 'SENT' | 'RETRY' | 'FAILED' | 'SKIPPED';
 
 /** Sends one row through the SMTP mailer and records the outcome. */
@@ -86,6 +103,11 @@ export async function deliverOutboxRow(row: OutboxRow, deps: DeliveryDeps): Prom
   const { config, mailer, store } = deps;
   const now = (deps.now ?? (() => new Date()))();
   if (config.transport !== 'smtp' || !mailer || !config.from) return 'SKIPPED';
+  const blocked = blockedReason(row, config, now);
+  if (blocked) {
+    await store.markFailed(row.id, { attempts: row.attempts, lastError: blocked });
+    return 'SKIPPED';
+  }
   const attempts = row.attempts + 1;
   const mode = applyTestMode(row, config);
   try {

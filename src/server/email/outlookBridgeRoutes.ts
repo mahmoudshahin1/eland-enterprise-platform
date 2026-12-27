@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { BRIDGE_LEASE_MS, MAX_TRIES, applyTestMode, nextAttemptAfter, type DeliveryStore } from './emailDelivery';
+import { BRIDGE_LEASE_MS, MAX_TRIES, applyTestMode, blockedReason, nextAttemptAfter, type DeliveryStore } from './emailDelivery';
 import { readMailConfig, type MailConfig } from './mailConfig';
 import { prismaDeliveryStore } from './emailOutboxStore';
 
@@ -50,7 +50,16 @@ export function createOutlookBridgeRouter(deps: BridgeDeps = defaultDeps): Route
     if (!config) return;
     try {
       const at = now();
-      const row = await deps.store.leaseNext(at, new Date(at.getTime() + BRIDGE_LEASE_MS));
+      const lease = () => deps.store.leaseNext(at, new Date(at.getTime() + BRIDGE_LEASE_MS));
+      let row = await lease();
+      // Mails the trial settings hold back are closed with the reason; the bridge gets the next one.
+      for (let held = 0; row && held < 200; held += 1) {
+        const reason = blockedReason(row, config, at);
+        if (!reason) break;
+        await deps.store.markFailed(row.id, { attempts: row.attempts - 1, lastError: reason });
+        row = await lease();
+      }
+      if (row && blockedReason(row, config, at)) row = null;
       if (!row) return res.status(204).end();
       const mode = applyTestMode(row, config);
       res.json({ id: row.id, to: mode.to, subject: mode.subject, text: row.bodyText, html: row.bodyHtml, attachments: row.attachments ?? [] });

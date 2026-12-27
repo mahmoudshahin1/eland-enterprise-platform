@@ -18,6 +18,10 @@ export interface MailConfig {
   testTo: string[];
   /** Shared secret of the Outlook bridge; ignored unless it has at least 32 characters. */
   bridgeToken: string | null;
+  /** MAIL_MAX_AGE_HOURS: a queued mail older than this is not sent. Null (default): no limit. */
+  maxAgeHours: number | null;
+  /** MAIL_ALLOWED_RECIPIENTS (trials): addresses and domains ("@name") that may receive mail. Empty (default): anybody. */
+  allowedRecipients: string[];
 }
 
 export const MIN_BRIDGE_TOKEN_LENGTH = 32;
@@ -53,5 +57,12 @@ export function readMailConfig(env: NodeJS.ProcessEnv = process.env): MailConfig
       .map((entry) => entry.trim().toLowerCase())
       .filter(Boolean),
     bridgeToken: token.length >= MIN_BRIDGE_TOKEN_LENGTH ? token : null,
+    maxAgeHours: Number(env.MAIL_MAX_AGE_HOURS) > 0 ? Number(env.MAIL_MAX_AGE_HOURS) : null,
+    allowedRecipients: (env.MAIL_ALLOWED_RECIPIENTS ?? '')
+      .split(/[,;]/)
+      .map((entry) => entry.trim().toLowerCase())
+      .filter(Boolean)
+      // "name.com" means the domain too.
+      .map((entry) => (entry.includes('@') ? entry : `@${entry}`)),
   };
 }

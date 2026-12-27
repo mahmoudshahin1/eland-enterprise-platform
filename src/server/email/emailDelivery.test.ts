@@ -121,3 +121,44 @@ describe('mail config', () => {
     assert.equal(readMailConfig({ MAIL_BRIDGE_TOKEN: 'x'.repeat(32) }).bridgeToken, 'x'.repeat(32));
   });
 });
+
+describe('e-mail delivery: trial protections', () => {
+  const old = new Date(NOW.getTime() - 30 * 3_600_000);
+  const config = (env: Record<string, string>) => readMailConfig({ ...smtpEnv, ...env } as NodeJS.ProcessEnv);
+  const run = async (env: Record<string, string>, over: Partial<OutboxRow>) => {
+    const { store, calls } = fakeStore();
+    const sent: OutboundMessage[] = [];
+    const outcome = await deliverOutboxRow(row(over), { config: config(env), mailer: okMailer(sent), store, now: () => NOW });
+    return { outcome, calls, sent };
+  };
+
+  it('both are off unless set: an old mail to anybody is sent', async () => {
+    assert.equal(config({}).maxAgeHours, null);
+    assert.deepEqual(config({}).allowedRecipients, []);
+    assert.equal((await run({}, { createdAt: old })).outcome, 'SENT');
+  });
+
+  it('MAIL_MAX_AGE_HOURS leaves an older mail unsent with the reason', async () => {
+    const out = await run({ MAIL_MAX_AGE_HOURS: '24' }, { createdAt: old });
+    assert.equal(out.outcome, 'SKIPPED');
+    assert.equal(out.sent.length, 0);
+    assert.equal(out.calls[0].op, 'failed');
+    assert.match(String(out.calls[0].data.lastError), /older than 24 hours \(MAIL_MAX_AGE_HOURS\)/);
+    assert.equal((await run({ MAIL_MAX_AGE_HOURS: '48' }, { createdAt: old })).outcome, 'SENT');
+  });
+
+  it('MAIL_ALLOWED_RECIPIENTS takes addresses and domains; anybody else is not sent', async () => {
+    const env = { MAIL_ALLOWED_RECIPIENTS: 'one@x.test, @trial.test' };
+    assert.equal((await run(env, { toAddress: 'One@X.test' })).outcome, 'SENT');
+    assert.equal((await run(env, { toAddress: 'a@trial.test' })).outcome, 'SENT');
+    const out = await run(env, { toAddress: 'a@other.trial.test' });
+    assert.equal(out.outcome, 'SKIPPED');
+    assert.equal(out.sent.length, 0);
+    assert.match(String(out.calls[0].data.lastError), /MAIL_ALLOWED_RECIPIENTS/);
+  });
+
+  it('the allow list looks at where the mail really goes (test mode)', async () => {
+    const out = await run({ MAIL_ALLOWED_RECIPIENTS: 'me@trial.test', MAIL_TEST_TO: 'me@trial.test' }, { toAddress: 'a@x.test' });
+    assert.equal(out.outcome, 'SENT');
+  });
+});

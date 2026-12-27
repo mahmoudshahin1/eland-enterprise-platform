@@ -21,3 +21,6 @@ export function workflowNotificationEvents(): Array<{ action: FlowAction; eventC
  * its own row in the switches (Bell and Email on by default; the flow notices send no WhatsApp, and neither does this one).
  */
 export const LATE_NOTIFICATION_EVENT = { eventCode: 'QUOTATION_LATE', label: 'A quotation is late in a department' } as const;
+
+/** The administrator's one summary mail when Costing has finished a quotation. Email only. */
+export const ADMIN_COMPLETION_EVENT = { eventCode: 'QUOTATION_COMPLETED_ADMIN', label: 'A quotation is finished: summary to the administrator' } as const;
