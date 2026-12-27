@@ -390,7 +390,10 @@ export function saveCableBoms(
   }
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(BOM_STORAGE_KEY, JSON.stringify(boms));
+    const next = JSON.stringify(boms);
+    // The same rows again say nothing: a page that reloads on this event would reload without end.
+    if (localStorage.getItem(BOM_STORAGE_KEY) === next) return;
+    localStorage.setItem(BOM_STORAGE_KEY, next);
     
     // Also associate to master cable items
     syncBomsToMasterCatalog(boms);

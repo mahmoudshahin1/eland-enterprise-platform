@@ -99,3 +99,26 @@ describe('Task 04A master data API preference helpers', () => {
     }
   });
 });
+
+describe('local copy of Master Data: the same rows again announce nothing', () => {
+  it('saveCableBoms dispatches once: the Master Data page reloads on this event', async () => {
+    const { saveCableBoms } = await import('./cableBomService');
+    const g = globalThis as Record<string, unknown>;
+    const saved = { window: g.window, localStorage: g.localStorage };
+    const store = new Map<string, string>();
+    let announced = 0;
+    g.window = { dispatchEvent: () => ((announced += 1), true) };
+    g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    try {
+      const boms = [{ id: 'b1' }] as any;
+      saveCableBoms(boms, { mirrorAfterPgSuccess: true });
+      saveCableBoms(boms, { mirrorAfterPgSuccess: true });
+      assert.equal(announced, 1);
+      saveCableBoms([{ id: 'b2' }] as any, { mirrorAfterPgSuccess: true });
+      assert.equal(announced, 2);
+    } finally {
+      g.window = saved.window;
+      g.localStorage = saved.localStorage;
+    }
+  });
+});
