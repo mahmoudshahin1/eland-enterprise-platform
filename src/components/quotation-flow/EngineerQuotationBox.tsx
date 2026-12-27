@@ -245,7 +245,7 @@ export const EngineerQuotationBox: React.FC<{
       </div>
 
       {actions.dialog && (
-        <FlowActionDialog token={token} inquiryId={actions.dialog.row.inquiryId} action={actions.dialog.action} marketRegion={actions.dialog.row.marketRegion} holderUserId={actions.dialog.row.holderUserId} onClose={actions.closeDialog} onDone={(a: FlowAction) => void actions.dialogDone(a)} />
+        <FlowActionDialog token={token} inquiryId={actions.dialog.row.inquiryId} action={actions.dialog.action} subject={[actions.dialog.row.inquiryNumber, `V${actions.dialog.row.versionNo}`, actions.dialog.row.customerName].filter(Boolean).join(' · ')} marketRegion={actions.dialog.row.marketRegion} holderUserId={actions.dialog.row.holderUserId} onClose={actions.closeDialog} onDone={(a: FlowAction) => void actions.dialogDone(a)} />
       )}
     </div>
   );

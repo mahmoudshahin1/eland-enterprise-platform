@@ -73,6 +73,8 @@ export interface FlowActionDialogProps {
   token: string;
   inquiryId: string;
   action: FlowAction | null;
+  /** Which quotation the step is for, under the title: number, version and customer. */
+  subject?: string | null;
   /** Current region and priority, used as the starting values when Sales sends. */
   marketRegion?: MarketRegion | null;
   priority?: QuotationPriority;
@@ -90,7 +92,7 @@ export interface FlowActionDialogProps {
  * One dialog for every step of the path that needs more than a click: a comment, a person,
  * Procurement's answer, or the region and priority when Sales sends.
  */
-export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inquiryId, action, marketRegion, priority, routingFixed, holderUserId, releaseWithoutTds = false, onClose, onDone }) => {
+export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inquiryId, action, subject, marketRegion, priority, routingFixed, holderUserId, releaseWithoutTds = false, onClose, onDone }) => {
   const [comment, setComment] = useState('');
   const [targetUserId, setTargetUserId] = useState('');
   const [answer, setAnswer] = useState<'AVAILABLE' | 'NOT_AVAILABLE' | ''>('');
@@ -155,19 +157,28 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
     <Modal
       open
       onClose={busy ? () => undefined : onClose}
-      title={ACTION_LABEL[action]}
+      title={
+        subject ? (
+          <>
+            {ACTION_LABEL[action]}
+            <span className="block text-[13px] font-normal text-muted">{subject}</span>
+          </>
+        ) : (
+          ACTION_LABEL[action]
+        )
+      }
       footer={
         <>
-          <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>Cancel</button>
           <button
             type="button"
-            className={action === 'reject' ? 'eq-btn3' : 'eq-btn'}
+            className={action === 'reject' ? 'eq-btn !border-late !bg-late' : 'eq-btn'}
             disabled={!ready || busy}
             onClick={() => void submit()}
             data-testid="flow-action-confirm"
           >
             {busy ? 'Working…' : ACTION_LABEL[action]}
           </button>
+          <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>Cancel</button>
         </>
       }
     >
@@ -204,7 +215,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       )}
       {needsPerson && (
         <label className="eq-label">
-          <span>Engineer</span>
+          <span>Engineer<b className="text-late" aria-hidden> *</b></span>
           <select className="eq-input w-full" value={targetUserId} onChange={(e) => setTargetUserId(e.target.value)}>
             <option value="">Choose…</option>
             {groupEngineersForPicker(engineers, { excludeUserId: action === 'delegate' ? holderUserId : null, marketRegion }).map((group) => (
@@ -242,7 +253,7 @@ export const FlowActionDialog: React.FC<FlowActionDialogProps> = ({ token, inqui
       )}
       {(needsComment || action === 'assign' || action === 'delegate' || action === 'release' || action === 'take' || action === 'resume' || action === 'return_to_box' || action === 'costing_complete' || isSend) && (
         <label className="eq-label">
-          <span>Comment{needsComment ? ' (required)' : ' (optional)'}</span>
+          <span>Comment{needsComment ? ' (required)' : ' (optional)'}{needsComment && <b className="text-late" aria-hidden> *</b>}</span>
           <textarea className="eq-input w-full" rows={4} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />
         </label>
       )}

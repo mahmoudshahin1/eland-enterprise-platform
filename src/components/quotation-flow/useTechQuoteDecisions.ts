@@ -60,6 +60,7 @@ export function useTechQuoteDecisions({ token, detail, tds, cablesAwaitingApprov
     token,
     inquiryId: detail.inquiryId,
     action: dialogAction,
+    subject: [detail.inquiryNumber, `V${detail.versionNo}`, detail.customerName].filter(Boolean).join(' · '),
     marketRegion: detail.marketRegion,
     priority: detail.priority,
     holderUserId: detail.holderUserId,
