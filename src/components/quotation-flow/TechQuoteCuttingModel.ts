@@ -83,6 +83,14 @@ export function drumRowsSignature(rows: DrumLineParts[]): string {
     .join('|');
 }
 
+/** The + and − tolerance of every drum line: what the drum signature leaves out, so that applying the line's tolerance counts as a change. */
+export function drumToleranceSignature(rows: DrumScheduleRow[]): string {
+  return rows
+    .filter(isComplete)
+    .map((r) => `${num(r.drumTolerancePositivePercent ?? r.drumTolerancePercent)}/${num(r.drumToleranceNegativePercent ?? r.drumTolerancePercent)}`)
+    .join('|');
+}
+
 /**
  * The schedule saved on the line, every drum line with the line tolerance. AUTO when the drums are
  * exactly what the automatic choice made (Recalculate may then update them), else MANUAL. Null when no

@@ -1,7 +1,7 @@
 /**
  * R13-6 on the screen: the cutting lengths and drums of a cable are edited in a row under it (no popup). jsdom with a
  * mocked fetch: the buttons are pressed and the requests they send are checked. Cutting and drums open in a window from the cable's button;
- * Save and Cancel belong to one cable, unsaved changes are flagged and asked about before the row closes, and a holder
+ * Done and Cancel belong to one cable, unsaved changes are flagged and asked about before the window closes, and a holder
  * who may not edit sees the row read-only with the server's reason.
  */
 import assert from 'node:assert/strict';
@@ -129,11 +129,12 @@ describe('R13-6 cutting row (one cable)', { skip }, () => {
     await page.unmount();
   });
 
-  it('editing the number of drums flags the row unsaved; Save sends this cable only, and the row stays open showing Saved', async () => {
+  it('editing the number of drums flags the row unsaved; Done sends this cable only, and asks to close the window', async () => {
     lines = [line(), line({ id: 'l2', lineNumber: 2 })];
     const dirt: Array<[string, boolean]> = [];
     let updated: TechnicalQuotation | null = null;
-    const page = await mount(<TechQuoteCuttingRow {...props({ onDirtyChange: (id, d) => dirt.push([id, d]), onUpdated: (n) => (updated = n) })} />);
+    let closed = 0;
+    const page = await mount(<TechQuoteCuttingRow {...props({ onDirtyChange: (id, d) => dirt.push([id, d]), onUpdated: (n) => (updated = n), onRequestClose: () => (closed += 1) })} />);
     // 2 × 400 m + 1 × 200 m becomes 1 × 400 m + 3 × 200 m: still the required 1000 m.
     const [first, second] = countInputs(page.host);
     await page.type(first, '1');
@@ -152,7 +153,7 @@ describe('R13-6 cutting row (one cable)', { skip }, () => {
     assert.equal(page.all('[data-testid="techquote-cutting-unsaved"]').length, 0, 'nothing unsaved after Save');
     assert.ok(page.byTestId('techquote-cutting-saved'));
     assert.deepEqual(dirt.at(-1), ['l1', false]);
-    assert.ok(page.byTestId('techquote-cutting-row'), 'the row stays open');
+    assert.equal(closed, 1, 'Done closes the window');
     await page.unmount();
   });
 
@@ -189,13 +190,15 @@ describe('R13-6 cutting row (one cable)', { skip }, () => {
     lines = [line()];
     answer = (call) => (call.method === 'PATCH' ? { status: 422, body: { error: 'A cutting length is above the ordered length.' } } : undefined);
     let updated = 0;
-    const page = await mount(<TechQuoteCuttingRow {...props({ onUpdated: () => (updated += 1) })} />);
+    let closed = 0;
+    const page = await mount(<TechQuoteCuttingRow {...props({ onUpdated: () => (updated += 1), onRequestClose: () => (closed += 1) })} />);
     const [first, second] = countInputs(page.host);
     await page.type(first, '1');
     await page.type(second, '3');
     await page.click(page.byTestId('techquote-save-cutting'));
     assert.match(page.byTestId('techquote-cutting-error').textContent ?? '', /above the ordered length/);
     assert.equal(updated, 0, 'nothing was saved');
+    assert.equal(closed, 0, 'the window stays with its words');
     assert.ok(page.byTestId('techquote-cutting-unsaved'), 'still unsaved');
     assert.equal(page.all('[data-testid="techquote-cutting-saved"]').length, 0);
     answer = () => undefined;
@@ -215,18 +218,54 @@ describe('R13-6 cutting row (one cable)', { skip }, () => {
     await page.unmount();
   });
 
-  it('Cancel asks the grid to close the row; "Show all drum choices" adds the Auto / Manual selection', async () => {
+  it('Cancel asks the grid to close the window; there is no Auto / Manual selection in it', async () => {
     let closed = 0;
     const page = await mount(<TechQuoteCuttingRow {...props({ onRequestClose: () => (closed += 1) })} />);
-    assert.ok(!/Automatic Optimization/.test(page.text()), 'the short layout hides the selection');
-    await page.click(page.byTestId('techquote-cutting-choices'));
-    assert.match(page.text(), /Automatic Optimization/);
-    assert.match(page.text(), /Manual Selection/);
-    assert.match(page.text(), /Suitable drums/);
-    await page.click(page.byTestId('techquote-cutting-choices'));
-    assert.ok(!/Automatic Optimization/.test(page.text()));
+    assert.equal(page.all('[data-testid="techquote-cutting-choices"]').length, 0);
+    assert.ok(!/Automatic Optimization|Manual Selection|Suitable drums/.test(page.text()));
     await page.click(page.byTestId('techquote-cutting-cancel'));
     assert.equal(closed, 1);
+    await page.unmount();
+  });
+
+  const notSaved = '[data-testid="techquote-cutting-not-saved"]';
+
+  it('drums the page suggested say they are not saved; saved drums and a read-only holder get no such line', async () => {
+    const proposed = line({ drumSchedule: null, approvedDrum: { drumCode: 'EWD800', lengthM: 400 } });
+    lines = [proposed];
+    const page = await mount(<TechQuoteCuttingRow {...props({ line: proposed })} />);
+    assert.equal(page.host.querySelector(notSaved)?.textContent, 'These drums are suggested and not saved yet. Done saves them.');
+    await page.click(page.byTestId('techquote-save-cutting'));
+    assert.equal(page.all(notSaved).length, 0, 'saved now');
+    await page.unmount();
+    for (const over of [{ line: line() }, { line: line({ approvedDrum: { drumCode: 'EWD800', lengthM: 500 } }) }, { line: proposed, canEdit: false }]) {
+      const other = await mount(<TechQuoteCuttingRow {...props(over)} />);
+      assert.equal(other.all(notSaved).length, 0);
+      await other.unmount();
+    }
+    // Set by hand, it is the engineer's own unsaved change, not a suggestion.
+    const byHand = await mount(<TechQuoteCuttingRow {...props({ line: proposed })} />);
+    await byHand.type(countInputs(byHand.host)[0], '7');
+    assert.equal(byHand.all(notSaved).length, 0);
+    assert.ok(byHand.byTestId('techquote-cutting-unsaved'));
+    await byHand.unmount();
+  });
+
+  it('Done on saved drums left as they are sends nothing; the line tolerance applied to them is a change and is sent', async () => {
+    const saved = line({ cableTolerancePercent: 2 });
+    lines = [saved];
+    let closed = 0;
+    const page = await mount(<TechQuoteCuttingRow {...props({ line: saved, onRequestClose: () => (closed += 1) })} />);
+    calls.length = 0;
+    await page.click(page.byTestId('techquote-save-cutting'));
+    assert.equal(patches().length, 0, 'drums saved with another tolerance are not rewritten by opening and Done');
+    assert.equal(closed, 1);
+    await page.click(page.button(/Apply line tolerance/));
+    assert.ok(page.byTestId('techquote-cutting-unsaved'));
+    await page.click(page.byTestId('techquote-save-cutting'));
+    assert.equal(patches().length, 1);
+    const sent = (patches()[0].body as { drumSchedule: { rows: Array<{ drumTolerancePercent: number }> } }).drumSchedule.rows;
+    assert.deepEqual(sent.map((r) => r.drumTolerancePercent), [2, 2]);
     await page.unmount();
   });
 
@@ -438,8 +477,7 @@ describe('R13-6 cutting row (one cable)', { skip }, () => {
     lines = [tooShort()];
     const page = await mount(<TechQuoteCuttingRow {...props({ line: tooShort() })} />);
     assert.deepEqual(cutInputs(page.host).map((i) => i.value), ['500']);
-    await page.click(page.byTestId('techquote-cutting-choices'));
-    await page.click(page.button(/Automatic Optimization/));
+    await page.click(page.button(/^Recalculate$/));
     assert.deepEqual(cutInputs(page.host).map((i) => i.value), ['250'], 'the panel worked it out again');
     const required = page.byTestId('techquote-cutting-required');
     await page.type(required, '260');
@@ -546,7 +584,7 @@ describe('R13-6 cable grid: rows, default open, unsaved changes', { skip }, () =
     await page.unmount();
   });
 
-  it('Save in the window sends that cable only', async () => {
+  it('Done in the window sends that cable only, and the window closes', async () => {
     lines = [line(), line({ id: 'l2', lineNumber: 2 })];
     const page = await mount(<Grid unsaved={[]} />);
     await openCutting(page);
@@ -557,7 +595,9 @@ describe('R13-6 cable grid: rows, default open, unsaved changes', { skip }, () =
     await page.click(within(a, 'techquote-save-cutting')!);
     assert.equal(patches().length, 1);
     assert.ok(/\/lines\/l1$/.test(patches()[0].url));
-    assert.ok(within(rowOf(page.host, 'l1'), 'techquote-cutting-saved'), 'cable 1 shows Saved');
+    assert.equal(rowOf(page.host, 'l1'), null, 'the window closes');
+    assert.equal(rowOf(page.host, 'l2'), null, 'and no other one opens');
+    assert.equal(page.all('[data-testid="techquote-discard-message"]').length, 0, 'with nothing to ask about');
     await page.unmount();
   });
 

@@ -13,6 +13,7 @@ import {
   approvedPanelRows,
   blankPanelRow,
   drumRowsSignature,
+  drumToleranceSignature,
   hasCompleteRow,
   hasHalfFilledRow,
   panelEngineering,
@@ -88,7 +89,8 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
   // The automatic choice made as the row opens is a proposal, not an edit: it does not count as unsaved.
   const absorbAutomatic = useRef(false);
   // What the row was started from (or last saved as): the row holds unsaved changes while it differs.
-  const baseline = useRef({ signature: '', required: '' });
+  // `tolerances` is that of the saved drum lines ('' while nothing is saved).
+  const baseline = useRef({ signature: '', required: '', tolerances: '' });
   // R13-14.6: the drum lines filled in from the cable's approved drum; said on screen while the rows are still those.
   const [suggested, setSuggested] = useState<string | null>(null);
   // Why the approved drum was passed over for the required length (the best fit is then chosen as before), or null.
@@ -126,7 +128,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
     awaitingAutomatic.current = canEdit && !approved && !hasCompleteRow(saved);
     absorbAutomatic.current = awaitingAutomatic.current;
     // The suggestion, like the automatic choice made as the row opens, is a proposal and not an edit.
-    baseline.current = { signature: drumRowsSignature(approved ?? saved), required: length };
+    baseline.current = { signature: drumRowsSignature(approved ?? saved), required: length, tolerances: drumToleranceSignature(saved) };
     appliedKey.current = savedCuttingKey(source);
     setError(null);
     setSavedNote(false);
@@ -148,7 +150,10 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedKey]);
 
-  const dirty = canEdit && (drumRowsSignature(rows) !== baseline.current.signature || required.trim() !== baseline.current.required.trim());
+  // The line's tolerance put on the saved drum lines ("Apply line tolerance") changes nothing but their tolerance: still a change to save.
+  const tolerancesChanged =
+    baseline.current.tolerances !== '' && drumRowsSignature(rows) === baseline.current.signature && drumToleranceSignature(rows) !== baseline.current.tolerances;
+  const dirty = canEdit && (drumRowsSignature(rows) !== baseline.current.signature || required.trim() !== baseline.current.required.trim() || tolerancesChanged);
   dirtyRef.current = dirty;
   useEffect(() => {
     reportRef.current.report(reportRef.current.lineId, dirty);
@@ -277,7 +282,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       return;
     }
     if (awaitingAutomatic.current && !hasCompleteRow(rowsRef.current) && engineering.diameterMm > 0 && engineering.weightKgPerKm > 0) {
-      setError('The drums are still being chosen automatically. Press Save again in a moment, or set a drum by hand.');
+      setError('The drums are still being chosen automatically. Press Done again in a moment, or set a drum by hand.');
       return;
     }
     const problem = panelRowsProblem(rowsRef.current);
@@ -291,7 +296,7 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       const drumSchedule = scheduleFromPanelRows(rowsRef.current, tolerance, automaticSignature.current);
       const next = await quotationFlowApi.updateLine(token, inquiryId, line.id, drumSchedule ? { drumSchedule, requestedLengthMeters: length } : { requestedLengthMeters: length });
       // What was just saved is the new starting point: the row stays open and holds nothing unsaved.
-      baseline.current = { signature: drumRowsSignature(rowsRef.current), required: String(length) };
+      baseline.current = { signature: drumRowsSignature(rowsRef.current), required: String(length), tolerances: drumToleranceSignature(rowsRef.current) };
       followsOffer.current = false;
       const savedLine = next.lines.find((l) => l.id === line.id);
       if (savedLine) appliedKey.current = savedCuttingKey(savedLine);
@@ -320,8 +325,9 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       return;
     }
     const nothingNew =
-      `${drumRowsSignature(rowsRef.current)}#${positive(requiredRef.current) ?? ''}` === appliedKey.current ||
-      (!dirtyRef.current && !awaitingAutomatic.current && !hasCompleteRow(rowsRef.current));
+      !dirtyRef.current &&
+      (`${drumRowsSignature(rowsRef.current)}#${positive(requiredRef.current) ?? ''}` === appliedKey.current ||
+        (!awaitingAutomatic.current && !hasCompleteRow(rowsRef.current)));
     if (nothingNew) {
       onRequestClose();
       return;
@@ -342,6 +348,14 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
   };
 
   const frozen = !canEdit || busy || lineBusy;
+  // Drums on screen that the page chose and nobody saved: nothing is on the line until Done.
+  const onScreen = drumRowsSignature(rows);
+  const unsavedSuggestion =
+    canEdit &&
+    !savedNote &&
+    !hasCompleteRow(panelRowsFromLine(line)) &&
+    hasCompleteRow(rows) &&
+    [baseline.current.signature, suggested, automaticSignature.current, bestFit.current].includes(onScreen);
 
   return (
     <section
@@ -481,6 +495,12 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
       {error && (
         <p className="border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-800" role="alert" data-testid="techquote-cutting-error">
           {error}
+        </p>
+      )}
+
+      {unsavedSuggestion && (
+        <p className="border border-line bg-brand-surface px-3 py-2 text-[12px] font-semibold text-brand-700" role="status" data-testid="techquote-cutting-not-saved">
+          These drums are suggested and not saved yet. Done saves them.
         </p>
       )}
 
