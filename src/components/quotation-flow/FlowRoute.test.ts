@@ -51,6 +51,14 @@ describe('the step line of a quotation', () => {
     assert.match(got[3], /^Sales\/now\/since 23 Dec, 10:00$/);
   });
 
+  it('Costing gives it back after other rounds: one Sales step, and the round the Technical Office is in', () => {
+    const at = (d: number) => `2026-12-${d}T08:00:00Z`;
+    const events = [event('TECHNICAL_OFFICE', at(13)), event('SALES', at(14)), event('TECHNICAL_OFFICE', at(15)), event('COSTING', at(20)), event('TECHNICAL_OFFICE', at(21))];
+    const got = line(flow({ stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', versions: [version(1, at(10))], events }));
+    assert.deepEqual(got.map((s) => s.split('/').slice(0, 2).join('/')), ['Sales/done', 'Costing/done', 'Technical Office/now', 'Costing/todo', 'Sales/todo']);
+    assert.match(got[2], /round 3$/);
+  });
+
   it('without recorded steps the stage alone draws the line, with no invented dates', () => {
     assert.deepEqual(line(flow({ versions: [] })), ['Sales/done', 'Technical Office/done', 'Costing/done', 'Sales/now']);
     assert.deepEqual(line(flow({ versions: [], stage: 'COSTING' })), ['Sales/done', 'Technical Office/done', 'Costing/now', 'Sales/todo']);

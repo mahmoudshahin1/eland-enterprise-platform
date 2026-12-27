@@ -79,6 +79,9 @@ function folded(stays: Stay[], stillAhead: number): Stay[] {
     byDepartment.delete(stay.department);
     byDepartment.set(stay.department, before ? { ...stay, ms: before.ms + stay.ms, visits: before.visits + 1 } : stay);
   }
+  const [second, ...others] = [...byDepartment.values()];
+  // Sales first and again right after it (its rounds between the others are folded away) is one step, not two.
+  if (second?.department === first.department && others.length) return [{ ...first, ms: first.ms + second.ms, visits: first.visits + second.visits }, ...others];
   return [first, ...byDepartment.values()];
 }
 
@@ -118,7 +121,7 @@ export function flowRouteSteps(flow: FlowRouteInput, now: Date = new Date()): St
       items.push({
         title: stay.department,
         state: isNow ? 'now' : 'done',
-        note: isNow ? nowNote(stay.at) : `${day(stay.at)} · ${formatWorkingDuration(stay.ms)}${stay.visits > 1 ? ` in ${stay.visits} rounds` : ''}`,
+        note: isNow ? [nowNote(stay.at), stay.visits > 1 && stay.department !== SALES ? `round ${stay.visits}` : null].filter(Boolean).join(' · ') : `${day(stay.at)} · ${formatWorkingDuration(stay.ms)}${stay.visits > 1 ? ` in ${stay.visits} rounds` : ''}`,
       });
     });
   } else {
