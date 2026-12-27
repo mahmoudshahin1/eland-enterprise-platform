@@ -69,7 +69,9 @@ export const ToFlowFilters: React.FC<{
   /** With `extended.rowFields`: the list card's title, and the list itself (drawn under the filter chips). */
   heading?: React.ReactNode;
   children?: React.ReactNode;
-}> = ({ value, onChange, showPriority = true, trailing, inline, extended, startOpen = false, heading, children }) => {
+  /** With `extended.rowFields`: the filters in a card of their own with their names above them (a list a link filtered). */
+  labelled?: boolean;
+}> = ({ value, onChange, showPriority = true, trailing, inline, extended, startOpen = false, heading, children, labelled }) => {
   const [text, setText] = useState({ search: value.search, customer: value.customer || '', refNo: value.refNo || '' });
   const [open, setOpen] = useState(startOpen);
   useEffect(() => setText({ search: value.search, customer: value.customer || '', refNo: value.refNo || '' }), [value.search, value.customer, value.refNo]);
@@ -238,6 +240,26 @@ export const ToFlowFilters: React.FC<{
   const sliders = <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />;
 
   // The manager's Incoming page: a "More filters" card above the list card, whose top holds the filter chips.
+  const filterForm = (
+    // The order of the design: Status, Due, Region, Engineer, then the Sales / VIP switch.
+            <form className={`eq-filterbar flex flex-wrap gap-2 [&>[role=group]]:order-1 ${labelled ? 'items-end [&_label>span]:not-sr-only [&_label>span]:mb-1 [&_label>span]:block [&_label>svg]:top-auto [&_label>svg]:bottom-2.5 [&_label>svg]:translate-y-0' : 'items-center'}`} role="search" onSubmit={submit} data-testid="to-filters">
+              {searchBox}
+              {inline}
+              {regionInRow}
+              {engineerSelect}
+              <div className="order-2 ml-auto flex items-center gap-2">
+                <button type="submit" className="eq-btn2">
+                  <Search className="h-3.5 w-3.5" aria-hidden /> Search
+                </button>
+                {clearButton || (
+                  <button type="button" className="eq-btn2" onClick={clear}>
+                    Clear
+                  </button>
+                )}
+                {trailing}
+              </div>
+            </form>
+  );
   if (rowFields) {
     return (
       <>
@@ -255,27 +277,11 @@ export const ToFlowFilters: React.FC<{
             </form>
           )}
         </section>
+        {labelled && <section className="eq-panel px-5 py-4">{filterForm}</section>}
         <section className="eq-panel p-0" aria-label="Incoming quotations and requests">
           <div className="space-y-3 px-4 pt-4">
             {heading}
-            {/* The order of the design: Status, Due, Region, Engineer, then the Sales / VIP switch. */}
-            <form className="eq-filterbar flex flex-wrap items-center gap-2 [&>[role=group]]:order-1" role="search" onSubmit={submit} data-testid="to-filters">
-              {searchBox}
-              {inline}
-              {regionInRow}
-              {engineerSelect}
-              <div className="order-2 ml-auto flex items-center gap-2">
-                <button type="submit" className="eq-btn2">
-                  <Search className="h-3.5 w-3.5" aria-hidden /> Search
-                </button>
-                {clearButton || (
-                  <button type="button" className="eq-btn2" onClick={clear}>
-                    Clear
-                  </button>
-                )}
-                {trailing}
-              </div>
-            </form>
+            {!labelled && filterForm}
           </div>
           {children}
         </section>

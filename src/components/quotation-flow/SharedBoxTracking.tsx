@@ -80,7 +80,7 @@ const NO_FILTERS: SharedBoxFilters = { classification: '', status: '', owningDep
  * R13-3, rule 4: the Shared Box (everything the Technical Office owns, taken or not) and Tracking (every quotation that
  * went to the Technical Office, wherever it is now). A row someone else owns opens read-only with its banner.
  */
-export const SharedBoxTracking: React.FC = () => {
+export const SharedBoxTracking: React.FC<{ unfolded?: boolean }> = ({ unfolded }) => {
   const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -114,7 +114,7 @@ export const SharedBoxTracking: React.FC = () => {
   const rows = list.data?.rows ?? [];
 
   // Under the manager's Incoming list it is folded, as drawn; a link that asks for something in it opens it.
-  const folds = Boolean(flowRolesOf(currentUser).technicalOfficeManager);
+  const folds = !unfolded && Boolean(flowRolesOf(currentUser).technicalOfficeManager);
   const body = (
     <>
       <div className="eq-tabs flex gap-1 border-b border-line" role="tablist">
@@ -250,7 +250,10 @@ export const SharedBoxTracking: React.FC = () => {
             <span className="block text-[13px] text-muted">Everything the Technical Office owns, and every quotation that went to it</span>
           </span>
         </summary>
-        <div className="space-y-3 border-t border-line p-4">{body}</div>
+        <div className="space-y-3 border-t border-line p-4">
+          <button type="button" className="eq-btn2" onClick={() => navigate('/internal/technical-office?tab=incoming&page=shared-box')}>Open on its own page</button>
+          {body}
+        </div>
       </details>
     );
   }

@@ -91,6 +91,7 @@ export const TechnicalOfficeIncomingPage: React.FC<{ headerActions?: React.React
 
       <PageHeader
         className="mb-0"
+        breadcrumbs={received || holder || sentBefore ? [{ label: 'Home', onClick: () => navigate('/internal') }, { label: 'Incoming', onClick: () => navigate('/internal/technical-office?tab=incoming') }, { label: received ? RECEIVED_TITLE[received] : 'Filtered by the dashboard' }] : undefined}
         title="Incoming"
         description="Sales quotations and VIP requests that came to the office"
         actions={
@@ -115,6 +116,7 @@ export const TechnicalOfficeIncomingPage: React.FC<{ headerActions?: React.React
       )}
 
       <ToFlowFilters
+        labelled={Boolean(received || holder || sentBefore)}
         value={filter}
         onChange={setFilter}
         extended={{

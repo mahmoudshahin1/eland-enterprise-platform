@@ -144,3 +144,10 @@ export const WorkRowLine: React.FC<{ row: DashboardWorkRow; onOpen: (inquiryId: 
     {children}
   </li>
 );
+
+/** The new looks' scope, for a part of them shown on another page. */
+export const LookScope: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <PilotProvider enabled>
+    <div className="dash-look">{children}</div>
+  </PilotProvider>
+);

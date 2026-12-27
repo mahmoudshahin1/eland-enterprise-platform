@@ -12,6 +12,7 @@ import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQu
 import { TechnicalOfficeManagerDashboard } from '../quotation-flow/TechnicalOfficeManagerDashboard';
 import { TechnicalOfficeIncomingPage } from '../quotation-flow/TechnicalOfficeIncomingPage';
 import { SharedBoxTracking } from '../quotation-flow/SharedBoxTracking';
+import { SharedBoxPage } from '../quotation-flow/SharedBoxPage';
 import { managerLegacyLink, overviewLinkAccess } from '../dashboard/dashboardLinks';
 import { flowActorRoles } from '../../domain/quotationFlow';
 import {
@@ -91,6 +92,9 @@ export const TechnicalOffice: React.FC = () => {
   // R5: the manager's Dashboard (and its follow-up pages) is on his home page.
   const managerHome = technicalOfficeManagerHomeRedirect(searchParams.toString(), viewer);
   if (managerHome) return <Navigate to={managerHome} replace />;
+
+  // Shared Box and Tracking on a page of its own, for whoever may open Incoming or the box.
+  if (searchParams.get('page') === 'shared-box' && (can('incoming') || can('quotations'))) return <SharedBoxPage />;
 
   const selectTab = (next: V3Tab) => {
     const page = technicalOfficeTabPage(next);
