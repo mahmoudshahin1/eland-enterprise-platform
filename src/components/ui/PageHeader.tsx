@@ -28,7 +28,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   align = 'end',
 }) => (
   <div
-    className={`flex flex-wrap ${align === 'center' ? 'items-center' : 'items-end'} justify-between gap-3 ${/\bmb-/.test(className) ? '' : 'mb-4'} ${className}`}
+    className={`flex flex-wrap ${align === 'center' ? 'items-center' : 'items-end'} justify-between gap-3 ${/\bmb-/.test(className) ? '' : 'mb-4'} ${className.replace(/(^|\s)mb-0(?=\s|$)/, '')}`}
   >
     <div className="min-w-0">
       {breadcrumbs && breadcrumbs.length > 0 && (
