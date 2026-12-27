@@ -130,7 +130,7 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
   const adders = (
     <>
       {canEdit && addingCable && (
-        <Modal open onClose={() => setAddingCable(false)} title="Add or build a cable" widthClassName="max-w-5xl" keepOnOutsidePress>
+        <Modal open onClose={() => setAddingCable(false)} title="Add or build a cable" widthClassName="max-w-[1180px]" keepOnOutsidePress>
         <TechQuoteAddCable
           inWindow
           token={token}

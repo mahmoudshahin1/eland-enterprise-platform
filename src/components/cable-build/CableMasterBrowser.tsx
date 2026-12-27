@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Check, Search } from 'lucide-react';
+import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
 import { cableLibraryApi, type BrowseCable } from '../../services/cableLibraryApiService';
 import { flowErrorMessage } from '../../services/quotationFlowApiService';
 import { paramPairs } from './cableBuildFormat';
@@ -43,11 +44,11 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
 
   return (
     <div className="space-y-2" data-testid="cable-master-browser">
-      <label className="flex items-center gap-2 border border-line px-2 py-1.5 focus-within:border-brand-500">
-        <Search className="h-4 w-4 text-slate-400" aria-hidden />
+      <label className="flex max-w-[340px] items-center gap-2 rounded-btn border border-transparent bg-brand-50 px-4 py-2 focus-within:border-brand-500">
+        <Search className="h-4 w-4 text-muted" aria-hidden />
         <input
           type="search"
-          className="w-full text-[13px] outline-none"
+          className="w-full bg-transparent text-[14px] outline-none"
           placeholder="Filter by material number, item code or description"
           aria-label="Filter cables"
           value={q}
@@ -58,8 +59,8 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
         />
       </label>
       {error && <p className="text-[12px] text-red-700" role="alert">{error}</p>}
-      <div className="max-h-72 overflow-auto border border-line">
-        <table className="eq-table w-full text-[12px]">
+      <div className="max-h-[420px] overflow-auto">
+        <table className="eq-table w-full text-[13px]">
           <thead>
             <tr>
               <th className="text-left">Material</th>
@@ -74,12 +75,18 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
               const isChosen = chosen === c.materialNumber;
               return (
                 <tr key={c.materialNumber} className={isChosen ? 'bg-brand-surface' : undefined} data-testid="cable-master-row">
-                  <td className="font-semibold text-ink">{c.materialNumber}</td>
+                  <td className="font-bold text-ink">
+                    <span className="flex items-center gap-3">
+                      <TechQuoteCableSection line={{ description: c.description, cores: null, conductorMaterial: null, voltage: null }} />
+                      {c.materialNumber}
+                    </span>
+                  </td>
                   <td>{c.itemCode}</td>
                   <td className="min-w-[200px]">{c.description}</td>
                   <td className="text-slate-600">{paramPairs(c.params).slice(0, 6).map(([k, v]) => `${k} ${v}`).join(' · ')}</td>
                   <td className="text-right">
-                    <button type="button" className="eq-btn2" aria-pressed={isChosen} onClick={() => onChoose(isChosen ? null : c)}>
+                    <button type="button" className={isChosen ? 'eq-btn inline-flex items-center gap-1' : 'eq-btn2 !border-transparent !bg-tint'} aria-pressed={isChosen} onClick={() => onChoose(isChosen ? null : c)}>
+                      {isChosen && <Check className="h-4 w-4" aria-hidden />}
                       {isChosen ? 'Chosen' : 'Choose'}
                     </button>
                   </td>

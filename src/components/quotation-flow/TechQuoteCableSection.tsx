@@ -32,7 +32,7 @@ export function sectionShape(line: Pick<TechnicalLine, 'description' | 'cores' |
 }
 
 /** The cable's cross-section, drawn from its own data as the design draws it. */
-export const TechQuoteCableSection: React.FC<{ line: TechnicalLine; size?: number }> = ({ line, size = 38 }) => {
+export const TechQuoteCableSection: React.FC<{ line: Parameters<typeof sectionShape>[0]; size?: number }> = ({ line, size = 38 }) => {
   const x = sectionShape(line);
   const dots: React.ReactNode[] = [];
   const c = (cx: number, cy: number, r: number, fill: string) => dots.push(<circle key={dots.length} cx={cx.toFixed(1)} cy={cy.toFixed(1)} r={r.toFixed(1)} fill={fill} />);
