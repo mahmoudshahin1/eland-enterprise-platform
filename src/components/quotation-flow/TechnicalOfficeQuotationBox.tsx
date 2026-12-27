@@ -2,7 +2,7 @@ import React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { flowRolesOf } from './ToFlowModel';
-import { EngineerQuotationBox } from './EngineerQuotationBox';
+import { EngineerQuotationBox, type EngineerBoxPage } from './EngineerQuotationBox';
 import { TechnicalOfficeIncomingPage } from './TechnicalOfficeIncomingPage';
 import { TeamFollowUpPage } from '../dashboard/TeamFollowUpPage';
 import { SharedBoxTracking } from './SharedBoxTracking';
@@ -15,7 +15,7 @@ export { BOX_REFRESH_MS, boxColumns } from './EngineerQuotationBox';
  * should the tab still open for him, it shows Incoming. An engineer sees the engineer box with their own work at a
  * glance (items 15, 17). `?follow=me` opens the engineer's own follow-up page (item 32), `?follow=team` a Section Head's own team.
  */
-export const TechnicalOfficeQuotationBox: React.FC = () => {
+export const TechnicalOfficeQuotationBox: React.FC<{ page?: EngineerBoxPage }> = ({ page }) => {
   const { currentUser, jwtToken } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const roles = flowRolesOf(currentUser);
@@ -46,6 +46,7 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
     <EngineerQuotationBox
       onOpenFollowUp={() => setFollow('me')}
       onOpenTeam={() => setFollow('team')}
+      page={page}
       waiting={<FlowCountersPanel token={jwtToken || ''} audience="TECHNICAL_OFFICE" />}
       shared={<SharedBoxTracking />}
     />

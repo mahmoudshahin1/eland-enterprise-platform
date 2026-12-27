@@ -7,7 +7,7 @@ import { formatWorkingDays } from '../../utils/plainCounts';
 /** Urgent stands out in the brand orange; Normal stays quiet. */
 export const PriorityBadge: React.FC<{ priority: QuotationPriority }> = ({ priority }) =>
   priority === 'URGENT' ? (
-    <span className="inline-flex items-center rounded-chip bg-returned-tint px-[9px] py-0.5 text-[12px] font-semibold text-returned">Urgent</span>
+    <Badge tone="approved">Urgent</Badge>
   ) : (
     <Badge>Normal</Badge>
   );
@@ -113,7 +113,7 @@ export const Pager: React.FC<{ page: number; pageSize: number; total: number; on
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-[18px] py-3 text-[13px] text-muted">
       <span className="tabular-nums">
-        {total === 0 ? 'No quotations' : `${(page - 1) * pageSize + 1}–${Math.min(total, page * pageSize)} of ${total}`}
+        {total === 0 ? 'No quotations' : `${(page - 1) * pageSize + 1} to ${Math.min(total, page * pageSize)} of ${total}`}
         {pages < all && <span className="ml-2 text-[12px] text-warning-700" data-testid="pager-narrow">Showing the first {pages} pages: narrow the filter to see the rest.</span>}
       </span>
       <div className="flex gap-2">
