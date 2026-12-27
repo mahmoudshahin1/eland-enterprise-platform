@@ -39,7 +39,7 @@ export const AssignTable: React.FC<{
 }> = ({ rows, loading, emptyText, renderActions, onOpen, page }) => (
   <div data-testid="assign-table">
     <div className="overflow-x-auto px-3 pb-2.5">
-      <table className="eq-table eq-table-rows eq-wrap-narrow w-full">
+      <table className="eq-table eq-table-rows eq-wrap-narrow eq-stack-phone w-full">
         <caption className="sr-only">Sales quotations and VIP requests</caption>
         <thead>
           <tr>
@@ -78,7 +78,7 @@ export const AssignTable: React.FC<{
                   if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(row);
                 }}
               >
-                <td className="whitespace-nowrap">
+                <td data-label="Type" className="whitespace-nowrap">
                   <TypeBadge kind={row.kind} />
                   {row.priority === 'URGENT' && (
                     <span className="mt-1 block">
@@ -86,7 +86,7 @@ export const AssignTable: React.FC<{
                     </span>
                   )}
                 </td>
-                <td className="whitespace-nowrap">
+                <td data-label="Number" className="whitespace-nowrap">
                   <span className={`eq-row-no font-semibold ${['late', 'near'].includes(incomingTone(row)) ? '' : 'text-brand-500'}`}>
                     {row.number}
                     {row.versionNo != null && ` V${row.versionNo}`}
@@ -94,13 +94,13 @@ export const AssignTable: React.FC<{
                   {row.isUpdate && <span className="block text-[12px] text-muted">Update</span>}
                   {row.kind === 'VIP' && row.requestNumbers.length > 0 && <span className="block text-[12px] text-muted">{row.requestNumbers.join(', ')}</span>}
                 </td>
-                <td title={row.cables.join('; ') || undefined}>
+                <td data-label="Customer / project" title={row.cables.join('; ') || undefined}>
                   <span className="block text-ink">{row.customerName || '—'}</span>
                   <span className="block text-[12px] text-muted">
                     {[row.projectName, row.marketRegion ? REGION_LABEL[row.marketRegion] : null].filter(Boolean).join(' · ')}
                   </span>
                 </td>
-                <td className="text-right tabular-nums">
+                <td data-label="Cables" className="text-right tabular-nums">
                   {row.cableCount}
                   {row.attachmentCount > 0 && (
                     <span className="block text-[12px] text-muted">
@@ -108,20 +108,20 @@ export const AssignTable: React.FC<{
                     </span>
                   )}
                 </td>
-                <td>
+                <td data-label="Sent by">
                   <span className="block">{row.sentByName || '—'}</span>
                   <span className="block whitespace-nowrap text-[12px] text-muted">{shortDate(row.sentAt)}</span>
                 </td>
-                <td className="whitespace-nowrap">
+                <td data-label="Timer" className="whitespace-nowrap">
                   <Badge tone={TIMER_BADGE[row.timer.tone] ?? 'neutral'}>{row.timer.label}</Badge>
                 </td>
-                <td className="whitespace-nowrap">
+                <td data-label="Status" className="whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
                     <Badge tone={row.statusLabel === 'On hold' ? 'near' : 'info'}>{row.statusLabel}</Badge>
                     <LateBadge late={row.late} lateDepartment={row.lateDepartment} />
                   </span>
                 </td>
-                <td>
+                <td data-label="Engineer">
                   {row.assigneeName ? (
                     <span className="inline-flex items-center gap-2 whitespace-nowrap">
                       <span className="grid h-8 w-8 place-items-center rounded-full bg-tint text-[12px] font-semibold text-brand-500" aria-hidden>
@@ -133,7 +133,7 @@ export const AssignTable: React.FC<{
                     <span className="text-muted">Nobody yet</span>
                   )}
                 </td>
-                <td className="text-right" data-row-click="ignore">
+                <td data-label="Actions" className="text-right" data-row-click="ignore">
                   {renderActions(row)}
                 </td>
               </tr>

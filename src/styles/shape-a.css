@@ -342,3 +342,24 @@
 }
 /* The Shared Box figures, at the height of the design's. */
 [data-testid="shared-box-tracking"] .eq-stat, [data-testid="shared-box-page"] .eq-stat { min-height: 118px; align-content: center; }
+
+/* Phones, as the design draws them: figure cards two to a row, the picture above the name, line-icon tiles left out. */
+@media (max-width: 639px) {
+  :has(> .eq-stat) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .eq-stat { grid-template-columns: minmax(0, 1fr); align-content: start; padding: 14px 12px; }
+  .eq-stat > span:first-child { grid-row: auto; justify-self: start; }
+  .eq-stat > span:has(.eq-stat-icon, .eq-icotile), .eq-stat > .eq-stat-icon { display: none; }
+  [data-testid="state-cards"] > [data-tone="late"]:first-child { grid-column: 1 / -1; }
+
+  /* A quotation row: the time stays beside the name and the button sits under it, as wide as its words. */
+  [data-ui-pilot] .dash-look li.eq-row.eq-mine.dl-row-stack { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; }
+  [data-ui-pilot] .dash-look li.eq-row.eq-mine.dl-row-stack > :is(.eq-btn2, .dl-btn) { grid-column: 1 / -1; justify-self: start; }
+
+  /* A list as cards: each row a card of "name: value" lines. */
+  table.eq-stack-phone, .eq-stack-phone tbody, .eq-stack-phone tr, .eq-stack-phone td { display: block; width: 100%; }
+  .eq-stack-phone thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .eq-stack-phone tbody tr { margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--row-edge, var(--color-line)); border-left: 4px solid var(--row-colour, var(--color-brand-500)); border-radius: 12px; background: var(--row-tint, #ffffff); }
+  .eq-stack-phone tbody tr td { border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+  .eq-stack-phone td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 3px; border: 0; background: transparent; text-align: end; max-width: none !important; }
+  .eq-stack-phone td[data-label]::before { content: attr(data-label); color: var(--color-muted); text-align: start; }
+}

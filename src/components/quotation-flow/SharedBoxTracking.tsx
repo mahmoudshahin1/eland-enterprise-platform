@@ -112,18 +112,28 @@ export const SharedBoxTracking: React.FC<{ unfolded?: boolean }> = ({ unfolded }
 
   const set = <K extends keyof SharedBoxFilters>(name: K, value: SharedBoxFilters[K]) => setFilters((f) => ({ ...f, [name]: value }));
   const rows = list.data?.rows ?? [];
+  // The other tab's count, so both carry one (its first row is all that is read).
+  const otherView: SharedBoxView = view === 'shared' ? 'tracking' : 'shared';
+  const other = useFlowPage(
+    (page) => quotationFlowApi.technicalOfficeList(token, { ...sharedBoxQuery(otherView, NO_FILTERS), page, pageSize: 1 }),
+    [otherView, token]
+  );
+  const countOf = (id: SharedBoxView) => (id === view ? list.data?.total : other.data?.total);
 
   // Under the manager's Incoming list it is folded, as drawn; a link that asks for something in it opens it.
   const folds = !unfolded && Boolean(flowRolesOf(currentUser).technicalOfficeManager);
+  const tabs = (
+    <div className="eq-tabs flex gap-1 border-b border-line" role="tablist">
+      {([['shared', 'Shared Box'], ['tracking', 'Tracking']] as const).map(([id, label]) => (
+        <button key={id} type="button" role="tab" aria-selected={view === id} className={`data-[count]:after:ml-1.5 data-[count]:after:rounded-chip data-[count]:after:bg-brand-50 data-[count]:after:px-2 data-[count]:after:text-[12px] data-[count]:after:text-ink data-[count]:after:content-[attr(data-count)] ${view === id ? 'is-on' : ''}`} data-count={countOf(id)} onClick={() => { setView(id); if (counted) clearCounted(); }} data-testid={`shared-tab-${id}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
   const body = (
     <>
-      <div className="eq-tabs flex gap-1 border-b border-line" role="tablist">
-        {([['shared', 'Shared Box'], ['tracking', 'Tracking']] as const).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={view === id} className={`data-[count]:after:ml-1.5 data-[count]:after:rounded-chip data-[count]:after:bg-brand-50 data-[count]:after:px-2 data-[count]:after:text-[12px] data-[count]:after:text-ink data-[count]:after:content-[attr(data-count)] ${view === id ? 'is-on' : ''}`} data-count={view === id && list.data ? list.data.total : undefined} onClick={() => { setView(id); if (counted) clearCounted(); }} data-testid={`shared-tab-${id}`}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {!unfolded && tabs}
       {counted && (
         <p className="flex flex-wrap items-center gap-2 border border-line bg-brand-surface px-3 py-2 text-[13px] text-ink" data-testid="tracking-state-filter">
           <span>
@@ -189,7 +199,7 @@ export const SharedBoxTracking: React.FC<{ unfolded?: boolean }> = ({ unfolded }
       </div>
       {list.error && <ErrorState title="The list could not be loaded" message={list.error} />}
       <div className="overflow-x-auto">
-        <table className="eq-table eq-table-rows eq-wrap-narrow w-full" data-testid="shared-box-table">
+        <table className="eq-table eq-table-rows eq-wrap-narrow eq-stack-phone w-full" data-testid="shared-box-table">
           <caption className="sr-only">{view === 'shared' ? 'Shared Box' : 'Tracking'}</caption>
           <thead>
             <tr>
@@ -207,16 +217,16 @@ export const SharedBoxTracking: React.FC<{ unfolded?: boolean }> = ({ unfolded }
             )}
             {rows.map((row) => (
               <tr key={row.inquiryId} className="eq-row cursor-pointer" data-tone={row.late ? 'late' : row.toStatus === 'ON_HOLD' ? 'warn' : 'info'} data-late={row.late ? 'true' : undefined} onClick={() => navigate(quotationFlowLinks.technicalOffice(row.inquiryId))} data-testid="shared-box-row">
-                <td className="whitespace-nowrap"><span className={`eq-row-no font-semibold ${row.late ? '' : 'text-brand-500'}`}>{row.inquiryNumber} V{row.versionNo}</span></td>
-                <td>{classificationText(row)}</td>
-                <td className="whitespace-nowrap">
+                <td data-label="Quotation" className="whitespace-nowrap"><span className={`eq-row-no font-semibold ${row.late ? '' : 'text-brand-500'}`}>{row.inquiryNumber} V{row.versionNo}</span></td>
+                <td data-label="Classification">{classificationText(row)}</td>
+                <td data-label="Status" className="whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
                     <Badge tone={row.toStatus === 'ON_HOLD' ? 'near' : 'info'}>{row.toStatusLabel}</Badge>
                     <LateBadge late={row.late} lateDepartment={row.lateDepartment} />
                   </span>
                 </td>
-                <td>{row.owner?.label ?? row.stageLabel}</td>
-                <td>
+                <td data-label="Owning department">{row.owner?.label ?? row.stageLabel}</td>
+                <td data-label="Engineer">
                   {row.engineerName ? (
                     <span className="inline-flex items-center gap-2 whitespace-nowrap">
                       <span className="grid h-8 w-8 place-items-center rounded-full bg-tint text-[12px] font-semibold text-brand-500" aria-hidden>{initials(row.engineerName)}</span>
@@ -224,7 +234,7 @@ export const SharedBoxTracking: React.FC<{ unfolded?: boolean }> = ({ unfolded }
                     </span>
                   ) : 'Unassigned'}
                 </td>
-                <td className="whitespace-nowrap">{timeInStageText(row)}</td>
+                <td data-label="Time in stage" className="whitespace-nowrap">{timeInStageText(row)}</td>
               </tr>
             ))}
           </tbody>
@@ -260,10 +270,18 @@ export const SharedBoxTracking: React.FC<{ unfolded?: boolean }> = ({ unfolded }
       </details>
     );
   }
-  return (
+  const card = (
     <section className={`eq-panel space-y-3 p-4 ${counted ? 'order-first' : ''}`} aria-label="Shared Box and Tracking" data-testid="shared-box-tracking">
       {body}
     </section>
+  );
+  return unfolded ? (
+    <div className="space-y-3">
+      {tabs}
+      {card}
+    </div>
+  ) : (
+    card
   );
 };
 
