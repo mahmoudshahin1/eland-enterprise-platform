@@ -1,4 +1,5 @@
 import React from 'react';
+import { Check } from 'lucide-react';
 import type { ContainerStudyView } from '../../services/quotationFlowApiService';
 import { StateBadge } from './TechQuoteContainerCards';
 import type { ContainerStudyControl } from './useContainerStudy';
@@ -53,8 +54,8 @@ export const TechQuoteContainerSave: React.FC<{ view: ContainerStudyView; contro
       )}
       {canEdit ? (
         <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="eq-btn2 font-semibold" onClick={() => void control.save()} disabled={disabled} data-testid="techquote-container-save-plan">
-            {control.saving ? 'Saving…' : 'Save plan'}
+          <button type="button" className="eq-btn inline-flex items-center gap-1.5" onClick={() => void control.save()} disabled={disabled} data-testid="techquote-container-save-plan">
+            <Check className="h-4 w-4" aria-hidden /> {control.saving ? 'Saving…' : 'Save plan'}
           </button>
           {needsConfirm && <span className="text-[12px] text-slate-600">Confirm the stacking first.</span>}
           {!needsConfirm && needsReason && <span className="text-[12px] text-slate-600">Give the reason for this plan first.</span>}

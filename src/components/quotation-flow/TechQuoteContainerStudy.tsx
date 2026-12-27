@@ -133,6 +133,9 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
                 <span className="text-[12px] text-slate-600">{plan.stacked ? 'Stacked two high (after you confirm it)' : 'One layer'}</span>
               </div>
               <TechQuoteContainerTotals plan={plan} units={view.units} />
+              {/* The design: the view and the tables on the left; the plans, stacking and this plan beside them. */}
+              <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_296px]">
+                <div className="min-w-0 space-y-4">
               <div data-testid="techquote-container-3d">
                 <Suspense fallback={<p className="text-[12px] text-slate-500">Loading the 3D view…</p>}>
                   <VipContainerVisualizer
@@ -144,11 +147,6 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
                 </Suspense>
                 {view.units.some((u) => u.kind === 'PALLET') && <p className="mt-1 text-[12px] text-slate-500">The 3D view shows the drums; the pallets are in the table below.</p>}
               </div>
-              <div className="space-y-2">
-                <h3 className="text-[12px] font-bold text-ink">Plan {control.option?.recommended ? '· the recommended plan is selected' : '· chosen by hand'}</h3>
-                <TechQuoteContainerCards options={view.options} selected={option.key} onSelect={control.choose} />
-              </div>
-              <TechQuoteContainerStacking option={option} control={control} note={view.stackingBasisNote} canEdit={canEdit && view.canEdit} />
               <TechQuoteContainerUnits plan={plan} units={view.units} />
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" className="eq-btn2 font-semibold" onClick={() => setArranging((a) => !a)} aria-pressed={arranging} data-testid="techquote-arrange-open">
@@ -159,7 +157,16 @@ export const TechQuoteContainerStudy: React.FC<TechQuoteContainerStudyProps> = (
               {arranging && (
                 <TechQuoteContainerArrange token={token} inquiryId={inquiryId} view={view} plan={plan} canEdit={canEdit && view.canEdit} adoptView={control.adoptView} onSaved={onSaved} onClose={() => setArranging(false)} />
               )}
+                </div>
+                <aside className="space-y-4">
+              <div className="space-y-2">
+                <h3 className="text-[12px] font-bold text-ink">Plan {control.option?.recommended ? '· the recommended plan is selected' : '· chosen by hand'}</h3>
+                <TechQuoteContainerCards options={view.options} selected={option.key} onSelect={control.choose} />
+              </div>
+              <TechQuoteContainerStacking option={option} control={control} note={view.stackingBasisNote} canEdit={canEdit && view.canEdit} />
               <TechQuoteContainerSave view={view} control={control} canEdit={canEdit && view.canEdit} />
+                </aside>
+              </div>
               {view.history.length > 0 && (
                 <details data-testid="techquote-container-history">
                   <summary className="cursor-pointer text-[12px] font-semibold text-slate-700">Saved plans ({view.history.length}, newest first; they are never changed or deleted)</summary>

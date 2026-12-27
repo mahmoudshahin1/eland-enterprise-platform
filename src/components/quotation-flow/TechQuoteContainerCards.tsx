@@ -30,7 +30,7 @@ const avg = (plan: StudyPlanView, pick: (c: StudyPlanView['containers'][number])
 
 /** The plans on offer: the study's own (mixed) plan and one for each container type that can be planned. */
 export const TechQuoteContainerCards: React.FC<{ options: StudyOptionView[]; selected: string; onSelect: (key: string) => void }> = ({ options, selected, onSelect }) => (
-  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label="Container plan">
+  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-1" role="radiogroup" aria-label="Container plan">
     {options.map((o) => {
       const isSelected = o.key === selected;
       const weight = avg(o.plan, (c) => c.weightLoadPct);

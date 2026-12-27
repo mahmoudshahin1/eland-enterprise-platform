@@ -19,7 +19,9 @@ export const TechQuoteContainerUnits: React.FC<{ plan: StudyPlanView; units: Stu
   const answer = new Map(plan.unitStacking.map((s) => [s.unitId, s]));
   const label = new Map(units.map((u) => [u.id, `${u.label} (line ${u.lineNumber})`]));
   return (
-    <table className="eq-table w-full text-[12px]" data-testid="techquote-container-drums">
+    <div className="overflow-x-auto rounded-panel border border-line bg-white">
+    <h3 className="px-[18px] py-3 text-[15px] font-semibold text-ink">Drums and pallets</h3>
+    <table className="eq-table text-[13px]" data-testid="techquote-container-drums">
       <thead>
         <tr>
           <th className="text-left">Line</th>
@@ -71,5 +73,6 @@ export const TechQuoteContainerUnits: React.FC<{ plan: StudyPlanView; units: Stu
         })}
       </tbody>
     </table>
+    </div>
   );
 };
