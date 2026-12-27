@@ -108,7 +108,7 @@ export const DepartmentHomePanel: React.FC<{ plan: HomePlan; workPath: string }>
           <>
             {plan.workPage && (
               <button type="button" className="eq-btn inline-flex items-center gap-1.5" onClick={() => navigate(workPath)} data-testid="home-open-work">
-                <Inbox className="h-4 w-4" aria-hidden /> {plan.workPage.label}
+                {plan.work === 'costing' && <Inbox className="h-4 w-4" aria-hidden />} {plan.workPage.label}
               </button>
             )}
             <button type="button" className="eq-btn2 inline-flex items-center gap-1.5" onClick={() => void home.refresh()} disabled={home.loading}>
@@ -194,7 +194,8 @@ const WaitingList: React.FC<{
                 <span className="min-w-0 flex-1 basis-[200px]">
                   <RowNumber onClick={() => onOpen(row.inquiryId)}>{row.inquiryNumber}</RowNumber>
                   <span className="block break-words text-[13px] text-muted">
-                    {row.customerName || '—'} · {row.stageLabel}
+                    {row.customerName || '—'}
+                    {department !== 'planning' && ` · ${row.stageLabel}`}
                   </span>
                 </span>
                 {department !== 'planning' && <LateBadge late={row.late} lateDepartment={row.lateDepartment} />}
