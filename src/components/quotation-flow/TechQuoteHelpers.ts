@@ -129,9 +129,12 @@ export function missingTdsNote(progress: TdsProgress, urgentApproved = false): s
   // Issue of an approved Urgent quotation wants an uploaded or approved file, so there the Cable Master sheet does not count.
   const missing = progress.total - progress.done + (urgentApproved ? (progress.sheetOnly ?? 0) : 0);
   if (missing <= 0) return null;
-  const note = `No technical offer (TDS) on ${missing} of ${progress.total} cables. You can release without it.`;
-  // Issue keeps its own rule on an approved Urgent quotation (issueMissingUploadedTds).
-  return urgentApproved ? `${note} Urgent is approved, so Costing must upload it before the offer can be issued.` : note;
+  // With Urgent approved a Cable Master sheet does not count: say what is asked for, so it does not contradict "TDS 3 of 5".
+  if (urgentApproved) {
+    const sheets = progress.sheetOnly ? ' (Cable Master sheets do not count)' : '';
+    return `A TDS uploaded on this quotation is still needed for ${missing} of ${progress.total} cables${sheets}. You can release without it. Urgent is approved, so Costing must upload it before the offer can be issued.`;
+  }
+  return `No technical offer (TDS) on ${missing} of ${progress.total} cables. You can release without it.`;
 }
 
 /** Why Release waits for new cables, or null: only while Administration has quotations wait for the Cable Master. */
