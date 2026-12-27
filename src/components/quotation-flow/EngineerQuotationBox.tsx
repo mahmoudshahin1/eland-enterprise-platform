@@ -46,7 +46,15 @@ export function boxColumns(card: EngineerCard): ToFlowColumn[] {
  * server-paged list. `?card=` opens a card from a link (`?status=` and `?engineer=` preset its filter).
  * Refreshes when the work changes (live), and every 30 seconds while the live channel is down.
  */
-export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void; onOpenTeam?: () => void }> = ({ onOpenFollowUp, onOpenTeam }) => {
+export const EngineerQuotationBox: React.FC<{
+  onOpenFollowUp?: () => void;
+  onOpenTeam?: () => void;
+  /** The "Waiting on the office" counters beside the list. */
+  waiting?: React.ReactNode;
+  /** The Shared Box and Tracking, the last tab of the row. */
+  shared?: React.ReactNode;
+}> = ({ onOpenFollowUp, onOpenTeam, waiting, shared }) => {
+  const [sharedOpen, setSharedOpen] = useState(false);
   const { jwtToken, currentUser } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -67,7 +75,14 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void; onOpe
   const actions = useFlowRowActions(token, refreshAll);
   const open = (row: FlowListRow) => navigate(quotationFlowLinks.technicalOffice(row.inquiryId));
   const s: EngineerDashboard | null = stats.data;
-  const pick = (next: EngineerCard) => ({ selected: card === next, onViewAll: () => setCard(next), viewAllLabel: 'Show' });
+  const show = (next: EngineerCard) => {
+    setSharedOpen(false);
+    setCard(next);
+  };
+  const pick = (next: EngineerCard) => ({ selected: !sharedOpen && card === next, onViewAll: () => show(next), viewAllLabel: 'Show' });
+  const tabs: Array<[EngineerCard, number | undefined]> = [
+    ['inBox', s?.inBox], ['myWork', s?.myWork], ['onHold', s?.onHold], ['nearLimit', s?.mineNearLimit], ['late', s?.late], ['doneToday', s?.doneToday],
+  ];
   const openAttention = (target: EngineerAttentionTarget) => {
     if ('page' in target) return navigate(target.page === 'cables' ? CABLE_QUEUE_LINK : VIP_CABLES_PATH);
     setCard(target.card);
@@ -82,17 +97,23 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void; onOpe
 
       <EngineerBoxCards stats={s} cardProps={pick} />
 
-      {s && (
-        <EngineerAtAGlance
-          stats={s}
-          onOpenOldest={(inquiryId) => navigate(quotationFlowLinks.technicalOffice(inquiryId))}
-          onOpenVip={() => navigate(VIP_CABLES_PATH)}
-          onOpenFollowUp={onOpenFollowUp}
-          onOpenTeam={onOpenTeam}
-        />
-      )}
-
-      <section className="eq-panel p-0" aria-label={view.label}>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="min-w-0 space-y-4">
+      <div className="flex flex-wrap gap-x-5 border-b border-line" role="group" aria-label="Lists">
+        {tabs.map(([key, n]) => (
+          <button key={key} type="button" aria-pressed={!sharedOpen && card === key} onClick={() => show(key)} className={`-mb-px border-b-2 px-1 py-2 text-[13px] font-semibold ${!sharedOpen && card === key ? 'border-brand-500 text-brand-500' : 'border-transparent text-muted hover:text-brand-500'}`}>
+            {engineerCardView(key).label}
+            {n !== undefined && <span className="ml-1.5 rounded-chip bg-tint px-1.5 text-[12px] tabular-nums text-brand-500">{n}</span>}
+          </button>
+        ))}
+        {shared && (
+          <button type="button" aria-pressed={sharedOpen} onClick={() => setSharedOpen(true)} className={`-mb-px border-b-2 px-1 py-2 text-[13px] font-semibold ${sharedOpen ? 'border-brand-500 text-brand-500' : 'border-transparent text-muted hover:text-brand-500'}`}>
+            Shared Box and Tracking
+          </button>
+        )}
+      </div>
+      {sharedOpen && shared}
+      <section className="eq-panel p-0" aria-label={view.label} hidden={sharedOpen}>
         <div className="space-y-2 border-b border-line px-4 py-3">
           <h2 className="eq-h2" data-testid="to-box-title">
             {view.label}
@@ -114,6 +135,7 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void; onOpe
           <p className="border-b border-line bg-amber-50 px-4 py-2 text-[12px] text-amber-900">Many quotations matched. Add a date or region filter to be sure every one is listed.</p>
         )}
         <ToFlowTable
+          merged
           testId={`to-${card}-table`}
           caption={view.label}
           columns={boxColumns(card)}
@@ -126,6 +148,26 @@ export const EngineerQuotationBox: React.FC<{ onOpenFollowUp?: () => void; onOpe
           page={list.data ? { page: list.page, pageSize: list.data.pageSize, total: list.data.total, onPage: list.goTo } : undefined}
         />
       </section>
+      </div>
+      <aside className="min-w-0 space-y-4" aria-label="My work at a glance and the office">
+        {s && (
+          <EngineerAtAGlance
+            stacked
+            stats={s}
+            onOpenOldest={(inquiryId) => navigate(quotationFlowLinks.technicalOffice(inquiryId))}
+            onOpenVip={() => navigate(VIP_CABLES_PATH)}
+            onOpenFollowUp={onOpenFollowUp}
+            onOpenTeam={onOpenTeam}
+          />
+        )}
+        {waiting && (
+          <section className="eq-panel space-y-2 px-4 py-3 [&_[data-testid=flow-counters]]:!grid-cols-1 [&_[data-testid=flow-counters]>button]:!flex-row-reverse [&_[data-testid=flow-counters]>button]:!justify-between [&_[data-testid=flow-counters]>button]:!border-0 [&_[data-testid=flow-counters]>button]:!px-0 [&_[data-testid=flow-counters]>button]:!py-1 [&_[data-testid=flow-counters]>button]:!shadow-none [&_[data-testid=flow-counters]_span:first-child]:!text-[13px]">
+            <h3 className="eq-h2">Waiting on the office</h3>
+            {waiting}
+          </section>
+        )}
+      </aside>
+      </div>
 
       {actions.dialog && (
         <FlowActionDialog token={token} inquiryId={actions.dialog.row.inquiryId} action={actions.dialog.action} marketRegion={actions.dialog.row.marketRegion} holderUserId={actions.dialog.row.holderUserId} onClose={actions.closeDialog} onDone={(a: FlowAction) => void actions.dialogDone(a)} />

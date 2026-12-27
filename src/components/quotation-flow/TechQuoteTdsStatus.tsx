@@ -6,7 +6,7 @@ import React from 'react';
 import { cairoDateTime } from '../../domain/cairoDateTime';
 import type { TechnicalLine } from '../../services/quotationFlowApiService';
 
-const OK_BADGE = 'inline-flex items-center border border-green-600 px-1.5 py-0.5 text-[12px] font-semibold text-green-700';
+const OK_BADGE = 'inline-flex items-center rounded-chip bg-success-50 px-2.5 py-0.5 text-[12px] font-semibold text-success-600';
 
 export const TechQuoteTdsStatus: React.FC<{ line: TechnicalLine; onOpenApproved?: (line: TechnicalLine) => void }> = ({ line, onOpenApproved }) => {
   const { technicalOffer: upload, approvedTds: approved, approvedTdsNote: note } = line;
@@ -38,7 +38,7 @@ export const TechQuoteTdsStatus: React.FC<{ line: TechnicalLine; onOpenApproved?
         </div>
       )}
       {!upload && !approved && (
-        <span className="inline-flex items-center border border-accent-500 px-1.5 py-0.5 text-[12px] font-semibold text-accent-700">TDS Missing</span>
+        <span className="inline-flex items-center rounded-chip bg-near-tint px-2.5 py-0.5 text-[12px] font-semibold text-near">TDS Missing</span>
       )}
       {!approved && note && (
         <div className="max-w-[170px] text-[12px] text-accent-700" data-testid="techquote-approved-tds-note">

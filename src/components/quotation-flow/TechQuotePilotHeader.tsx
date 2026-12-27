@@ -1,9 +1,10 @@
 import React from 'react';
-import { Paperclip } from 'lucide-react';
+import { ChevronRight, Clock, Paperclip } from 'lucide-react';
 import { Card } from '../ui/pilot/Card';
 import { ReadOnlyBanner } from '../ui/pilot/ReadOnlyBanner';
 import { StatusPill } from '../ui/pilot/StatusPill';
-import { FlowCountersPanel } from './FlowBits';
+import { TechnicalOfficeCounter } from './FlowBits';
+import { workingDays } from './ToFlowModel';
 import { TechQuoteActionBar } from './TechQuoteActionBar';
 import { techQuoteFactRows } from './TechQuoteFactRows';
 import { TechQuoteStageStrip } from './TechQuotePanels';
@@ -84,15 +85,18 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
       {children}
 
       <Card>
-        <details open>
-          <summary className="cursor-pointer">
-            <span className="text-[14px] font-bold">Quotation from Sales</span>
-            <span className="block text-[12px]" style={subtle}>
-              Who sent it, for whom and when it is needed
+        <details open className="group">
+          <summary className="flex cursor-pointer list-none items-start gap-2 [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-brand-500 group-open:rotate-90" aria-hidden />
+            <span>
+              <span className="block text-[14px] font-bold">Quotation from Sales</span>
+              <span className="block text-[12px]" style={subtle}>
+                Who sent it, for whom and when it is needed
+              </span>
             </span>
           </summary>
           <div className="mt-3 space-y-3">
-            <section aria-label="Quotation from Sales" data-testid="techquote-key-facts">
+            <section aria-label="Quotation from Sales" data-testid="techquote-key-facts" className="space-y-3 rounded-field border border-line p-4">
               <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-6">
                 {rows.map((fact) => (
                   <div key={fact.label} className="min-w-0" data-testid={fact.testId}>
@@ -108,7 +112,6 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
                   </div>
                 ))}
               </dl>
-            </section>
             {facts.salesNotes && (
               <div className="text-[13px]" data-testid="techquote-sales-notes">
                 <span className="font-semibold">Notes from Sales: </span>
@@ -121,14 +124,33 @@ export const TechQuotePilotHeader: React.FC<{ page: TechQuotationPage; onOpenBox
                 {detail.lastComment}
               </div>
             )}
-            <FlowCountersPanel counters={detail.counters} />
+            </section>
+            {/* The Technical Office sees its own days only. */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2" data-testid="flow-counters">
+              <div className="flex items-center gap-3 rounded-field border border-line px-3.5 py-2.5">
+                <span className="grid h-8 w-8 place-items-center rounded-field bg-tint text-brand-500"><Clock className="h-4 w-4" aria-hidden /></span>
+                <div>
+                  <div className="text-[12px] text-muted">Technical Office round</div>
+                  <TechnicalOfficeCounter counters={detail.counters} />
+                </div>
+              </div>
+              <div className="rounded-field border border-line px-3.5 py-2.5">
+                <div className="text-[12px] text-muted">Technical Office</div>
+                <div className="font-semibold tabular-nums text-ink">{workingDays(detail.counters.departmentWorkingDays.TECHNICAL_OFFICE)}</div>
+              </div>
+            </div>
           </div>
         </details>
       </Card>
 
-      <Card className="flex flex-wrap items-center justify-between gap-3">
-        <TechQuoteLaggingSwitch page={page} />
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+      <Card className="space-y-3">
+        {page.technical.lagging && (
+          <div className="flex flex-wrap items-center gap-3 [&_input]:relative [&_input]:h-5 [&_input]:w-9 [&_input]:cursor-pointer [&_input]:appearance-none [&_input]:rounded-full [&_input]:bg-line [&_input]:before:absolute [&_input]:before:left-0.5 [&_input]:before:top-0.5 [&_input]:before:h-4 [&_input]:before:w-4 [&_input]:before:rounded-full [&_input]:before:bg-white [&_input]:before:shadow [&_input:checked]:bg-brand-500 [&_input:checked]:before:translate-x-4">
+            <TechQuoteLaggingSwitch page={page} />
+            <p className="text-[12px] text-muted">For the whole quotation, drums only. A cable or a drum can differ below it. The engineer who holds the quotation or a Technical Office manager changes it.</p>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
           <button type="button" className="pilot-btn pilot-btn--secondary" onClick={onOpenFiles} title="Open the files" data-testid="techquote-attachment-count">
             <Paperclip className="h-3.5 w-3.5" aria-hidden /> {files === null ? '…' : attachments} {attachments === 1 && files !== null ? 'file' : 'files'}
           </button>

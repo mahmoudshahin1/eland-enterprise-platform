@@ -49,8 +49,11 @@ export const EngineerAtAGlance: React.FC<{
   onOpenFollowUp?: () => void;
   /** A Section Head's follow-up of the own team. */
   onOpenTeam?: () => void;
-}> = ({ stats: s, oldestAge, onOpenOldest, onOpenVip, onOpenFollowUp, onOpenTeam }) => (
-  <p className="flex flex-wrap items-center gap-x-5 gap-y-1 border border-line bg-brand-surface px-4 py-2 text-[13px] text-slate-800" data-testid="to-at-a-glance">
+  /** A card beside the box's list instead of one line. */
+  stacked?: boolean;
+}> = ({ stats: s, oldestAge, onOpenOldest, onOpenVip, onOpenFollowUp, onOpenTeam, stacked }) => (
+  <div className={stacked ? 'eq-panel flex flex-col gap-2 px-4 py-3 text-[13px] text-slate-800 [&>span]:flex [&>span]:justify-between [&>span]:gap-3 [&>button]:!ml-0 [&>button]:self-start' : 'flex flex-wrap items-center gap-x-5 gap-y-1 border border-line bg-brand-surface px-4 py-2 text-[13px] text-slate-800'} data-testid="to-at-a-glance">
+    {stacked && <h3 className="eq-h2">My work at a glance</h3>}
     <span>
       Done this week: <strong className="tabular-nums">{s.doneThisWeek}</strong>
     </span>
@@ -81,5 +84,5 @@ export const EngineerAtAGlance: React.FC<{
       </button>
     )}
     {s.sectionHead?.note && <span className="basis-full text-accent-700" role="note" data-testid="to-section-head-note">{s.sectionHead.note}</span>}
-  </p>
+  </div>
 );

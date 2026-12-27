@@ -28,6 +28,20 @@ export function useCuttingRows(lines: TechnicalLine[], editsCutting: boolean, on
     unsavedRef.current = { ...unsavedRef.current, [id]: value };
     setUnsaved(unsavedRef.current);
   }, []);
+  // Escape also works when the focus left the row (the Save button turns off and the browser drops the focus).
+  const escRef = useRef<() => void>(() => undefined);
+  const listening = Boolean(cuttingId) && !discardId;
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if ((e.target as Element | null)?.closest?.('[data-testid="techquote-cutting-row"]')) return;
+      e.stopPropagation();
+      escRef.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [listening]);
   const toggle = (id: string) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
   /** The "Cutting & Drums" button: opens the cable's window and puts the cursor in its required length. */
   const openCutting = (line: TechnicalLine) => {
@@ -43,5 +57,6 @@ export function useCuttingRows(lines: TechnicalLine[], editsCutting: boolean, on
     setCuttingId(null);
     setDiscardId(null);
   };
+  escRef.current = closeCutting;
   return { expanded, cuttingId: editsCutting ? cuttingId : null, discardId, setLineUnsaved, toggle, openCutting, closeCutting, discardRow, keepEditing: () => setDiscardId(null) };
 }

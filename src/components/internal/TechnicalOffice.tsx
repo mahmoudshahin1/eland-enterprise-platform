@@ -117,6 +117,8 @@ export const TechnicalOffice: React.FC = () => {
   // The manager's Incoming page stands alone, with its own title: the menu holds Home, so no workspace title or tabs.
   const incomingAlone = activeTab === 'incoming' && viewer.manager;
 
+  // The engineer's box is a page of its own in the design: its title and what to do there.
+  const engineerBox = engineerOnly && activeTab === 'quotations';
   return (
     <div className="space-y-5">
       {!incomingAlone && (
@@ -124,13 +126,15 @@ export const TechnicalOffice: React.FC = () => {
       {/* Item 10.1: the shared page skeleton (PageHeader, then the shared tab bar, then the page). */}
       <PageHeader
         className="mb-0"
-        breadcrumbs={[
+        breadcrumbs={engineerBox ? undefined : [
           { label: 'Technical Office' },
           { label: engineerOnly ? 'Engineer workspace' : 'Operations & dispatch' },
         ]}
-        title="Technical Office Workspace"
+        title={engineerBox ? 'Technical Office' : 'Technical Office Workspace'}
         description={
-          engineerOnly
+          engineerBox
+            ? 'Take a quotation from the box, or go on with your own'
+            : engineerOnly
             ? 'View and process custom cable requests assigned or actively delegated to you.'
             : 'Monitor Technical Office SLAs, assign or delegate requests, and manage escalations.'
         }

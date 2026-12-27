@@ -323,7 +323,19 @@ export const ToFlowTable: React.FC<{
   take?: ToTakeColumn;
   /** R13 step 6L: off for Planning's list (it is not in the flow and has no late rule), so no Late word or tint there. */
   showLate?: boolean;
-}> = ({ caption, columns, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take, showLate = true }) => (
+  /** The engineer box's shape: files under the number, region under Sales, the date under the status, Take beside the actions. */
+  merged?: boolean;
+}> = ({ caption, columns: wanted, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take, showLate = true, merged = false }) => {
+  const takeBeside = merged && wanted.includes('take');
+  const columns = merged ? wanted.filter((c) => c !== 'take' && c !== 'files' && c !== 'statusDate' && c !== 'region') : wanted;
+  const head = (c: ToFlowColumn) =>
+    !merged ? COLUMN_HEAD[c] : c === 'quotation' ? 'Quotation · Files' : c === 'sales' ? 'Sales · Region' : c === 'status' ? 'Status · updated' : COLUMN_HEAD[c];
+  const under = (row: FlowListRow, c: ToFlowColumn) => {
+    if (!merged) return null;
+    const text = c === 'sales' ? row.marketRegionLabel : c === 'status' ? shortDate(row.lastActionAt) : c === 'quotation' && (row.attachmentCount ?? 0) > 0 ? `${row.attachmentCount} ${row.attachmentCount === 1 ? 'file' : 'files'}` : '';
+    return text ? <span className="block whitespace-nowrap text-[11px] text-slate-500">{text}</span> : null;
+  };
+  return (
   <div data-testid={testId}>
     <div className="overflow-x-auto px-3 pb-2.5">
       <table className="eq-table eq-table-rows w-full">
@@ -331,9 +343,9 @@ export const ToFlowTable: React.FC<{
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c} className="text-left">{COLUMN_HEAD[c]}</th>
+              <th key={c} className="text-left">{head(c)}</th>
             ))}
-            {renderActions && <th className="text-right">Actions</th>}
+            {renderActions && <th className="text-right">{takeBeside ? 'Take · Actions' : 'Actions'}</th>}
           </tr>
         </thead>
         <tbody>
@@ -365,11 +377,15 @@ export const ToFlowTable: React.FC<{
                 {columns.map((c) => (
                   <td key={c} data-row-click={c === 'take' ? 'ignore' : undefined}>
                     {c === 'take' ? takeCell(row, take) : cell(row, c, !columns.includes('where') && !columns.includes('status'))}
+                    {under(row, c)}
                   </td>
                 ))}
                 {renderActions && (
                   <td className="text-right" data-row-click="ignore">
+                    <span className="inline-flex items-center justify-end gap-1.5">
+                    {takeBeside && takeCell(row, take)}
                     {renderActions(row)}
+                    </span>
                   </td>
                 )}
               </tr>
@@ -381,7 +397,8 @@ export const ToFlowTable: React.FC<{
     </div>
     {page && <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={page.onPage} />}
   </div>
-);
+  );
+};
 
 /** An SVG donut ring. With no data it draws an empty grey ring. */
 export const ToDonut: React.FC<{

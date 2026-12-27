@@ -43,7 +43,7 @@ export function shortDate(at: string | null | undefined): string {
   if (!at) return '—';
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 /** Working days beside a figure; under one day in hours or minutes ("15 min", "2 h"). */

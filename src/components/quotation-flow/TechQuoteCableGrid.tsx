@@ -25,6 +25,7 @@ import { TechQuoteLaggingToggle } from './TechQuoteLaggingToggle';
 import { TechQuoteDiscardDialog } from './TechQuoteDiscardDialog';
 import { TechQuoteCuttingRow } from './TechQuoteCuttingRow';
 import { Modal } from '../ui/Modal';
+import { CableCrossSectionIcon } from '../ui/icons/CableCrossSectionIcon';
 import { useCuttingRows } from './useCuttingRows';
 
 // The drum rows moved to their own file; the grid keeps exporting them for the screens that import them from here.
@@ -201,7 +202,11 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                     </button>
                   </td>
                   <td className="min-w-[180px]">
+                    <div className="flex items-start gap-2.5">
+                    <CableCrossSectionIcon className="mt-0.5 h-7 w-7 shrink-0 text-brand-500" />
+                    <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                      <span className="tabular-nums">{line.lineNumber}.</span>
                       {line.isCustom ? (
                         <span className="inline-flex border border-accent-500 px-1.5 py-0.5 text-[12px] font-semibold text-accent-700" title="Not in the Cable Master">
                           Custom
@@ -216,7 +221,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       {line.masterState && <LineMasterMark state={line.masterState} />}
                       {line.cableVersion && (
                         <span
-                          className="inline-flex border border-line px-1.5 py-0.5 text-[12px] font-normal text-slate-700"
+                          className={`inline-flex rounded-chip px-2.5 py-0.5 text-[12px] font-semibold ${line.cableVersion.isLatest ? 'bg-tint text-brand-500' : 'bg-near-tint text-near'}`}
                           title={line.cableVersion.isLatest ? 'The line is made with the latest version of this cable.' : `Version ${line.cableVersion.latestVersionNo} of this cable is available.`}
                           data-testid={`line-cable-version-chip-${line.lineNumber}`}
                         >
@@ -235,12 +240,12 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       )}
                     </div>
                     <div className="mt-0.5 text-[12px] text-slate-800">{displayValue(line.description)}</div>
-                    <div className="mt-1 flex flex-wrap gap-1.5 text-[12px] text-slate-600">
-                      {line.voltage && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.voltage}</span>}
-                      {line.conductorMaterial && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.conductorMaterial}</span>}
-                      {line.cores && line.size && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.cores}×{line.size} mm²</span>}
-                      {line.diameterMm != null && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">Ø {line.diameterMm} mm</span>}
-                      {line.weightKgPerKm != null && <span className="border border-slate-200 bg-slate-50 px-1.5 py-0.5">{line.weightKgPerKm} kg/km</span>}
+                    <div className="mt-1 text-[12px] text-muted">
+                      {[line.voltage, line.conductorMaterial, line.cores && line.size ? `${line.cores}×${line.size} mm²` : null, line.diameterMm != null ? `Ø ${line.diameterMm} mm` : null, line.weightKgPerKm != null ? `${line.weightKgPerKm} kg/km` : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                    </div>
                     </div>
                   </td>
                   <td className="w-[96px] tabular-nums">
@@ -256,7 +261,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       formatMetres(line.requestedLengthMeters)
                     )}
                   </td>
-                  <td className="whitespace-nowrap tabular-nums" data-testid="techquote-tolerance">
+                  <td className="whitespace-nowrap tabular-nums [&>div>div]:flex-col [&>div>div]:items-start [&>div>div>span]:hidden [&>div]:!min-w-0" data-testid="techquote-tolerance">
                     <TechQuoteToleranceCell line={line} editable={canEdit && Boolean(onSaveTolerance) && !busy} onSave={onSaveTolerance ?? (async () => undefined)} />
                   </td>
                   <td className="whitespace-nowrap">
@@ -275,7 +280,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                       <TechQuoteTdsStatus line={line} onOpenApproved={onOpenApprovedTds} />
                       {line.technicalSheet && (
                         <div className="space-y-0.5 border-t border-slate-200 pt-1">
-                          <span className="inline-flex items-center border border-brand-500 bg-brand-50 px-1.5 py-0.5 text-[12px] font-semibold text-brand-500" title="Visible to Technical Office and Costing only (hidden from Sales)">
+                          <span className="inline-flex items-center rounded-chip bg-tint px-2.5 py-0.5 text-[12px] font-semibold text-brand-500" title="Visible to Technical Office and Costing only (hidden from Sales)">
                             Tech Sheet (Costing)
                           </span>
                           <div className="max-w-[140px] truncate text-[12px] text-slate-600" title={line.technicalSheet.fileName}>
@@ -364,6 +369,18 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
             );
           })}
         </tbody>
+        <tfoot>
+          <tr className="border-t border-line bg-tint text-[13px] font-semibold text-ink" data-testid="techquote-cable-totals">
+            {mover.active && <td />}
+            <td />
+            <td className="py-2">{lines.length} cable{lines.length === 1 ? '' : 's'}</td>
+            <td className="tabular-nums">{formatMetres(lines.reduce((sum, l) => sum + (Number(l.requestedLengthMeters) || 0), 0))}</td>
+            <td />
+            <td className="tabular-nums">{lines.reduce((sum, l) => sum + (l.drumSchedule?.rows?.length ? lineDrumCount(l) : 0), 0)} drums</td>
+            <td className="whitespace-nowrap tabular-nums">TDS {lines.filter((l) => l.technicalOffer || l.approvedTds).length} of {lines.length}</td>
+            <td />
+          </tr>
+        </tfoot>
       </table>
     </div>
     </div>

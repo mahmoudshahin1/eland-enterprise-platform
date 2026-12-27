@@ -34,13 +34,15 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
     reorderLines, saveTolerance, download, setCuttingUnsaved, confirmDiscard, cuttingResetKey,
   } = page;
   const secondary = pilot ? 'pilot-btn pilot-btn--secondary' : 'eq-btn2';
-  return (
-    <>
+  const header = (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
-          <h2 className="font-bold text-ink">Cables</h2>
+          <div>
+            <h2 className="font-bold text-ink">Cables</h2>
+            {pilot && <p className="text-[12px] text-muted">Every line needs a cable and saved Cutting &amp; Drums before Release. The TDS is optional.</p>}
+          </div>
           <span
-            className={`border px-2 py-0.5 text-[12px] font-semibold tabular-nums ${tds.complete ? 'border-green-600 text-green-700' : 'border-slate-400 text-slate-600'}`}
+            className={`rounded-chip px-2.5 py-0.5 text-[12px] font-semibold tabular-nums ${tds.complete ? 'bg-success-50 text-success-600' : 'bg-tint text-brand-500'}`}
             data-testid="techquote-tds-counter"
             title="Cables with a technical offer (TDS) file. It is optional: a cable without one can still be released"
           >
@@ -87,7 +89,8 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           )}
         </div>
       </div>
-
+  );
+  const combined = (
       <CombinedOfferPanel
         token={token}
         inquiryId={detail.inquiryId}
@@ -99,7 +102,9 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           bumpActivity();
         }}
       />
-
+  );
+  const recalc = (
+    <>
       {recalcResults && recalcResults.length > 0 && (
         <div className="border border-line bg-white px-3 py-2 text-[12px]" role="status" data-testid="techquote-recalc-results">
           <div className="flex items-center justify-between gap-2">
@@ -118,7 +123,10 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           </ul>
         </div>
       )}
-
+    </>
+  );
+  const adders = (
+    <>
       {canEdit && addingCable && (
         <TechQuoteAddCable
           token={token}
@@ -148,6 +156,10 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           }}
         />
       )}
+    </>
+  );
+  const proposals = (
+    <>
       {technical.canUseCableLibrary === true && (
         <TechQuoteItemProposals
           token={token}
@@ -162,8 +174,10 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           }}
         />
       )}
-
-      <TechQuoteLaggingAlarms technical={technical} />
+    </>
+  );
+  const alarms = <TechQuoteLaggingAlarms technical={technical} />;
+  const grid = (
       <TechQuoteCableGrid
         key={cuttingResetKey}
         lines={technical.lines}
@@ -257,6 +271,36 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
           })
         }
       />
+  );
+  if (pilot) {
+    // The design's order: what stops a release, the Cables card with its table, then the combined offer beside the proposals.
+    return (
+      <>
+        {alarms}
+        <section className="eq-panel space-y-3 px-4 py-4" aria-label="Cables">
+          {header}
+          {adders}
+          {grid}
+        </section>
+        <div className="grid grid-cols-1 items-start gap-4 empty:hidden xl:grid-cols-2 [&>*]:min-w-0">
+          <div className="empty:hidden">{combined}</div>
+          <div className="space-y-4 empty:hidden">
+            {proposals}
+            {recalc}
+          </div>
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      {header}
+      {combined}
+      {recalc}
+      {adders}
+      {proposals}
+      {alarms}
+      {grid}
     </>
   );
 };

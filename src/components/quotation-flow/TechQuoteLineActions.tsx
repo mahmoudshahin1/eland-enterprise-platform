@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Trash2, Upload } from 'lucide-react';
+import { Download, Scissors, Trash2, Upload } from 'lucide-react';
 import type { TechnicalLine } from '../../services/quotationFlowApiService';
 import { TechQuotePackingButton } from './TechQuotePackingButton';
 import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
@@ -58,7 +58,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
         title={cuttingInPlace ? 'Open the cutting lengths and drums of this cable' : undefined}
         data-testid="techquote-open-cutting"
       >
-        Cutting &amp; Drums
+        <Scissors className="h-3.5 w-3.5" aria-hidden /> Cutting &amp; Drums
       </button>
     )}
     {onTogglePacking && <TechQuotePackingButton line={line} disabled={busy} onToggle={onTogglePacking} />}

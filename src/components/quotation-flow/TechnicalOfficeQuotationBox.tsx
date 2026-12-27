@@ -43,10 +43,11 @@ export const TechnicalOfficeQuotationBox: React.FC = () => {
     return <TeamFollowUpPage scope="team" onBack={() => setFollow(null)} />;
   }
   return (
-    <div className="flex flex-col gap-4 [&>*]:min-w-0">
-      <FlowCountersPanel token={jwtToken || ''} audience="TECHNICAL_OFFICE" />
-      <EngineerQuotationBox onOpenFollowUp={() => setFollow('me')} onOpenTeam={() => setFollow('team')} />
-      <SharedBoxTracking />
-    </div>
+    <EngineerQuotationBox
+      onOpenFollowUp={() => setFollow('me')}
+      onOpenTeam={() => setFollow('team')}
+      waiting={<FlowCountersPanel token={jwtToken || ''} audience="TECHNICAL_OFFICE" />}
+      shared={<SharedBoxTracking />}
+    />
   );
 };

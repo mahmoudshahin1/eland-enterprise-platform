@@ -20,6 +20,13 @@ import { UrgentPanel } from './UrgentPanel';
 import { isPilotTab, type PilotTab } from './techQuotePilotModel';
 import { useTechQuotationPage } from './useTechQuotationPage';
 
+/** A tab's count as a small chip; read aloud and by text it is "(3)". */
+const Count: React.FC<{ n: number }> = ({ n }) => (
+  <span className="ml-1.5 inline-block min-w-[20px] rounded-chip bg-tint px-1.5 text-center text-[12px] font-semibold tabular-nums text-brand-500">
+    <span className="sr-only">(</span>{n}<span className="sr-only">)</span>
+  </span>
+);
+
 /** A message card in the pilot look: the error, the sign-in note and the empty note share it. */
 const Note: React.FC<{ testId: string; title: string; children?: React.ReactNode; alert?: boolean }> = ({ testId, title, children, alert }) => (
   <Card className="space-y-2" data-testid={testId} role={alert ? 'alert' : 'status'}>
@@ -112,10 +119,10 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
         activeId={tab}
         onChange={page.setTab}
         items={[
-          { id: 'cables', label: `Cables (${technical.lines.length})`, testId: 'techquote-pilot-tab-cables' },
-          { id: 'files', label: files === null ? 'Files' : `Files (${attachments})`, testId: 'techquote-pilot-tab-files' },
+          { id: 'cables', label: <>Cables <Count n={technical.lines.length} /></>, testId: 'techquote-pilot-tab-cables' },
+          { id: 'files', label: files === null ? 'Files' : <>Files <Count n={attachments} /></>, testId: 'techquote-pilot-tab-files' },
           { id: 'container', label: 'Container', testId: 'techquote-pilot-tab-container' },
-          { id: 'chat', label: page.chatCount ? `Chat (${page.chatCount})` : 'Chat', testId: 'techquote-pilot-tab-chat' },
+          { id: 'chat', label: page.chatCount ? <>Chat <Count n={page.chatCount} /></> : 'Chat', testId: 'techquote-pilot-tab-chat' },
           { id: 'history', label: 'History', testId: 'techquote-pilot-tab-history' },
         ]}
       />

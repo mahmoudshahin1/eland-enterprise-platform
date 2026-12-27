@@ -7,7 +7,7 @@ import { formatWorkingDays } from '../../utils/plainCounts';
 /** Urgent stands out in the brand orange; Normal stays quiet. */
 export const PriorityBadge: React.FC<{ priority: QuotationPriority }> = ({ priority }) =>
   priority === 'URGENT' ? (
-    <span className="inline-flex items-center rounded-chip bg-accent-500 px-[9px] py-0.5 text-[12px] font-bold text-black">Urgent</span>
+    <span className="inline-flex items-center rounded-chip bg-returned-tint px-[9px] py-0.5 text-[12px] font-semibold text-returned">Urgent</span>
   ) : (
     <Badge>Normal</Badge>
   );
