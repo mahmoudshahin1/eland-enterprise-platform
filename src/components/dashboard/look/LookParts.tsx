@@ -43,7 +43,7 @@ export const LookPage: React.FC<{
   const failed = [...new Set(errors.filter((e): e is string => Boolean(e)))];
   const updated = generatedAt ? `Updated ${agoText(generatedAt, nowMs)}` : loading ? 'Loading…' : 'Not loaded yet';
   const heading = home?.title ?? title;
-  const line = managerHead ? [home?.line, note && `${note}.`].filter(Boolean).join(' ') : [note, updated, home?.line].filter(Boolean).join(note ? '. ' : ' · ');
+  const line = managerHead ? [home?.line, note && `${note}.`].filter(Boolean).join(' ') : [updated, note, home?.line].filter(Boolean).join(' · ');
   return (
     <PilotProvider enabled>
       <div className="dash-look space-y-5" data-testid={testId}>
