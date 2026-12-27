@@ -8,6 +8,7 @@ import {
   COUNTER_DEPARTMENT_LABEL,
   computeFlowCounters,
   workingDaysBetween,
+  workingMsBetween,
   type CounterDepartment,
 } from '../domain/quotationFlow';
 import { todayForecast, DAY_MS, cairoYmd } from '../domain/technicalOfficeMetrics';
@@ -90,6 +91,8 @@ async function buildBottleneck(now: Date) {
   }
   const totals: Record<CounterDepartment, number> = { SALES: 0, TECHNICAL_OFFICE: 0, PROCUREMENT: 0, COSTING: 0 };
   let measured = 0;
+  /** The Technical Office's own time, by what the quotation was doing there; time on hold is not counted in its average. */
+  const office = { IN_BOX: 0, ENGINEER: 0, ON_HOLD: 0 };
   for (const list of byKey.values()) {
     list.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     const end = [...list].reverse().find((e) => e.action === 'costing_complete');
@@ -98,6 +101,11 @@ async function buildBottleneck(now: Date) {
     const upTo = list.filter((e) => e.createdAt <= end.createdAt);
     const c = computeFlowCounters({ createdAt: upTo[0].createdAt, events: upTo, now: end.createdAt });
     for (const d of DEPARTMENTS) totals[d] += c.departmentWorkingDays[d];
+    upTo.forEach((step, i) => {
+      const next = upTo[i + 1];
+      if (!next || step.toStage !== 'TECHNICAL_OFFICE') return;
+      office[step.toStatus === 'IN_BOX' || step.toStatus === 'ON_HOLD' ? step.toStatus : 'ENGINEER'] += workingMsBetween(step.createdAt, next.createdAt);
+    });
     measured += 1;
   }
   const rows = DEPARTMENTS.map((d) => {
@@ -113,7 +121,9 @@ async function buildBottleneck(now: Date) {
       avgDaysPerQuotation: measured ? round(totals[d] / measured) : null,
     };
   });
-  return { days: BOTTLENECK_DAYS, measured, departments: rows, slowest: slowestDepartment(rows, measured) };
+  const perQuotation = (ms: number) => Math.round((ms / DAY_MS / measured) * 100) / 100;
+  const officeTime = measured ? { inBoxDays: perQuotation(office.IN_BOX), engineerDays: perQuotation(office.ENGINEER), onHoldDays: perQuotation(office.ON_HOLD) } : null;
+  return { days: BOTTLENECK_DAYS, measured, departments: rows, slowest: slowestDepartment(rows, measured), officeTime };
 }
 
 /**

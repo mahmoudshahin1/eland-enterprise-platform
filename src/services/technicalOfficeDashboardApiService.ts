@@ -169,11 +169,18 @@ export interface BottleneckRow {
   avgDaysPerQuotation: number | null;
 }
 
+/** Average working days per finished quotation at the Technical Office, by what it was doing there. */
+export interface OfficeTimeSplit {
+  inBoxDays: number;
+  engineerDays: number;
+  onHoldDays: number;
+}
+
 export interface ManagerInsights {
   generatedAt: string;
   attention: AttentionItem[];
   forecast: TodayForecast;
-  bottleneck: { days: number; measured: number; departments: BottleneckRow[]; slowest: BottleneckRow['department'] | null };
+  bottleneck: { days: number; measured: number; departments: BottleneckRow[]; slowest: BottleneckRow['department'] | null; officeTime?: OfficeTimeSplit | null };
   vip: { open: number; cables: number; unassigned: number; late: number; doneToday: number };
 }
 

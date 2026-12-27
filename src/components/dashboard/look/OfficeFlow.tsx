@@ -3,6 +3,7 @@ import React from 'react';
 import type { DashboardState, OfficeListKey, StatePeriod } from '../../../domain/dashboardStates';
 import { STATE_PERIOD_WORDS } from '../../../domain/dashboardStates';
 import type { OfficeManagerFigures } from '../../../services/dashboardStatesApiService';
+import type { OfficeTimeSplit } from '../../../services/technicalOfficeDashboardApiService';
 import { CAME_IN, DayTable } from '../DashboardCharts';
 import { LookPanel } from './LookParts';
 
@@ -84,7 +85,7 @@ export const ThreeParts: React.FC<{ figures: OfficeManagerFigures; onList: (list
 };
 
 /** How long one quotation stays in the office: one number and one line up to the limit of 3 working days. */
-export const TimeInOffice: React.FC<{ days: number | null; range: number }> = ({ days, range }) => (
+export const TimeInOffice: React.FC<{ days: number | null; range: number; split?: OfficeTimeSplit | null }> = ({ days, range, split }) => (
   <LookPanel title="Time in the Technical Office" sub={`Average for one quotation, last ${range} days, in working days`} testId="time-in-office">
     {days === null ? (
       <p className="text-[14px] text-muted">Nothing measured yet.</p>
@@ -92,8 +93,22 @@ export const TimeInOffice: React.FC<{ days: number | null; range: number }> = ({
       <>
         <p className="text-[14px] text-muted"><b className="text-[24px] font-semibold tabular-nums text-ink">{days.toFixed(1)}</b> of 3 working days</p>
         <div className="mt-2 h-2 overflow-hidden rounded-full bg-brand-50" aria-hidden>
-          <i className="block h-full bg-brand-500" style={{ width: `${Math.min(100, (days / 3) * 100)}%` }} />
+          {split ? (
+            <span className="flex h-full" style={{ width: `${Math.min(100, (days / 3) * 100)}%` }}>
+              <i className="block h-full" style={{ background: WENT_OUT_LIGHT, flexGrow: split.inBoxDays }} />
+              <i className="block h-full bg-brand-500" style={{ flexGrow: split.engineerDays }} />
+            </span>
+          ) : (
+            <i className="block h-full bg-brand-500" style={{ width: `${Math.min(100, (days / 3) * 100)}%` }} />
+          )}
         </div>
+        {split && (
+          <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted" data-testid="time-split">
+            <span><i className="mr-1.5 inline-block h-2 w-2 rounded-[2px]" style={{ background: WENT_OUT_LIGHT }} aria-hidden />In the box <b className="tabular-nums text-ink">{split.inBoxDays.toFixed(1)} d</b></span>
+            <span><i className="mr-1.5 inline-block h-2 w-2 rounded-[2px] bg-brand-500" aria-hidden />With the engineer <b className="tabular-nums text-ink">{split.engineerDays.toFixed(1)} d</b></span>
+            <span>On hold, not counted <b className="tabular-nums text-ink">{split.onHoldDays.toFixed(1)} d</b></span>
+          </p>
+        )}
       </>
     )}
   </LookPanel>

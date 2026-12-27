@@ -1,5 +1,6 @@
 /** The frame and the small pieces the four new dashboards share (R13-15). Looks live in pilot-tokens.css under .dash-look. */
 import React from 'react';
+import { ChevronRight } from 'lucide-react';
 import { formatElapsed, workingDaysOfLimit } from '../../../domain/elapsedFormat';
 import type { DashboardWorkRow } from '../../../services/dashboardStatesApiService';
 import { LateBadge } from '../../quotation-flow/LateBadge';
@@ -93,9 +94,19 @@ export const LookPanel: React.FC<{ title: string; hint?: string; sub?: string; t
 );
 
 /** What is used less often: in a fold, and still on the page. `startOpen`: the fold opens with the page. */
-export const MoreOnThisPage: React.FC<{ title?: string; startOpen?: boolean; children: React.ReactNode }> = ({ title = 'More on this page', startOpen = false, children }) => (
-  <details className="dl-panel dl-more" data-testid="more-on-this-page" open={startOpen || undefined}>
-    <summary>{title}</summary>
+export const MoreOnThisPage: React.FC<{ title?: string; sub?: string; startOpen?: boolean; children: React.ReactNode }> = ({ title = 'More on this page', sub, startOpen = false, children }) => (
+  <details className="dl-panel dl-more group" data-testid="more-on-this-page" open={startOpen || undefined}>
+    {sub ? (
+      <summary className="flex list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="h-[18px] w-[18px] flex-none transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+        <span>
+          <span className="block">{title}</span>
+          <span className="block text-[13px] font-normal text-muted">{sub}</span>
+        </span>
+      </summary>
+    ) : (
+      <summary>{title}</summary>
+    )}
     <div className="space-y-4 p-4">{children}</div>
   </details>
 );

@@ -101,7 +101,7 @@ export const OfficeManagerLook: React.FC = () => {
                 <DaysGrid columns={f.days} onOpen={openQuotation} onList={openList} />
               </LookPanel>
               <ThreeParts figures={f} onList={openList} />
-              {data && <TimeInOffice days={inOffice} range={data.insights.bottleneck.days} />}
+              {data && <TimeInOffice days={inOffice} range={data.insights.bottleneck.days} split={data.insights.bottleneck.officeTime} />}
             </div>
           </div>
         </>
@@ -110,7 +110,7 @@ export const OfficeManagerLook: React.FC = () => {
         {f && <EngineersToday figures={f} onEngineer={(id) => navigate(managerFollowLink('engineer', id))} />}
         {data && <RegionProgressPanel part="table" title={`By region ${PERIOD_WORDS[period]}`} regions={data.overview.regions} period={data.overview.period} onOpen={navigate} />}
       </div>
-      <MoreOnThisPage title="Engineers’ performance and today’s forecast">
+      <MoreOnThisPage title="Engineers’ performance and today’s forecast" sub="Counts by state, what will finish by 17:00, and each engineer’s open work, average days and on-time share">
         {attention && attention.length > 0 && <NeedsAttentionStrip items={attention} />}
         <ManagerPilotFigures dash={dash} period={period} />
         <ManagerCards summary={data?.summary ?? null} onOpen={navigate} />
