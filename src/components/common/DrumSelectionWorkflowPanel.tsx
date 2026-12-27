@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CableGlyph } from '../cable-build/CableGlyph';
+import { CableGlyph } from '../ui/CableGlyph';
 import { Activity, AlertTriangle, Calculator, CheckCircle2, ChevronDown, ChevronRight, Hand, Layers, Plus, Ruler, Scale, Weight, BarChart3, Cable, Check, Package, Truck } from 'lucide-react';
 import { DashboardStatCard } from './DashboardStatCard';
 import { Button } from '../ui/Button';

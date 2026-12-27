@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Clock, RefreshCw } from 'lucide-react';
-import { CableGlyph as CableIcon } from '../cable-build/CableGlyph';
+import { CableGlyph as CableIcon } from '../ui/CableGlyph';
 import { Modal } from '../ui/Modal';
 import { TechQuoteFootSlot } from './TechQuoteFootSlot';
 import { cableLibraryApi, type QuotationLineMatch, type TechnicalLineWithSpec } from '../../services/cableLibraryApiService';

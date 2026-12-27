@@ -1,5 +1,5 @@
 import React from 'react';
-import { CableGlyph as CableIcon } from './CableGlyph';
+import { CableGlyph as CableIcon } from '../ui/CableGlyph';
 import { Badge } from '../ui/Badge';
 import type { RematchCandidate } from '../../domain/cableLibrary/cableRematch';
 import { candidateKind, formatDate, matchTone, sourceLabel, SOURCE_TONE } from './cableBuildFormat';

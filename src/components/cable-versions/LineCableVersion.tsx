@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Check } from 'lucide-react';
 import { Modal } from '../ui/Modal';
-import { CableGlyph } from '../cable-build/CableGlyph';
+import { CableGlyph } from '../ui/CableGlyph';
 import { cableVersionApi, type LineCableVersionDto } from '../../services/cableVersionApiService';
 import { flowErrorMessage, type TechnicalLine, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { CableVersionDifferences, formatVersionDate } from './CableVersionDifferences';
