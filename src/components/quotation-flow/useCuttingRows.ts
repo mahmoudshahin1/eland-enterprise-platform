@@ -7,8 +7,8 @@ import type { TechnicalLine } from '../../services/quotationFlowApiService';
  * The page is told whether any row is unsaved, and told `false` when the grid goes away (another tab, another page), so a
  * row that no longer exists never keeps the live refresh paused or the leave-the-page question asked.
  */
-export function useCuttingRows(lines: TechnicalLine[], editsCutting: boolean, onUnsavedChange?: (unsaved: boolean) => void) {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => (editsCutting && lines[0] ? { [lines[0].id]: true } : {}));
+export function useCuttingRows(lines: TechnicalLine[], editsCutting: boolean, onUnsavedChange?: (unsaved: boolean) => void, openFirst = true) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => (editsCutting && openFirst && lines[0] ? { [lines[0].id]: true } : {}));
   /** The cable whose Cutting and Drums window is open (one at a time). */
   const [cuttingId, setCuttingId] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<Record<string, boolean>>({});

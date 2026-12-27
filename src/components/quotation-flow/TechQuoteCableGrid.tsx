@@ -54,6 +54,8 @@ export interface TechQuoteCableGridProps {
   /** Drum type and empty weight by drum code, for the drum rows (from the technical view). */
   drums?: Record<string, TechnicalDrumInfo>;
   canEdit: boolean;
+  /** The first cable's drums open with the page (while it is being worked on). Off elsewhere, as drawn. */
+  openFirst?: boolean;
   /** R13-5: Costing uploads the technical offer (TDS) of a cable, and only that, while an approved Urgent request deferred it. Defaults to canEdit. */
   canEditTds?: boolean;
   /** The line a request is running for; its buttons wait. */
@@ -130,6 +132,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   drums,
   canEdit,
   canEditTds,
+  openFirst,
   busyLineId,
   onSaveDescription2,
   onSaveRequiredLength,
@@ -150,7 +153,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
   renderLineExtra,
 }) => {
   const mover = useLineMove(lines, onReorder, canEdit);
-  const rowsState = useCuttingRows(lines, Boolean(cutting), cutting?.onUnsavedChange);
+  const rowsState = useCuttingRows(lines, Boolean(cutting), cutting?.onUnsavedChange, openFirst);
   // R13-7A: the Packing button of each cable (Technical Office page only).
   const packing = useLinePacking(cutting ? { token: cutting.token, inquiryId: cutting.inquiryId, onUpdated: cutting.onUpdated } : null);
   // R13-7B: the Lagging switch of each cable and of each of its drum rows (Technical Office page only).
@@ -200,7 +203,7 @@ export const TechQuoteCableGrid: React.FC<TechQuoteCableGridProps> = ({
                   data-line-id={line.id}
                   {...rowProps}
                 >
-                  <td className="relative min-w-[220px] !pl-4">
+                  <td className="relative min-w-[250px] !pl-4">
                     {/* The design has no move column: the handle shows at the row's edge on hover and on keyboard focus. */}
                     {mover.active && (
                       <span className="absolute -left-1 top-1/2 -translate-y-1/2 opacity-0 focus-within:opacity-100 [tr:hover_&]:opacity-100">

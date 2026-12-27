@@ -1,12 +1,12 @@
 import React from 'react';
-import { ChevronDown, Clock, MoreHorizontal, Send, ShoppingCart } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, Clock, MoreHorizontal, Send, ShoppingCart, User, X } from 'lucide-react';
 import { ACTION_LABEL, type FlowAction } from '../../services/quotationFlowApiService';
 import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import { FlowActionDialog } from './FlowActionDialog';
 import { pilotActionGroups } from './techQuotePilotModel';
 import { useTechQuoteDecisions, type TechQuoteDecisionsInput } from './useTechQuoteDecisions';
 
-const ICON: Partial<Record<FlowAction, typeof Send>> = { release: Send, hold: Clock, send_to_procurement: ShoppingCart };
+const ICON: Partial<Record<FlowAction, typeof Send>> = { take: Check, resume: Check, release: Send, hold: Clock, send_to_procurement: ShoppingCart, assign: User, delegate: User, return_to_box: ChevronLeft, return_to_sales: ChevronLeft, reject: X };
 
 const UNDER_MORE: FlowAction[] = ['delegate', 'return_to_box', 'return_to_sales', 'reject'];
 
@@ -33,7 +33,7 @@ export const TechQuoteActionBar: React.FC<Omit<TechQuoteDecisionsInput, 'group'>
         data-testid={`techquote-action-${action}`}
         data-kind={kind}
       >
-        {!inMenu && ICON[action] && React.createElement(ICON[action]!, { className: 'h-3.5 w-3.5', 'aria-hidden': true })}
+        {ICON[action] && React.createElement(ICON[action]!, { className: 'h-3.5 w-3.5', 'aria-hidden': true })}
         {running === action ? 'Working…' : ACTION_LABEL[action]}
         {action === 'release' && (
           <span className="text-[12px] font-normal opacity-90">

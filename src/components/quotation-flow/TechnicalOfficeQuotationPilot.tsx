@@ -78,10 +78,12 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
 
   return frame(
     <>
-      <TechQuotePilotHeader page={page} onOpenBox={() => page.go('/internal/technical-office')} onOpenFiles={() => page.setTab('files')}>
-        {detail.isCurrent && <UrgentPanel token={token} inquiryId={detail.inquiryId} reloadKey={activityKey} onState={page.onUrgentState} />}
-      </TechQuotePilotHeader>
-
+      <TechQuotePilotHeader
+        page={page}
+        onOpenBox={() => page.go('/internal/technical-office')}
+        onOpenFiles={() => page.setTab('files')}
+        below={
+          <>
       <OlderVersionBanner
         detail={detail}
         testId="techquote-earlier-version"
@@ -89,10 +91,10 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
         onCopied={(id) => page.go(quotationFlowLinks.sales(id))}
       />
       {detail.isCurrent && !canEdit && technical.lockedReason && (
-        <Card className="flex items-center gap-2 text-[13px]" role="status" data-testid="techquote-locked">
-          <Lock className="h-4 w-4 pilot-accent-text" aria-hidden />
+        <div className="flex items-center gap-3 rounded-panel bg-warning-50 px-5 py-4 text-[13px] text-warning-700" role="status" data-testid="techquote-locked">
+          <Lock className="h-4 w-4 flex-none" aria-hidden />
           <span>{technical.lockedReason}</span>
-        </Card>
+        </div>
       )}
 
       {loadError && (
@@ -171,6 +173,12 @@ export const TechnicalOfficeQuotationPilot: React.FC<{ inquiryId: string; accent
           </div>
         )}
       </div>
+
+          </>
+        }
+      >
+        {detail.isCurrent && <UrgentPanel token={token} inquiryId={detail.inquiryId} reloadKey={activityKey} onState={page.onUrgentState} />}
+      </TechQuotePilotHeader>
 
       <TechQuoteConfirmModal page={page} />
     </>

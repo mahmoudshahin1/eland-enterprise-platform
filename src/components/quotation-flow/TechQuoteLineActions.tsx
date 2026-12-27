@@ -66,7 +66,7 @@ export const TechQuoteLineActions: React.FC<TechQuoteLineActionsProps> = ({
         <Scissors className="h-3.5 w-3.5" aria-hidden /> Cutting &amp; Drums
       </button>
     )}
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 whitespace-nowrap">
     {onTogglePacking && <TechQuotePackingButton line={line} disabled={busy} onToggle={onTogglePacking} />}
     {laggingToggle}
     {onTogglePacking && packingError && (
