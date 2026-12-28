@@ -216,7 +216,7 @@ function cell(row: FlowListRow, column: ToFlowColumn, lateBesideNumber = false):
     case 'lastComment':
       return row.lastComment ? <span className="line-clamp-2 max-w-[22rem] text-[12px] text-slate-700">{row.lastComment}</span> : '—';
     case 'from':
-      return <span className="whitespace-nowrap">{costingSourceLabel(row.stage)}</span>;
+      return <span className="2xl:whitespace-nowrap">{costingSourceLabel(row.stage)}</span>;
     case 'deptDays': {
       const d = departmentDaysHere(row.stageEnteredAt);
       return (
@@ -337,8 +337,9 @@ export const ToFlowTable: React.FC<{
   };
   return (
   <div data-testid={testId}>
-    <div className="overflow-x-auto px-3 pb-2.5">
-      <table className="eq-table eq-table-rows w-full">
+    {/* On a phone each row is a card. At desk width headings and "From" may wrap, so the row actions stay on screen. */}
+    <div className="eq-stack-phone overflow-x-auto px-3 pb-2.5">
+      <table className="eq-table eq-table-rows w-full [&_th]:!whitespace-normal sm:max-2xl:[&_:is(th,td)]:!px-2 max-sm:!block">
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
@@ -375,13 +376,13 @@ export const ToFlowTable: React.FC<{
                 }}
               >
                 {columns.map((c) => (
-                  <td key={c} data-row-click={c === 'take' ? 'ignore' : undefined}>
+                  <td key={c} data-label={c === 'quotation' ? undefined : head(c)} data-row-click={c === 'take' ? 'ignore' : undefined}>
                     {c === 'take' ? takeCell(row, take) : cell(row, c, !columns.includes('where') && !columns.includes('status'))}
                     {under(row, c)}
                   </td>
                 ))}
                 {renderActions && (
-                  <td className="text-right" data-row-click="ignore">
+                  <td className="text-right max-sm:!text-left max-sm:!h-auto" data-row-click="ignore">
                     <span className="inline-flex items-center justify-end gap-1.5">
                     {takeBeside && takeCell(row, take)}
                     {renderActions(row)}
