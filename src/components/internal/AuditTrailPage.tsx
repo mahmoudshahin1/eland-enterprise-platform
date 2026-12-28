@@ -106,12 +106,12 @@ export default function AuditTrailPage() {
           <TBody>
             {rows.map((r) => (
               <Tr key={r.id}>
-                <Td className="whitespace-nowrap">{new Date(r.at).toLocaleString()}</Td>
+                <Td className="whitespace-nowrap">{new Date(r.at).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</Td>
                 <Td>{r.actorName || 'system'}</Td>
                 <Td>{r.entity}</Td>
-                <Td>{r.entityId}</Td>
-                <Td className="font-semibold">{r.action}</Td>
-                <Td className="max-w-[360px]">{r.message || '—'}</Td>
+                <Td>{/* A record number stays whole; only a long database id may break. */}<span className={String(r.entityId).length > 20 ? 'block w-[150px] break-all' : 'whitespace-nowrap'}>{r.entityId}</span></Td>
+                <Td className="font-semibold">{r.action.split('_').map((part, i) => <React.Fragment key={i}>{i > 0 ? <>_<wbr /></> : null}{part}</React.Fragment>)}</Td>
+                <Td className="min-w-[260px]">{r.message || '—'}</Td>
               </Tr>
             ))}
           </TBody>
