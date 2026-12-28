@@ -4066,16 +4066,52 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                         </div>
                       </div>
 
-                      <p className="text-[13px] text-muted">
-                        {schedule && schedule.rows.length > 0 ? (
-                          <>Drum schedule: <strong className="font-semibold text-ink">{formatInquiryDrumScheduleExpression(line)}</strong></>
-                        ) : (
-                          <>
-                            Single cut length: <strong className="font-semibold text-ink">{Number(line.cuttingLengthMeters || line.requestedLengthMeters).toLocaleString()} m</strong> &times;{' '}
-                            <strong className="font-semibold text-ink">{line.requestedQuantity} drums</strong> · Drum: {line.drumType || 'Standard'}
-                          </>
-                        )}
-                      </p>
+                      {schedule && schedule.rows.length > 0 ? (
+                        // The drums of the line as a table, as in the final design.
+                        <div className="overflow-x-auto">
+                          <table className="eq-table w-full" aria-label={`Drums of line ${line.lineNumber}`}>
+                            <thead>
+                              <tr>
+                                <th className="text-left">#</th>
+                                <th className="text-left">Drum Code</th>
+                                <th className="eq-num">Drums</th>
+                                <th className="eq-num">Cut Length (m)</th>
+                                <th className="eq-num">Total (m)</th>
+                                <th className="text-left">Drum Tol.</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {schedule.rows.map((row, index) => {
+                                const plus = row.drumTolerancePositivePercent ?? row.drumTolerancePercent;
+                                const minus = row.drumToleranceNegativePercent ?? row.drumTolerancePercent;
+                                return (
+                                  <tr key={`${row.drumCode}-${index}`}>
+                                    <td>{index + 1}</td>
+                                    <td>{row.drumCode}</td>
+                                    <td className="eq-num">{row.noOfDrums}</td>
+                                    <td className="eq-num">{row.cuttingLengthM.toLocaleString()} m</td>
+                                    <td className="eq-num">{(row.noOfDrums * row.cuttingLengthM).toLocaleString()} m</td>
+                                    <td>{plus === minus ? `±${plus}%` : `+${plus}% / −${minus}%`}</td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <dl className="grid grid-cols-2 gap-3 text-[13px] sm:grid-cols-4">
+                          <div>
+                            <dt className="text-muted">Single cut length</dt>
+                            <dd className="font-semibold text-ink">
+                              {Number(line.cuttingLengthMeters || line.requestedLengthMeters).toLocaleString()} m × {line.requestedQuantity} drums
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-muted">Drum</dt>
+                            <dd className="font-semibold text-ink">{line.drumType || 'Standard'}</dd>
+                          </div>
+                        </dl>
+                      )}
                     </div>
                   );
                 })}
