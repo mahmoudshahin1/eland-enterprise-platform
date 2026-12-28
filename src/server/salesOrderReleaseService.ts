@@ -473,6 +473,8 @@ async function advance(
   extraData?: (o: OrderWithRelease) => Prisma.SalesOrderReleaseUpdateInput
 ) {
   const order = await ensureRelease(await loadOrder(salesOrderId), actor);
+  // A release already opened does not move on once its order is no longer confirmed.
+  if (order.status !== 'CONFIRMED') throw issue('CONFLICT', `Only confirmed sales orders enter release; ${order.salesOrderNumber} is ${order.status}.`);
   assertStage(order.release!.stage as ReleaseStage, expected);
   const checks = await checksFor(order);
   const { overridden } = assertCanAdvance(checks, overrideReason);

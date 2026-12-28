@@ -73,6 +73,7 @@ import {
   toPlatformMergeInput,
 } from '../platform/metadata/metadataService';
 import { getPrisma } from './db';
+import { salesOrderTotals } from './commercialCommitmentRepository';
 import { isOrdinaryQuotation } from '../domain/customerRequest';
 import {
   isInternalActor,
@@ -1132,14 +1133,6 @@ async function requireQuotationListActor(
   return actor;
 }
 
-/** The total of each inquiry's current customer offer (cables and sea freight), by inquiry. */
-async function currentOfferTotals(inquiryIds: string[]): Promise<Map<string, string>> {
-  const prisma = getPrisma();
-  if (!prisma || !inquiryIds.length) return new Map();
-  const offers = await prisma.financialOfferSnapshot.findMany({ where: { inquiryId: { in: inquiryIds }, isCurrent: true }, select: { inquiryId: true, inquiryTotal: true } });
-  return new Map(offers.map((offer) => [offer.inquiryId, offer.inquiryTotal.toString()]));
-}
-
 async function loadScopedQuotations(
   actor: NonNullable<Awaited<ReturnType<typeof requireQuotationListActor>>>,
   req: { query: Record<string, unknown> }
@@ -1172,12 +1165,17 @@ quotationsRouter.get('/', async (req, res) => {
     const loaded = await loadScopedQuotations(actor, req);
     const quotations = bucket ? filterQuotationsByBucket(loaded, bucket, new Date()) : loaded;
     // A VIP offer also charges its sea freight: the list shows the issued offer's total, never the cables alone.
-    const totals = await currentOfferTotals(quotations.filter((q) => !isOrdinaryQuotation(q.inquiry)).map((q) => q.inquiryId));
+    // Worked out as the sales order's total is, so the list, the inquiry page and the order cannot differ.
+    const totals = await salesOrderTotals(
+      quotations
+        .filter((q) => q.sellingPrice != null && !isOrdinaryQuotation(q.inquiry))
+        .map((q) => ({ id: q.id, inquiryId: q.inquiryId, quotationId: q.id, currency: q.currency, customerReference: null, requestedDeliveryDate: null, lines: [{ lineAmount: q.sellingPrice }] }))
+    );
     res.json({
       quotations: projectQuotationListForActor(quotations, actor).map((quotation) => {
         const shown = offerWithCustomerNumber(actor, quotation);
-        const offerTotal = quotation.isCurrent === false ? undefined : totals.get(quotation.inquiryId);
-        return offerTotal && quotation.sellingPrice != null ? { ...shown, offerTotal } : shown;
+        const offerTotal = totals.get(quotation.id);
+        return offerTotal != null ? { ...shown, offerTotal: String(offerTotal) } : shown;
       }),
     });
   } catch (err: any) {

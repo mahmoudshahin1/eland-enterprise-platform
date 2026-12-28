@@ -31,6 +31,7 @@ import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals, salesQuotationTotals } from '../domain/inquiryGrandTotal';
+import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { hasSalesTerms, quotationExtrasTotal, quotationTermsResult, readSalesTerms, withoutFreightEntry } from '../domain/salesTerms';
 import { isOrdinaryQuotation } from '../domain/customerRequest';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
@@ -996,8 +997,9 @@ async function decorateSalesOrdersForDisplay<
     const products = order.lines.reduce((sum, line) => sum + toNum(line.lineAmount), 0);
     const destination = typeof meta.deliveryDestination === 'string' ? meta.deliveryDestination : null;
     const containerType = typeof meta.preferredContainerType === 'string' ? meta.preferredContainerType : null;
+    // The container sea freight estimate belongs to the VIP offer only: any other order totals what it charges.
     const estimated =
-      products > 0
+      products > 0 && inquiry && canCalculateInquiry(inquiry)
         ? resolveInquiryCommercialTotals({
             productsTotal: products,
             containerType,
