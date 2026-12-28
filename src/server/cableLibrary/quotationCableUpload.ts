@@ -177,7 +177,7 @@ export async function reviewCableFiles(inquiryId: string, body: { files?: unknow
   const inquiry = await loadWritableInquiry(inquiryId, actor);
   const storedCode = await storedMaterialCodes();
   const read = await readCableFiles(body.files, storedCode);
-  if (read.template) throw issue('VALIDATION_FAILED', 'This is the import template. Upload it on the Cable import page.');
+  if (read.template) throw issue('VALIDATION_FAILED', 'This is the import template, which goes on the Cable import page. Here, choose the BOM files C2 made.');
   if (read.cables.length > CABLE_UPLOAD_MAX_CABLES) throw issue('VALIDATION_FAILED', tooManyCablesMessage(read.cables.length));
   const lines = await linesOfCables(db(), inquiry.id, read.cables.map((c) => c.cable.materialNumber));
   const { usable, refused } = await masterCables(db(), read.cables.map((c) => c.cable.materialNumber), inquiry.customerMasterId, lines);

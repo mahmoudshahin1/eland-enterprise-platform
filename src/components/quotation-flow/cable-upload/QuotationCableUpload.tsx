@@ -130,7 +130,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
     setDrafts((all) => all.filter((d) => !done.has(d.cable.materialNumber)));
     setItems((all) => all.filter((i) => !ready.some((d) => d.itemId === i.id)));
     setUnused([]);
-    setNotice(`${[r.added.length || !r.updated?.length ? `${plural(r.added.length, 'cable')} added.` : '', r.updated?.length ? `${plural(r.updated.length, 'line')} updated.` : ''].filter(Boolean).join(' ')}${redo.length ? ` Save the Cutting & Drums of line ${redo.join(' and line ')} again.` : ''}${waits ? ` ${waits} not in the Cable Master yet: the quotation goes on, and a manager or Section Head adds ${waits === 1 ? 'it' : 'them'} later.` : ''}${byPage.length ? ` TDS by page: ${byPage.join(' ')}` : ''}`);
+    setNotice(`${[r.added.length || !r.updated?.length ? `${plural(r.added.length, 'cable')} added.` : '', r.updated?.length ? `${plural(r.updated.length, 'line')} updated.` : ''].filter(Boolean).join(' ')}${redo.length ? ` Save the Cutting & Drums of line ${redo.join(' and line ')} again.` : ''}${waits ? ` ${waits} not in the Cable Master yet: the quotation goes on, and a manager or Section Head adds ${waits === 1 ? 'it' : 'them'} later.` : ''}${byPage.length ? ` TDS by page: ${byPage.join(' ')}` : ''}${drafts.length === done.size ? ' Next: close this window, do Cutting & Drums on each line, then Release.' : ''}`);
     if (failed.length) setError(`The cables were saved, but not every TDS. Upload it on the cable's line, or in Combined technical offer. ${failed.join(' ')}`);
     onAdded(technical);
   }, 'The cables were not added.');
@@ -140,7 +140,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
       <div className="grid gap-3 md:grid-cols-2">
         <div className="space-y-2 rounded-panel border border-dashed border-line-strong p-3" data-testid="quotation-cable-drop" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (!busy) readFiles(Array.from(e.dataTransfer.files)); }}>
           <p className="font-semibold text-ink">BOM and TDS files from C2</p>
-          <p className="text-slate-600">Drop them here all together. Name each TDS by its material number, or add one PDF with the TDS of all cables.</p>
+          <p className="text-slate-600">Drop them here all together: the BOM Excel files C2 made (not the import template). Name each TDS by its material number, or add one PDF with the TDS of all cables. Next you check the cables and give each its length.</p>
           <label className="eq-btn2 inline-flex cursor-pointer items-center gap-1">
             <Upload className="h-3.5 w-3.5" aria-hidden /> Choose files
             <input ref={input} type="file" multiple accept=".xlsx,.xlsm,.xls,.pdf" className="sr-only" aria-label="BOM and TDS files" disabled={busy !== null} onChange={(e) => readFiles(Array.from(e.target.files ?? []))} />
@@ -225,6 +225,7 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
               </tbody>
             </table>
           </div>
+          {ready.length === 0 && chosen.length > 0 && <p className="m-0 font-semibold text-ink" data-testid="quotation-cable-next">Next: give each cable what it still needs (its length), then press Add.</p>}
           <div className="flex flex-wrap items-center gap-3 max-sm:sticky max-sm:-bottom-5 max-sm:z-10 max-sm:bg-white max-sm:py-2.5">
             <button type="button" className="eq-btn" disabled={busy !== null || ready.length === 0} onClick={add} data-testid="quotation-cable-add">{updates === 0 ? `Add ${plural(ready.length, 'ready cable')}` : [ready.length > updates ? `Add ${plural(ready.length - updates, 'ready cable')}` : '', `${ready.length > updates ? 'update' : 'Update'} ${plural(updates, 'line')}`].filter(Boolean).join(' and ')}</button>
             {chosen.length > ready.length && <span className="text-slate-600">{plural(chosen.length - ready.length, 'cable')} still {chosen.length - ready.length === 1 ? 'needs' : 'need'} something. {chosen.length - ready.length === 1 ? 'It stays' : 'They stay'} in the list.</span>}
