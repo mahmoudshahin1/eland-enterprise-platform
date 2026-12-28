@@ -22,9 +22,9 @@ export const TechQuoteContainerSave: React.FC<{ view: ContainerStudyView; contro
         </span>
       </div>
       {plan.missingData.length > 0 && (
-        <details open={plan.state !== 'FINAL'} data-testid="techquote-container-missing">
+        <details data-testid="techquote-container-missing">
           <summary className="cursor-pointer text-[12px] font-semibold text-amber-800">
-            Missing data ({plan.missingData.length}): it keeps this plan preliminary
+            {plan.state === 'FINAL' ? `Missing data (${plan.missingData.length})` : `Preliminary: ${plan.missingData.length} data point${plan.missingData.length === 1 ? '' : 's'} not verified`}
           </summary>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[12px] text-slate-700">
             {plan.missingData.map((m) => (

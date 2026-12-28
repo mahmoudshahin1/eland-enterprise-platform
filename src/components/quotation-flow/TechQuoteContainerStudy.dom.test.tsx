@@ -119,7 +119,9 @@ describe('R13-8A Technical Office: the container study screen', { skip }, () => 
     const page = await open();
     await show(page);
     const words = qa(page, 'techquote-container-unit-stacking').map((c) => c.textContent ?? '');
-    assert.equal(words.length, 10);
+    // Equal drums are one row with a count (the owner's word of 28 Dec), so the counts make up the ten drums.
+    assert.equal(qa(page, 'techquote-container-unit-count').reduce((sum, c) => sum + Number(c.textContent), 0), 10);
+    assert.equal(q(page, 'techquote-container-units')!.hasAttribute('open'), false, 'the table is closed until a person opens it');
     assert.ok(words.some((w) => /CANNOT STACK/.test(w)), 'the 1900 mm drum cannot stand on anything here');
     assert.ok(words.some((w) => /NOT CHECKED/.test(w)), 'with a drum of no known weight in the container, the payload cannot be checked: not checked, never a guess');
     assert.ok(!words.some((w) => /CAN STACK/.test(w)), 'nothing is called CAN STACK while a value is missing');
