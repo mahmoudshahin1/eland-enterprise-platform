@@ -4,7 +4,7 @@ import { Card } from '../../../ui/Card';
 import { moneyLabel, priceAgainOffered } from './quotationSectionSteps';
 import type { V2QuotationOffer } from './useV2QuotationOffer';
 
-const input = 'eq-input h-9 w-24 px-2.5 text-right tabular-nums disabled:bg-brand-surface disabled:text-muted';
+const input = 'eq-input h-9 w-16 px-2 text-right tabular-nums disabled:bg-brand-surface disabled:text-muted';
 
 /** One percent box. Empty = not entered (the placeholder says what applies then). */
 const PercentBox: React.FC<{ label: string; testId: string; value: string; placeholder: string; disabled: boolean; onChange: (value: string) => void }> = ({ label, testId, value, placeholder, disabled, onChange }) => (
@@ -55,7 +55,7 @@ export const SalesPriceTermsPanel: React.FC<{ offer: V2QuotationOffer; blockedRe
         )}
       </div>
       <div className="overflow-x-auto">
-        <table className="eq-table min-w-[560px]">
+        <table className="eq-table min-w-[560px] [&_th]:px-2 [&_td]:px-2">
           <thead>
             <tr>
               <th scope="col">Cable</th>

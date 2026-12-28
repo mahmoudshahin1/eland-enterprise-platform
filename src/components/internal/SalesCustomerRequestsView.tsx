@@ -34,7 +34,7 @@ export const SalesCustomerRequestsView: React.FC<SalesCustomerRequestsViewProps>
         <h2 id="sales-requests-heading" className="eq-h2">
           Requests ready for Sales{requests !== null ? ` (${requests})` : ''}
         </h2>
-        <SalesWorkbench focusRequestId={focusRequestId} onStatusCounts={(c) => setRequests(c.all)} onOpenQuotation={onOpenQuotation} />
+        <SalesWorkbench focusRequestId={focusRequestId} onStatusCounts={(c) => setRequests(c.ready)} onOpenQuotation={onOpenQuotation} />
       </section>
       <section ref={cablesRef} aria-labelledby="sales-custom-cables-heading" className="eq-panel eq-panel-pad space-y-3" data-testid="sales-custom-cables">
         <h2 id="sales-custom-cables-heading" className="eq-h2">
