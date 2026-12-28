@@ -2,6 +2,7 @@
  * Sales order release service: PO review -> finance release -> production release -> released.
  * Rules and checks live in domain/salesOrderRelease; this file reads the data, stores decisions and audits them.
  */
+import { salesOrderTotals } from './commercialCommitmentRepository';
 import { soLineLengthKm, type SoLineLengthInput } from '../domain/salesOrderLineLength';
 import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
@@ -84,7 +85,11 @@ export function orderLineKm(order: { agreementReleaseId?: string | null }, line:
 }
 
 /** Order total and quantity in km, from the order lines. */
-export function orderFigures(order: Pick<OrderWithRelease, 'currency' | 'paymentTerms' | 'createdAt' | 'lines' | 'agreementReleaseId'>): OrderFigures {
+export function orderFigures(
+  order: Pick<OrderWithRelease, 'currency' | 'paymentTerms' | 'createdAt' | 'lines' | 'agreementReleaseId'>,
+  /** The order's total with its transport and VAT (salesOrderTotals); the lines alone only when it has none. */
+  total: number | null = null
+): OrderFigures {
   let value = 0;
   let valueKnown = false;
   let km = 0;
@@ -103,11 +108,15 @@ export function orderFigures(order: Pick<OrderWithRelease, 'currency' | 'payment
   }
   return {
     currency: order.currency || 'USD',
-    totalValue: valueKnown ? Math.round(value * 100) / 100 : null,
+    totalValue: total ?? (valueKnown ? Math.round(value * 100) / 100 : null),
     totalQuantityKm: kmKnown ? Math.round(km * 1000) / 1000 : null,
     paymentTerms: order.paymentTerms,
     orderDate: order.createdAt,
   };
+}
+
+async function figuresOf(order: OrderWithRelease): Promise<OrderFigures> {
+  return orderFigures(order, (await salesOrderTotals([order])).get(order.id) ?? null);
 }
 
 async function latestFinance(customerMasterId: string | null): Promise<FinanceFigures | null> {
@@ -158,7 +167,7 @@ async function technicalChecksFor(order: OrderWithRelease): Promise<ReleaseCheck
   );
 }
 
-function presentRelease(order: OrderWithRelease, extra: { poChecks: ReleaseCheck[]; financeChecks: ReleaseCheck[]; technicalChecks: ReleaseCheck[]; finance: FinanceFigures | null }) {
+function presentRelease(order: OrderWithRelease, extra: { poChecks: ReleaseCheck[]; financeChecks: ReleaseCheck[]; technicalChecks: ReleaseCheck[]; finance: FinanceFigures | null; figures: OrderFigures }) {
   const r = order.release!;
   const stage = r.stage as ReleaseStage;
   const age = stageAge(stage, r.stageStartedAt);
@@ -186,7 +195,7 @@ function presentRelease(order: OrderWithRelease, extra: { poChecks: ReleaseCheck
         drumQuantity: num(l.drumQuantity),
         cuttingLengthMeters: num(l.cuttingLengthMeters),
       })),
-      figures: orderFigures(order),
+      figures: extra.figures,
     },
     release: {
       id: r.id,
@@ -327,7 +336,7 @@ export async function getRelease(actor: RequestActor, salesOrderId: string) {
 
 async function present(actor: RequestActor, order: OrderWithRelease) {
   const r = order.release!;
-  const figures = orderFigures(order);
+  const figures = await figuresOf(order);
   const finance = await latestFinance(order.customerMasterId);
   const poChecks = evaluatePoChecks(
     { poNumber: r.poNumber, poDate: r.poDate, poValue: num(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num(r.poQuantityKm) },
@@ -335,7 +344,7 @@ async function present(actor: RequestActor, order: OrderWithRelease) {
   );
   const financeChecks = evaluateFinanceChecks(figures, finance);
   const technicalChecks = await technicalChecksFor(order);
-  const out = presentRelease(order, { poChecks, financeChecks, technicalChecks, finance });
+  const out = presentRelease(order, { poChecks, financeChecks, technicalChecks, finance, figures });
   // A customer's credit figures are for Sales and Finance; Planning reads the order without them.
   const caps = releaseCapabilities(actor);
   if (caps.po || caps.finance) return out;
@@ -355,11 +364,12 @@ export async function listReleaseQueue(actor: RequestActor, stage?: string) {
   const orders = await rowsInSalesScope(actor, confirmed, (o) => o.inquiryId, (o) => o.createdBy);
   // R13-10B: each order shows its revision (Rev.0, Rev.1, ...) and whether an amendment waits for the owner's approval.
   const marks = await revisionMarksOfOrders(db(), orders.map((o) => o.id));
+  const totals = await salesOrderTotals(orders);
   const rows = orders.map((o) => {
     const st = (o.release?.stage as ReleaseStage) || 'PO_VALIDATION';
     const started = o.release?.stageStartedAt || o.createdAt;
     const age = stageAge(st, started);
-    const f = orderFigures(o);
+    const f = orderFigures(o, totals.get(o.id) ?? null);
     return {
       salesOrderId: o.id,
       salesOrderNumber: o.salesOrderNumber,
@@ -506,7 +516,7 @@ export async function validatePurchaseOrder(actor: RequestActor, salesOrderId: s
     const r = o.release!;
     return evaluatePoChecks(
       { poNumber: r.poNumber, poDate: r.poDate, poValue: num(r.poValue), poCurrency: r.poCurrency, poQuantityKm: num(r.poQuantityKm) },
-      orderFigures(o)
+      await figuresOf(o)
     );
   }, input.overrideReason);
 }

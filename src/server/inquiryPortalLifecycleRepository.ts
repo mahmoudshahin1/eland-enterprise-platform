@@ -228,7 +228,7 @@ export async function finishPortalCalculate(input: {
     paymentTerms: current?.paymentTerms,
     deliveryTerms: current?.deliveryTerms,
     commercialMetadata: current?.commercialMetadata,
-    totalValue: quote?.sellingPrice != null ? Number(quote.sellingPrice) : '',
+    totalValue: quote?.sellingPrice != null ? Number(quote.sellingPrice) + (quotationExtrasTotal(Number(quote.sellingPrice), current?.commercialMetadata, current?.currency) ?? 0) : '',
     lines: current?.lines || [],
   });
   const before = parseInquiryVersionSnapshot(metadataOf(current?.commercialMetadata).calculatedSnapshot);

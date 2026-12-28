@@ -31,7 +31,7 @@ import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { resolveInquiryCommercialTotals, salesQuotationTotals } from '../domain/inquiryGrandTotal';
-import { withoutFreightEntry } from '../domain/salesTerms';
+import { hasSalesTerms, quotationExtrasTotal, quotationTermsResult, readSalesTerms, withoutFreightEntry } from '../domain/salesTerms';
 import { isOrdinaryQuotation } from '../domain/customerRequest';
 import { displayInquiryNumber } from '../domain/inquiryPortalLifecycle';
 import { appendServerAudit } from './serverAudit';
@@ -494,9 +494,12 @@ export async function createCommitmentFromQuotation(
   }
 
   const totalQty = quotation.lines.reduce((sum, l) => sum + toNum(l.quantity), 0);
-  const totalAmount = quotation.lines.reduce((sum, l) => {
+  const cablesAmount = quotation.lines.reduce((sum, l) => {
     return sum + (quotationLineMoney(l).amount ?? 0);
   }, 0);
+  // The offer's total: with the quotation's transport, insurance and VAT.
+  const terms = await prisma.commercialInquiry.findUnique({ where: { id: quotation.inquiryId ?? '' }, select: { commercialMetadata: true } });
+  const totalAmount = cablesAmount ? cablesAmount + (quotationExtrasTotal(cablesAmount, terms?.commercialMetadata, quotation.currency) ?? 0) : 0;
   const uom = quotation.lines[0]?.quantityUom || 'KM';
   const commitmentNumber = (await allocateNextNumber('COMMERCIAL_COMMITMENT', actor)).value;
 
@@ -792,6 +795,7 @@ export async function attachSalesOrderTraceRefs<
   T & {
     /** The freight Costing entered for the whole quotation (null when none was): the order's document shows it beside its lines. */
     freightTotal: number | null;
+    vat: { ratePercent: number; amount: number } | null;
     inquiry: { id: string; inquiryNumber: string; versionNo: number } | null;
     lines: Array<NonNullable<T['lines']>[number] & { costingRunNumber: string | null; costingCalculationNumber: string | null }>;
   }
@@ -814,13 +818,19 @@ export async function attachSalesOrderTraceRefs<
       ? db.costingCalculation.findMany({ where: { id: { in: calcIds } }, select: { id: true, calculationNumber: true } }).catch((): Array<{ id: string; calculationNumber: string }> => [])
       : Promise.resolve([]),
   ]);
-  // Only a quotation with freight asks which of its orders carries it.
-  const carriers = inquiryRow && quotationFreightTotal(inquiryRow.commercialMetadata, so.currency) ? await freightCarryingOrders(prisma as Parameters<typeof freightCarryingOrders>[0], [inquiryRow.id]) : new Set<string>();
   const runNumbers = new Map(runs.map((r) => [r.id, r.costingRunNumber]));
   const calcNumbers = new Map(calcs.map((c) => [c.id, c.calculationNumber]));
+  // The document's totals are those of the order list: what is charged beside the lines, and the VAT of its own.
+  const [shown] = (await decorateSalesOrdersForDisplay([{ inquiryId: null, quotationId: null, customerReference: null, requestedDeliveryDate: null, ...so, lines: lines as Array<{ lineAmount: unknown }> }])) as unknown as Array<{
+    productsTotal: number | null;
+    grandTotal: number | null;
+    vat: { ratePercent: number; amount: number } | null;
+  }>;
+  const beside = shown.grandTotal != null && shown.productsTotal != null ? Math.round((shown.grandTotal - shown.productsTotal - (shown.vat?.amount ?? 0)) * 100) / 100 : 0;
   return {
     ...so,
-    freightTotal: so.id && carriers.has(so.id) ? quotationFreightTotal(inquiryRow?.commercialMetadata, so.currency) : null,
+    freightTotal: beside > 0 ? beside : null,
+    vat: shown.vat,
     inquiry: inquiryRow
       ? { id: inquiryRow.id, inquiryNumber: displayInquiryNumber(inquiryRow), versionNo: inquiryRow.versionNo || 1 }
       : null,
@@ -879,6 +889,15 @@ export function resolveOrderCustomerPoReference(
   if (explicitOrderRef) return explicitOrderRef;
   const poTender = typeof inquiryMetadata.customerPoTenderNo === 'string' ? inquiryMetadata.customerPoTenderNo.trim() : '';
   return poTender || null;
+}
+
+/**
+ * The one total of a sales order: what My Orders, the order's document and Order release all show and check, with the
+ * transport, insurance and VAT of its quotation (the offer's total), never the cables alone. By order id.
+ */
+export async function salesOrderTotals<T extends Parameters<typeof decorateSalesOrdersForDisplay>[0][number] & { id: string }>(orders: T[]): Promise<Map<string, number | null>> {
+  const decorated = (await decorateSalesOrdersForDisplay(orders)) as unknown as Array<{ id: string; grandTotal: number | null }>;
+  return new Map(decorated.map((o) => [o.id, o.grandTotal]));
 }
 
 async function decorateSalesOrdersForDisplay<
@@ -986,7 +1005,10 @@ async function decorateSalesOrdersForDisplay<
         : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;
     // An ordinary quotation: its offer's prices and the freight Costing entered, never the estimated container freight.
-    const totals = isOrdinaryQuotation(inquiry) ? salesQuotationTotals(estimated, carriers.has((order as { id?: string }).id ?? '') ? inquiry?.commercialMetadata : withoutFreightEntry(inquiry?.commercialMetadata), (order as { currency?: string | null }).currency) : estimated;
+    const charged = carriers.has((order as { id?: string }).id ?? '') ? inquiry?.commercialMetadata : withoutFreightEntry(inquiry?.commercialMetadata);
+    const currency = (order as { currency?: string | null }).currency;
+    const totals = isOrdinaryQuotation(inquiry) ? salesQuotationTotals(estimated, charged, currency) : estimated;
+    const vat = isOrdinaryQuotation(inquiry) && products > 0 && hasSalesTerms(readSalesTerms(charged)) ? quotationTermsResult([products], charged, currency).vat : null;
     return {
       ...order,
       inquiryId: order.inquiryId || inquiryId,
@@ -1001,6 +1023,8 @@ async function decorateSalesOrdersForDisplay<
       productsTotal: totals.productsTotal,
       freightTotal: totals.freightTotal,
       grandTotal: totals.grandTotal,
+      /** The VAT inside the grand total; null when none was worked out. */
+      vat: vat ? { ratePercent: vat.ratePercent, amount: vat.amount } : null,
       customerReference: resolveOrderCustomerPoReference(order.customerReference, meta),
       requestedDeliveryDate: order.requestedDeliveryDate || inquiry?.requestedDeliveryDate || null,
     };

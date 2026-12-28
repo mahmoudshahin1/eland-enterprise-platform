@@ -44,6 +44,8 @@ export interface SalesOrderDocumentInput {
   documentApprovedAt?: Date | string | null;
   /** The freight of the whole quotation, beside the lines; null or 0 when it has none. */
   freightTotal?: Numeric;
+  /** The VAT of this order, on top of the lines and the freight. */
+  vat?: { ratePercent: number; amount: number } | null;
   lines: SalesOrderDocumentLineInput[];
 }
 
@@ -135,6 +137,7 @@ export function buildSalesOrderDocument(
     return sum + amount;
   }, 0);
   const freight = toNumber(input.freightTotal) ?? 0;
+  const vat = toNumber(input.vat?.amount) ?? 0;
   const discounts = lines.map((line) => toNumber(line.discountPercent)).filter((d): d is number => d != null && d > 0);
   const special = discounts.length ? Math.max(...discounts) : null;
   // revisionNo counts the first order as 1 (a revision is the number plus one), so the label is one less: revision 2 is "Rev. 1".
@@ -191,6 +194,12 @@ export function buildSalesOrderDocument(
         ? [
             { label: `Freight (${currency})`, value: formatNumber(freight, 2) },
             { label: `Total with Freight (${currency})`, value: formatNumber(total + freight, 2) },
+          ]
+        : []),
+      ...(vat > 0
+        ? [
+            { label: `VAT ${input.vat!.ratePercent}% (${currency})`, value: formatNumber(vat, 2) },
+            { label: `Order Total (${currency})`, value: formatNumber(total + freight + vat, 2) },
           ]
         : []),
       { label: 'Final Insurance %', value: pct('finalInsurancePercent') },
