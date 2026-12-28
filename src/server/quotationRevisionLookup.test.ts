@@ -24,6 +24,8 @@ describe('Quotation revision lookup', () => {
     name: 'Revision Lookup',
     email: 'revlookup@energya.local',
     userType: 'internal' as const,
+    // Creating and revising an offer is for the quotation's Sales owner or a Sales manager (salesOfferOwnerRule.ts).
+    roles: ['SALES_MANAGER'],
     permissions: { salesQuotations: true },
   };
   const customerId = 'cust-revlookup-fixture';

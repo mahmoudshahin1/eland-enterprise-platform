@@ -38,7 +38,9 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
 
   const customerA = { id: 'u-cust-eland', name: 'David Smith', email: 'david.smith@elandcables.com', userType: 'customer', permissions: { masterData: false, salesQuotations: false } };
   const customerB = { id: 'u-cust-dewa', name: 'Rashid Al-Maktoum', email: 'procurement@dewa.gov.ae', userType: 'customer', permissions: { masterData: false, salesQuotations: false } };
-  const salesUser = { id: 'u-sales-1', name: 'Mohamed Ahmed (Sales)', email: 'sales@energya.com', userType: 'internal', permissions: { salesQuotations: true, masterData: false } };
+  const salesUser = { id: 'u-sales-1', name: 'Mohamed Ahmed (Sales)', email: 'sales@energya.com', userType: 'internal', roles: ['SALES_MANAGER'], permissions: { salesQuotations: true, masterData: false } };
+  // Sales adds no cable (owner decision, 26 Dec): the Technical Office does.
+  const technicalOfficeUser = { id: 'u-to-1', name: 'Eng. Ahmed (Technical Office)', email: 'to@energya.com', userType: 'internal', roles: ['TECHNICAL_OFFICE_ENGINEER'], permissions: { technicalOffice: true } };
   const managerUser = { id: 'u-admin-1', name: 'Eng. Khaled Elsewedy', email: 'admin@energya.com', userType: 'internal', permissions: { salesQuotations: true, masterData: true, technicalOffice: true } };
 
   let createdInquiryId: string;
@@ -419,7 +421,7 @@ describe('Increment 11 — Commercial Inquiry & Quotation Foundation', () => {
         requestedLengthMeters: 2500,
         drumType: 'Wood Reel 220',
       },
-      salesUser
+      technicalOfficeUser
     );
 
     const inq = await getInquiryById(legacyQuotationInquiryId);
