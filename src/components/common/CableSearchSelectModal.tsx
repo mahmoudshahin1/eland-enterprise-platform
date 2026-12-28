@@ -78,6 +78,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [viewing, setViewing] = useState<CustomerCatalogProduct | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [tdsOpenFor, setTdsOpenFor] = useState<string | null>(null);
   const [showAdvancedSearch, setShowAdvancedSearch] = useState(false);
   const [showParameterBuilder, setShowParameterBuilder] = useState(false);
@@ -212,8 +213,11 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
 
   if (!isOpen) return null;
 
+  // A phone folds the filters away, so the cables themselves have the room.
+  const folded = filtersOpen ? '' : 'max-sm:hidden';
+
   const facetSelect = (key: keyof Filters, label: string, options: string[] | undefined, format?: (v: string) => string) => (
-    <label className="eq-label min-w-0">
+    <label className={`eq-label min-w-0 ${folded}`}>
       {label}
       <select className="eq-input" value={filters[key]} onChange={(e) => setFilter(key, e.target.value)}>
         <option value="">All</option>
@@ -231,10 +235,10 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
     <>
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3" role="dialog" aria-modal="true" aria-label={title}>
         <div className="flex max-h-[94vh] w-full max-w-6xl flex-col border border-line bg-white" data-testid="cable-search-select-modal">
-          <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 max-sm:py-2">
             <div>
-              <h2 className="eq-h1 text-[22px]">{title}</h2>
-              <p className="text-[13px] text-muted">
+              <h2 className="eq-h1 text-[22px] max-sm:text-[17px]">{title}</h2>
+              <p className="text-[13px] text-muted max-sm:hidden">
                 Standard Search first: the same list as the Product catalog. Advanced Search finds existing Cable Master records; no match? Build via Parameters.
               </p>
             </div>
@@ -243,7 +247,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
             </button>
           </header>
 
-          <div className="space-y-3 border-b border-line bg-brand-50 px-5 py-3">
+          <div className="space-y-3 border-b border-line bg-brand-50 px-5 py-3 max-sm:space-y-1.5 max-sm:px-3 max-sm:py-2">
             {searchError && <p className="text-[12px] text-accent-700">{searchError}</p>}
             <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
               <label className="eq-label">
@@ -256,7 +260,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                   autoFocus
                 />
               </label>
-              <label className="eq-label">
+              <label className={`eq-label ${folded}`}>
                 Category
                 <select className="eq-input" value={filters.category} onChange={(e) => setFilter('category', e.target.value)}>
                   <option value="">All categories</option>
@@ -275,7 +279,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
               {facetSelect('cores', 'Cores', facets?.cores, formatCatalogCores)}
               {facetSelect('standard', 'Standard', facets?.standard)}
               {internal && facetSelect('armour', 'Type (armour)', facets?.armour)}
-              <label className="eq-label">
+              <label className={`eq-label ${folded}`}>
                 Customer code
                 <select className="eq-input" value={filters.customerCode} onChange={(e) => setFilter('customerCode', e.target.value)}>
                   <option value="">All customer codes</option>
@@ -288,7 +292,10 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
               </label>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 max-sm:gap-1.5 max-sm:[&>button]:!min-h-9 max-sm:[&>button]:!px-2.5 max-sm:[&>button]:!text-[12px]">
+                <button type="button" className="eq-btn2 sm:hidden" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} data-testid="cable-search-filters">
+                  Filters
+                </button>
                 <button type="button" className="eq-btn3" onClick={openParameterBuilder}>
                   Build via Parameters
                 </button>
@@ -314,12 +321,13 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-auto px-5 py-3">
-            <table className="eq-table">
-              <thead>
+          <div className="flex-1 overflow-auto px-5 py-3 max-sm:px-3 max-sm:py-1">
+            {/* On a phone each cable is a card with its own Add; voltage, size and the rest are in the description. */}
+            <table className="eq-table max-sm:!block max-sm:[&_tbody]:block max-sm:[&_thead]:block max-sm:[&_tr]:flex max-sm:[&_tr]:flex-wrap max-sm:[&_tr]:items-center max-sm:[&_tr]:gap-x-2 max-sm:[&_tbody_tr]:border-b max-sm:[&_tbody_tr]:border-line max-sm:[&_tbody_tr]:py-2 max-sm:[&_td]:!h-auto max-sm:[&_td]:!min-w-0 max-sm:[&_td]:!border-0 max-sm:[&_td]:!p-0 max-sm:[&_th]:!h-auto max-sm:[&_th]:!bg-transparent max-sm:[&_th]:!px-0 max-sm:[&_th]:!py-1.5">
+              <thead className={onSelectMany ? undefined : 'max-sm:!hidden'}>
                 <tr>
                   {onSelectMany ? (
-                    <th className="w-8">
+                    <th className="w-8 max-sm:!w-auto">
                       <input
                         type="checkbox"
                         aria-label="Select all cables on this page"
@@ -328,17 +336,18 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                         onChange={togglePageAll}
                         data-testid="cable-select-page"
                       />
+                      <span className="ms-2 sm:hidden" aria-hidden>Select all on this page</span>
                     </th>
                   ) : null}
-                  <th>Material No.</th>
-                  <th>Cable Description</th>
-                  <th>Voltage</th>
-                  <th>Conductor</th>
-                  <th>Size</th>
-                  <th>Cores</th>
-                  <th>Standard</th>
-                  <th>TDS</th>
-                  <th>Actions</th>
+                  <th className="max-sm:!hidden">Material No.</th>
+                  <th className="max-sm:!hidden">Cable Description</th>
+                  <th className="max-sm:!hidden">Voltage</th>
+                  <th className="max-sm:!hidden">Conductor</th>
+                  <th className="max-sm:!hidden">Size</th>
+                  <th className="max-sm:!hidden">Cores</th>
+                  <th className="max-sm:!hidden">Standard</th>
+                  <th className="max-sm:!hidden">TDS</th>
+                  <th className="max-sm:!hidden">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -356,23 +365,23 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                         />
                       </td>
                     ) : null}
-                    <td className="whitespace-nowrap">
+                    <td className="whitespace-nowrap max-sm:flex-1">
                       <button type="button" className="font-semibold text-brand-500 hover:underline" onClick={() => setViewing(c)}>
                         {c.materialNumber}
                       </button>
                     </td>
-                    <td className="min-w-[16rem]">{c.description}</td>
-                    <td className="whitespace-nowrap">{c.voltage || '—'}</td>
-                    <td className="whitespace-nowrap">{c.display.conductor || '—'}</td>
-                    <td className="whitespace-nowrap">{formatCatalogSize(c.display.conductorSize)}</td>
-                    <td className="whitespace-nowrap">{formatCatalogCores(c.display.cores)}</td>
-                    <td className="whitespace-nowrap">{c.display.standard || '—'}</td>
-                    <td>
+                    <td className="min-w-[16rem] max-sm:w-full">{c.description}</td>
+                    <td className="whitespace-nowrap max-sm:!hidden">{c.voltage || '—'}</td>
+                    <td className="whitespace-nowrap max-sm:!hidden">{c.display.conductor || '—'}</td>
+                    <td className="whitespace-nowrap max-sm:!hidden">{formatCatalogSize(c.display.conductorSize)}</td>
+                    <td className="whitespace-nowrap max-sm:!hidden">{formatCatalogCores(c.display.cores)}</td>
+                    <td className="whitespace-nowrap max-sm:!hidden">{c.display.standard || '—'}</td>
+                    <td className="max-sm:mt-1">
                       <button type="button" className="eq-btn2 min-h-[34px] px-3 text-[13px]" onClick={() => setTdsOpenFor(c.materialNumber)}>
                         TDS
                       </button>
                     </td>
-                    <td className="whitespace-nowrap">
+                    <td className="whitespace-nowrap max-sm:mt-1 max-sm:ms-auto">
                       <button type="button" className="eq-btn2 min-h-[34px] px-3 text-[13px] me-1" onClick={() => setViewing(c)}>
                         View
                       </button>
@@ -384,7 +393,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                 ))}
                 {!loading && rows.length === 0 && (
                   <tr>
-                    <td colSpan={onSelectMany ? 10 : 9} className="py-8 text-center text-muted">
+                    <td colSpan={onSelectMany ? 10 : 9} className="py-8 text-center text-muted max-sm:w-full">
                       <p>No cable items found matching Standard Search.</p>
                       <div className="mt-2 flex justify-center gap-2">
                         <button type="button" className="eq-btn2" onClick={() => setShowAdvancedSearch(true)}>
@@ -403,13 +412,13 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
 
           {onSelectMany && picked.size > 0 ? (
             <div
-              className="flex flex-wrap items-center gap-3 border-t border-brand-500 bg-brand-50 px-5 py-2.5"
+              className="flex flex-wrap items-center gap-3 border-t border-brand-500 bg-brand-50 px-5 py-2.5 max-sm:gap-1.5 max-sm:px-3 max-sm:py-1.5"
               data-testid="cable-select-bar"
             >
               <span className="text-[13px] font-semibold text-brand-700">
                 {picked.size} cable{picked.size === 1 ? '' : 's'} selected
               </span>
-              <span className="min-w-0 flex-1 truncate text-[12px] text-muted">
+              <span className="min-w-0 flex-1 truncate text-[12px] text-muted max-sm:invisible">
                 {Array.from(picked.keys()).slice(0, 4).join(', ')}
                 {picked.size > 4 ? ` +${picked.size - 4} more` : ''}
               </span>
@@ -429,7 +438,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
           ) : null}
 
           {total > PAGE_SIZE && (
-            <footer className="flex items-center justify-end gap-2 border-t border-line px-5 py-2">
+            <footer className="flex items-center justify-end gap-2 border-t border-line px-5 py-2 max-sm:px-3 max-sm:py-1 max-sm:[&>button]:!min-h-9">
               <button type="button" className="eq-btn2" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
                 Previous
               </button>
