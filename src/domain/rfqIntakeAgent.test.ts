@@ -140,6 +140,31 @@ describe('extractBoqLines', () => {
   });
 });
 
+describe('extractBoqLines: figures are not cables', () => {
+  it('reads only the cable lines of the app\'s own inquiry export', () => {
+    const rows = [
+      ['Inquiry Summary'],
+      ['Cable Lines'],
+      ['Inquiry Number', 'Line Number', 'Cable Material Number', 'Cable Description', 'Total Length'],
+      ['QUO26-00001', 1, '10009490', 'Cu / XLPE / LSHF 0.6/1 kV 1X50 mm2', 511785],
+      [],
+      ['Drum Schedule'],
+      ['Inquiry Number', 'Line Number', 'Drum Code', 'Number of Drums', 'Cutting Length M'],
+      ['QUO26-00001', 1, 'EWD1700-10', 100, 5000],
+      ['QUO26-00001', 1, 'EWD2600-K26', 1, 11785],
+    ];
+    const out = extractBoqLines(rows, 'Inquiry.xlsx');
+    assert.equal(out.lines.length, 1);
+    assert.equal(out.lines[0].materialNumber, '10009490');
+    assert.equal(out.lines[0].quantity, 511785);
+  });
+
+  it('leaves out a row whose description is only a figure, and keeps one that is a material number', () => {
+    const rows = [['Description', 'Qty'], ['4x95 Cu XLPE PVC 0.6/1kV', '500'], ['5000', ''], ['11,785 m', ''], ['99000002', '300']];
+    assert.deepEqual(extractBoqLines(rows, 'BOQ.xlsx').lines.map((l) => l.text), ['4x95 Cu XLPE PVC 0.6/1kV', '99000002']);
+  });
+});
+
 describe('extractTextLines and proposeLines', () => {
   it('reads pasted lines with trailing quantities and summarises outcomes', () => {
     const ex = extractTextLines('4x240 Cu XLPE SWA PVC 0.6/1kV - 2 km\n1x1000 Cu XLPE HDPE 127/220 kV - 1200 m\nNotes only');

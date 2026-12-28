@@ -10,6 +10,7 @@ import { flowErrorMessage } from '../../services/quotationFlowApiService';
 import { acceptableAsExactMaterialNumber } from '../../domain/cableLibrary/cableCandidates';
 import { lengthMetersOf } from '../../domain/rfqIntakeAgent';
 import { ItemOnLineChoice, lineChoiceInput, startChoice } from './ItemOnLineChoice';
+import { CORE_PARAM_KEYS } from '../../domain/cableLibrary/cableParameters';
 
 /** Who put the lists on the quotation, in words: Sales (or the customer), or another department. */
 export function listsFromWords(lists: ItemProposalList['itemLists']): string {
@@ -85,7 +86,7 @@ export const TechQuoteItemProposals: React.FC<{
     return typed > 0 ? { ok: true, metres: typed } : { ok: false };
   };
 
-  const sub = `${listsFromWords(data.itemLists)} Up to three cables for each item, with the parameter score and the text similarity apart. Nothing is chosen until you press Use this.`;
+  const sub = `${listsFromWords(data.itemLists)} Up to three cables for each item, with the parameter score and the text similarity apart. ${canEdit ? 'Nothing is chosen until you press Use this.' : 'The engineer holding the quotation chooses the cable.'}`;
   const acts = canEdit && (
     <>
       {exactCount > 0 && (
@@ -233,6 +234,8 @@ export const TechQuoteItemProposals: React.FC<{
                     const lines = canEdit ? linesWith(c) : [];
                     const choice = choices[key] ?? startChoice(lines);
                     const updated = lines.find((l) => l.lineId === choice);
+                    // Another conductor, core count, size or voltage is another cable, however high the score of the rest.
+                    const otherCable = c.differences.filter((d) => CORE_PARAM_KEYS.includes(d.key)).map((d) => `Different ${d.label.toLowerCase()}`);
                     return (
                       <tr key={key} data-testid="proposed-cable" data-material={c.materialNumber ?? ''}>
                         {item}
@@ -241,6 +244,11 @@ export const TechQuoteItemProposals: React.FC<{
                             <TechQuoteCableSection size={36} line={{ description: c.description, cores: null, conductorMaterial: null, voltage: null }} />
                             <div title={c.description}>
                               <p className="font-semibold text-ink">{c.materialNumber ?? c.reference ?? c.id}</p>
+                              {otherCable.length > 0 && (
+                                <p className="my-0.5 flex flex-wrap gap-1" data-testid="proposed-other-cable">
+                                  {otherCable.map((words) => <span key={words} className="eq-chip" data-tone="near">{words}</span>)}
+                                </p>
+                              )}
                               <p className="text-[12px] text-muted">
                                 {c.exactMaterialNumber && <span data-testid="proposed-exact">Material number match 100%</span>}
                                 {c.exactMaterialNumber && c.differences.length > 0 ? ' · ' : ''}
@@ -255,9 +263,9 @@ export const TechQuoteItemProposals: React.FC<{
                         <td data-label="Parameters">
                           <div className="flex items-center gap-2" title="The share of the stated parameters this cable meets (the library weights)">
                             <span className="h-1.5 w-[84px] overflow-hidden rounded-full bg-brand-50" aria-hidden>
-                              <span className={`block h-full rounded-full ${c.parameterScore >= 90 ? 'bg-success-500' : 'bg-brand-500'}`} style={{ width: `${c.parameterScore}%` }} />
+                              <span className={`block h-full rounded-full ${otherCable.length > 0 ? 'bg-slate-300' : c.parameterScore >= 90 ? 'bg-success-500' : 'bg-brand-500'}`} style={{ width: `${c.parameterScore}%` }} />
                             </span>
-                            <span className="font-semibold tabular-nums"><span className="sr-only">Parameters </span>{c.parameterScore}%</span>
+                            <span className={`tabular-nums ${otherCable.length > 0 ? 'text-muted' : 'font-semibold'}`}><span className="sr-only">Parameters </span>{c.parameterScore}%</span>
                           </div>
                         </td>
                         <td data-label="Text" className="tabular-nums" title="How alike the two descriptions read; not part of the parameter score">

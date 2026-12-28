@@ -125,6 +125,15 @@ describe('TechQuoteItemProposals in the browser', { skip }, () => {
     await open([item(1, { materialNumber: '10009500', candidates: [candidate('10009500', { exactMaterialNumber: true })] })], { canEdit: false });
     assert.equal(ui!.all('[data-testid="proposed-cable"]').length, 1);
     assert.equal(ui!.all('button').length, 0, 'no button at all');
+    assert.doesNotMatch(ui!.byTestId('techquote-item-proposals').textContent ?? '', /Use this/);
+  });
+
+  it('a cable of another size or core count says so, whatever its score', async () => {
+    const other = candidate('10009501', { parameterScore: 82, differences: [{ key: 'sizeMm2', label: 'Size', requested: '50 mm²', candidate: '240 mm²' }] });
+    await open([item(1, { candidates: [candidate('10009500'), other] })]);
+    const marks = ui!.all('[data-testid="proposed-other-cable"]');
+    assert.equal(marks.length, 1);
+    assert.equal(marks[0].textContent, 'Different size');
   });
 
   it('says who put the list on the quotation', async () => {

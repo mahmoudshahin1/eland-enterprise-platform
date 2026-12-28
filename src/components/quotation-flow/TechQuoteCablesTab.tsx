@@ -344,10 +344,11 @@ export const TechQuoteCablesTab: React.FC<{ page: TechQuotationPage; pilot?: boo
             {technical.canUseCableLibrary === true && canEdit && (
               <TechQuoteItemProposals card token={token} inquiryId={detail.inquiryId} canEdit={canEdit} reloadKey={activityKey} onBound={onProposalBound} />
             )}
-            {proposals}
             {recalc}
           </div>
         </div>
+        {/* The read-only table needs the whole width. */}
+        {proposals}
       </>
     );
   }

@@ -165,7 +165,7 @@ export function proposeLines(lines: IntakeLineInput[], library: readonly Library
 const DESC_HEADERS = /^(description|cable|cable description|item description|specification|size\s*&?\s*type)$/i;
 const WEAK_DESC_HEADERS = /^(material|item)$/i;
 const QTY_HEADERS = /^(qty|quantity|qnty|length|total length|req\.?\s*qty|required quantity)$/i;
-const MATERIAL_NO_HEADERS = /^(material\s*(no\.?|number|code)|mat\.?\s*(no\.?|number)|item\s*code|code)$/i;
+const MATERIAL_NO_HEADERS = /^((cable\s*)?material\s*(no\.?|number|code)|mat\.?\s*(no\.?|number)|item\s*code|code)$/i;
 const UOM_HEADERS = /^(unit|uom|u\.?o\.?m\.?|units)$/i;
 
 export interface BoqExtraction {
@@ -173,6 +173,11 @@ export interface BoqExtraction {
   headerRow: number | null;
   warnings: string[];
 }
+
+/** The later tables of the app's own inquiry export: the cable lines end where one of them starts. */
+const AFTER_CABLE_LINES = /^(drum schedule|commercial totals)$/i;
+/** Only a figure, with or without a length or weight unit: a quantity or a total, not a cable. Eight digits and more can be a material number. */
+const isBareFigure = (v: string) => /^[\d.,\s]+(m|km|mtr|kg)?$/i.test(v) && !/^\d{8,}$/.test(v);
 
 /** Find the header row and pull description / quantity / unit columns from a sheet. */
 export function extractBoqLines(rows: unknown[][], sourceName: string): BoqExtraction {
@@ -203,10 +208,13 @@ export function extractBoqLines(rows: unknown[][], sourceName: string): BoqExtra
   const start = headerRow === null ? 0 : headerRow + 1;
   for (let r = start; r < rows.length; r += 1) {
     const cells = (rows[r] || []).map(cell);
+    const filled = cells.filter(Boolean);
+    if (headerRow !== null && filled.length === 1 && AFTER_CABLE_LINES.test(filled[0])) break;
     const described = descCol >= 0 ? cells[descCol] : cells.filter(Boolean).sort((a, b) => b.length - a.length)[0] || '';
     const materialNumber = materialCol >= 0 ? cells[materialCol] || null : null;
     // A row with only a material number is an item too (its description is the number); section titles and blank rows are skipped.
     if ((!described || !/\d/.test(described)) && !materialNumber) continue;
+    if (!materialNumber && isBareFigure(described)) continue;
     const text = described || String(materialNumber);
     const qtyRaw = qtyCol >= 0 ? cells[qtyCol] : '';
     const qty = qtyRaw ? Number(qtyRaw.replace(/,/g, '')) : NaN;
