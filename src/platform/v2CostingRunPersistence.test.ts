@@ -363,21 +363,22 @@ describe('Task 05E — V2 costing run persistence', () => {
     assert.equal(res.body.run, null);
   });
 
-  it('calculate does not persist when gates fail (immutability guard)', async () => {
+  it('calculate refuses a cable that is not in the Cable Master, in plain words, and saves nothing', async () => {
     const { inquiryId, lineId } = await createInquiryWithConfirmedDrum();
     const res = await json(
       base,
       `/api/v2/inquiries/${inquiryId}/lines/${lineId}/costing-runs/calculate`,
       { method: 'POST', headers: { Authorization: `Bearer ${internalToken}` } }
     );
-    assert.equal(res.status, 200);
-    assert.equal(res.body.persisted, false);
-    assert.equal(res.body.status, 'NOT_READY');
+    assert.equal(res.status, 409, JSON.stringify(res.body));
+    assert.equal(res.body.error, 'Cable TEST-MAT-COST is not in the Cable Master, so its cost cannot be saved. Add it to the Cable Master, or choose another cable.');
+    assert.equal(res.body.code, 'INVALID_STATE');
 
     const prisma = getPrisma()!;
     const count = await prisma.costingCalculation.count({
       where: { inquiryLineId: lineId, workflowChannel: V2_COSTING_WORKFLOW_CHANNEL },
     });
     assert.equal(count, 0);
+    assert.equal(await prisma.costingRun.count({ where: { inquiryLineId: lineId } }), 0);
   });
 });

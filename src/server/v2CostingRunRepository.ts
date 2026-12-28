@@ -27,6 +27,16 @@ function assertCostingAllowed(inquiry: { inquiryNumber: string; status: string }
   }
 }
 
+/** A saved costing points at its cable: one that left the Cable Master (or never was in it) is refused by name, before anything is written. */
+async function assertCableInMaster(materialNumber: string | null | undefined) {
+  const code = materialNumber?.trim();
+  if (!code) return;
+  if (await requirePrisma().cableMaster.findUnique({ where: { materialNumber: code }, select: { id: true } })) return;
+  throw Object.assign(new Error(`Cable ${code} is not in the Cable Master, so its cost cannot be saved. Add it to the Cable Master, or choose another cable.`), {
+    code: 'INVALID_STATE',
+  });
+}
+
 /**
  * The quantity the V2 costing multiplies the drum plan by. The plan's total is already every metre of the line and
  * the line's requestedQuantity is its drum count, so every line is costed once, on every path.
@@ -109,6 +119,7 @@ export async function calculateV2CostingRun(
   await assertInquiryIdWritable(inquiryId, actor);
   const { inquiry, line, handoff } = await resolveV2Handoff(inquiryId, lineId, actor);
   assertCostingAllowed(inquiry);
+  await assertCableInMaster(handoff.cableMaterialNumber);
 
   const result = await runV2CostingForLine(
     {
