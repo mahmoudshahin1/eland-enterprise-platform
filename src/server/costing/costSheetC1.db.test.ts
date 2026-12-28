@@ -158,7 +158,7 @@ describe('C1: BOM scrap choice, non-kg BOM lines, exchange-rate buy side', { ski
     assert.ok(Math.abs(Number(qLine.sellingPrice) - Number(run.manufacturingCost) / 0.8) <= 0.01, `${qLine.sellingPrice} vs ${Number(run.manufacturingCost) / 0.8}`);
   });
 
-  it('a BOM line in m2 is out of the cost and stops Costing done, naming the material and the unit', async () => {
+  it('a tape in m2 is costed with an approximate weight, named to Costing, and does not stop Costing done', async () => {
     const m = masters!;
     const { inquiryId } = await quotationWithCosting(
       stamp,
@@ -167,10 +167,13 @@ describe('C1: BOM scrap choice, non-kg BOM lines, exchange-rate buy side', { ski
       { sales: people.sales, engineer: people.engineer }
     );
     const preview = await getCostingPreview(inquiryId, people.costing);
-    assert.equal(preview.costingDoneWouldPass, false);
-    assert.match(preview.lines[0].blocker ?? '', new RegExp(`BOM line ${tapeCode} \\(Copper tape ${stamp}\\) is in m2, not kg: it is left out of the cost`));
-    assert.equal(preview.lines[0].lineTotal, null);
-    await assert.rejects(runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing), /is in m2, not kg/);
+    // Owner decision, 26 Dec: tapes are costed by the kg with an approximate weight until the real one is entered, and that is always said.
+    // The figures, and what happens with approximate weights off, are in squareMetreMaterials.db.test.ts.
+    assert.equal(preview.costingDoneWouldPass, true);
+    assert.equal(preview.lines[0].blocker, null);
+    assert.ok(preview.lines[0].lineTotal! > 0);
+    assert.ok((preview.lines[0].warnings ?? []).some((w) => w.includes(`${tapeCode} is costed with an approximate weight of`)), JSON.stringify(preview.lines[0].warnings));
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
   });
 
   it('an exchange rate keeps the CBE buy side next to the sell rate; a bad buy rate is refused', async () => {
