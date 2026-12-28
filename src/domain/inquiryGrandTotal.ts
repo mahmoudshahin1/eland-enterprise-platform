@@ -127,9 +127,9 @@ export interface InquiryFreightInput {
   issuedFreight?: number | null;
 }
 
-/** EXW, FCA and FOB leave the sea freight to the buyer. No Incoterm recorded keeps the freight. */
+/** EXW, FCA, FAS and FOB leave the sea freight to the buyer. No Incoterm recorded keeps the freight. */
 export function seaFreightExcluded(incoterm?: string | null): boolean {
-  return /^\s*(EXW|FCA|FOB)\b/i.test(incoterm || '');
+  return /^\s*(EXW|FCA|FAS|FOB)\b/i.test(incoterm || '');
 }
 
 /** The freight inside an issued offer document's grand total; null while no offer has been issued. */

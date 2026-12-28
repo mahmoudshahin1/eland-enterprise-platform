@@ -258,6 +258,8 @@ export function cleanDeliveryDestination(destination?: string | null): string {
   dest = dest.replace(/^(?:UK\s*\/\s*|DAP\s*\/\s*)+/gi, '').trim();
   dest = dest.replace(/^UK\s*\/\s*/i, '').trim();
   // The incoterm is printed in front of the place ("CIF …"), so an incoterm segment inside the place is a repeat.
+  // The portal's destinations read "NETHERLANDS - CIF - ROTTERDAM".
+  dest = dest.split(' - ').filter((part) => !INCOTERM_CODES.has(part.trim().toUpperCase())).join(' - ');
   dest = dest
     .split('/')
     .map((part) => part.trim())
