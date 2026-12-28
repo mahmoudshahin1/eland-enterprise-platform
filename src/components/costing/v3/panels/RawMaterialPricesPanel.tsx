@@ -240,7 +240,7 @@ export const RawMaterialPricesPanel: React.FC<CostingPanelProps> = ({
         <CostingEmptyState title="No raw material prices found" />
       ) : (
         <>
-          <CostingTable>
+          <CostingTable stackOnPhone>
             <thead>
               <tr>
                 <CostingTh>Raw Material Code</CostingTh>
@@ -261,20 +261,20 @@ export const RawMaterialPricesPanel: React.FC<CostingPanelProps> = ({
                 const canonical = canonicalizePriceUom(String(p.uom || ''));
                 return (
                   <tr key={String(p.id)} className="hover:bg-slate-50">
-                    <CostingTd className="font-mono text-slate-900">{code}</CostingTd>
-                    <CostingTd>{rmDesc.get(code) || String(p.rawMaterialDesc || '--')}</CostingTd>
-                    <CostingTd>{String(p.currency || '--')}</CostingTd>
-                    <CostingTd>{p.price != null ? Number(p.price).toFixed(2) : '--'}</CostingTd>
-                    <CostingTd>{canonical ? formatCanonicalUom(canonical) : String(p.uom || '--')}</CostingTd>
-                    <CostingTd>{formatDash(p.effectiveFrom ? String(p.effectiveFrom) : null)}</CostingTd>
-                    <CostingTd>{formatDash(p.effectiveTo ? String(p.effectiveTo) : null)}</CostingTd>
-                    <CostingTd>
+                    <CostingTd label="Raw material code" className="font-mono text-slate-900">{code}</CostingTd>
+                    <CostingTd label="Description">{rmDesc.get(code) || String(p.rawMaterialDesc || '--')}</CostingTd>
+                    <CostingTd label="Currency">{String(p.currency || '--')}</CostingTd>
+                    <CostingTd label="Unit price">{p.price != null ? Number(p.price).toFixed(2) : '--'}</CostingTd>
+                    <CostingTd label="UOM">{canonical ? formatCanonicalUom(canonical) : String(p.uom || '--')}</CostingTd>
+                    <CostingTd label="Effective from">{formatDash(p.effectiveFrom ? String(p.effectiveFrom) : null)}</CostingTd>
+                    <CostingTd label="Effective to">{formatDash(p.effectiveTo ? String(p.effectiveTo) : null)}</CostingTd>
+                    <CostingTd label="Status">
                       <CostingBadge tone={statusTone(String(p.status))}>{String(p.status)}</CostingBadge>
                     </CostingTd>
-                    <CostingTd>
+                    <CostingTd label="Approval status">
                       <CostingBadge tone={statusTone(String(p.workflowStatus))}>{String(p.workflowStatus)}</CostingBadge>
                     </CostingTd>
-                    <CostingTd>
+                    <CostingTd label="Actions">
                       <div className="flex items-center gap-0.5">
                         <button
                           type="button"

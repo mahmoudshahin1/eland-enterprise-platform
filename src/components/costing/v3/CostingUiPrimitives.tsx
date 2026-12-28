@@ -121,10 +121,11 @@ export function CostingBtn({
   );
 }
 
-export function CostingTable({ children }: { children: React.ReactNode }) {
+/** stackOnPhone: every cell carries a label, and on a phone each row reads as a card of "name: value" lines. */
+export function CostingTable({ children, stackOnPhone = false }: { children: React.ReactNode; stackOnPhone?: boolean }) {
   return (
-    <div className="eq-panel overflow-auto">
-      <table className="eq-table min-w-full">{children}</table>
+    <div className={`eq-panel overflow-auto ${stackOnPhone ? 'eq-stack-phone eq-stack-plain max-sm:px-3' : ''}`}>
+      <table className={`eq-table min-w-full ${stackOnPhone ? 'max-sm:!block max-sm:[&_td]:!px-0 max-sm:[&_td]:!h-auto' : ''}`}>{children}</table>
     </div>
   );
 }
@@ -137,8 +138,8 @@ export function CostingTh({ children, className = '' }: { children: React.ReactN
   );
 }
 
-export function CostingTd({ children, className = '', title }: { children: React.ReactNode; className?: string; title?: string }) {
-  return <td title={title} className={`text-ink ${className}`.trim()}>{children}</td>;
+export function CostingTd({ children, className = '', title, label }: { children: React.ReactNode; className?: string; title?: string; label?: string }) {
+  return <td data-label={label} title={title} className={`text-ink ${className}`.trim()}>{children}</td>;
 }
 
 export function CostingSidePanel({
