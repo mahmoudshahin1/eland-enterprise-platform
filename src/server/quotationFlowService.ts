@@ -1677,12 +1677,24 @@ export async function listTechnicalOfficeFilterOptions(actor: RequestActor) {
   const prisma = prismaOrThrow();
   // Every active Sales user, so the list is full before anyone sent a quotation, plus anyone else who
   // sent one (a manager or an admin who has since changed role keeps their old quotations findable).
+  // A regional person picks among their regions' Sales: those teams, anyone with no regional team, and who sent one of those quotations.
+  const regions = who.roles.admin ? [] : await technicalOfficeRegionsOf(who.id);
+  const regionalTeam = { isActive: true, team: { isActive: true, marketRegion: { not: null } } };
   const [salesUsers, salesGroups, engineers] = await Promise.all([
     prisma.userAccount.findMany({
-      where: { isActive: true, roles: { some: { role: { code: { in: [...SALES_ROLES] } } } } },
+      where: {
+        isActive: true,
+        roles: { some: { role: { code: { in: [...SALES_ROLES] } } } },
+        ...(regions.length
+          ? { OR: [{ orgTeamMemberships: { none: regionalTeam } }, { orgTeamMemberships: { some: { isActive: true, team: { isActive: true, marketRegion: { in: regions } } } } }] }
+          : {}),
+      },
       select: { id: true },
     }),
-    prisma.quotationFlow.groupBy({ by: ['salesUserId'], where: { salesUserId: { not: null }, sentToTechnicalOfficeAt: { not: null } } }),
+    prisma.quotationFlow.groupBy({
+      by: ['salesUserId'],
+      where: { salesUserId: { not: null }, sentToTechnicalOfficeAt: { not: null }, ...(regions.length ? { inquiry: { OR: [{ marketRegion: { in: regions } }, { marketRegion: null }] } } : {}) },
+    }),
     listTechnicalOfficeEngineers(actor),
   ]);
   const names = await userNames([...salesUsers.map((u) => u.id), ...salesGroups.map((g) => g.salesUserId)]);
