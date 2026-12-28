@@ -15,12 +15,14 @@ export const RELEASE_TRACK = [
 export function releaseTrackPosition(order: Pick<CustomerOrderTrackingRow, 'status' | 'release'>): number {
   const status = String(order.status || '').toUpperCase();
   if (status === 'CANCELLED') return 0;
+  // Until Sales confirms the order, sign-off is the open step, whatever a release record says.
+  if (status === 'DRAFT') return 1;
   const stage = order.release?.stage;
   if (stage === 'RELEASED') return 4; // dispatch is the open step once production is released
   if (stage === 'TECHNICAL_RELEASE') return 3;
   if (stage === 'FINANCIAL_RELEASE') return 2;
   if (status === 'CONFIRMED') return stage === 'PO_VALIDATION' || !stage ? 1 : 2;
-  return 1; // DRAFT: order placed, Sales sign-off pending
+  return 1; // order placed, Sales sign-off pending
 }
 
 export function releaseTrackState(order: Pick<CustomerOrderTrackingRow, 'status' | 'release'>, index: number): 'done' | 'now' | 'next' {
@@ -56,7 +58,7 @@ export function shipmentStatus(order: Pick<CustomerOrderTrackingRow, 'status' | 
   label: string;
   tone: 'done' | 'now' | 'next';
 } {
-  if (order.release?.stage === 'RELEASED') {
+  if (order.release?.stage === 'RELEASED' && String(order.status || '').toUpperCase() !== 'DRAFT') {
     return order.containerPlan ? { label: 'Loading planned', tone: 'now' } : { label: 'Loading plan pending', tone: 'now' };
   }
   return { label: 'Awaiting production', tone: 'next' };
