@@ -3,7 +3,7 @@
  * their TDS PDFs; or TDS PDFs alone for cables that are already in the Cable Master. R13-9, R13-14.2, C2 bulk upload (26 Dec 2026).
  */
 import React, { useRef, useState } from 'react';
-import { Download, Upload } from 'lucide-react';
+import { Paperclip, Download, Upload } from 'lucide-react';
 import type { NotTakenCable } from '../../../services/cableImportApiService';
 
 const isWorkbook = (f: File) => /\.(xlsx|xlsm|xls)$/i.test(f.name);
@@ -53,7 +53,7 @@ export const CableImportUpload: React.FC<Props> = ({ busy, canAddToMaster, onTem
 
   return (
     <section
-      className="border border-line bg-white p-3 space-y-3"
+      className="eq-panel eq-panel-pad space-y-3"
       data-testid="cable-import-drop"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
@@ -61,15 +61,17 @@ export const CableImportUpload: React.FC<Props> = ({ busy, canAddToMaster, onTem
         setFiles(Array.from(e.dataTransfer.files));
       }}
     >
-      <h2 className="font-bold text-ink">Cable import</h2>
-      <p className="text-[12px] text-slate-600">
+      <h2 className="eq-h2">Cable import</h2>
+      <div className="space-y-3 rounded-[var(--radius-card,12px)] border border-dashed border-line-strong bg-tint px-4 py-5 text-center">
+      <Upload className="mx-auto h-5 w-5 text-brand-500" aria-hidden />
+      <p className="mx-auto max-w-[68ch] text-[13px] font-semibold text-ink">
         Choose all the files together, or drop them here: the BOM Excel files from C2 and the TDS PDFs, each PDF named by its Material No. or C2 No. TDS PDFs alone are added to cables that are already in the Cable Master. The filled template also works.{' '}
         {canAddToMaster ? 'Upload keeps them in the queue below; Upload and add to master adds the new cables at once.' : 'They wait in the queue below until a Technical Office manager or Section Head adds them.'}
       </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="eq-btn3 inline-flex cursor-pointer items-center gap-1">
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <label className="eq-btn2 inline-flex cursor-pointer items-center gap-1">
           <input ref={input} type="file" accept=".xlsx,.xlsm,.xls,.pdf" multiple className="sr-only" aria-label="Cable files" onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
-          Choose files
+          <Paperclip className="h-3.5 w-3.5" aria-hidden /> Choose files
         </label>
         <span className="text-[12px] text-slate-600" data-testid="cable-import-chosen">
           {files.length === 0 ? 'No file chosen' : [...(workbooks.length === 1 ? [workbooks[0].name] : countOf(workbooks.length, 'Excel file', 'Excel files')), ...countOf(pdfs.length, 'PDF file', 'PDF files')].join(' + ')}
@@ -85,6 +87,7 @@ export const CableImportUpload: React.FC<Props> = ({ busy, canAddToMaster, onTem
         <button type="button" className="eq-btn2 inline-flex items-center gap-1" data-testid="cable-import-template" onClick={onTemplate}>
           <Download className="h-3.5 w-3.5" aria-hidden /> Download template
         </button>
+      </div>
       </div>
       {tooLarge && <p className="text-[12px] text-red-700" role="alert">The Excel files are more than 45 MB together. Upload them in two parts.</p>}
       {others.length > 0 && <p className="text-[12px] text-slate-600">Not taken (not Excel or PDF): {others.map((f) => f.name).join(', ')}</p>}
