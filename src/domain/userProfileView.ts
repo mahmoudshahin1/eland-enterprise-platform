@@ -55,11 +55,11 @@ export function visibleProfileFields(user: UserAccount): ProfileField[] {
     { key: 'userName', label: 'Username', value: display(user.userName) },
     { key: 'userType', label: 'Account type', value: formatUserType(user.userType) },
     { key: 'status', label: 'Status', value: display(user.status) },
-    { key: 'lastLogin', label: 'Last sign-in', value: display(user.lastLogin) },
+    { key: 'lastLogin', label: 'Last sign-in', value: formatProfileDateTime(user.lastLogin) },
   ];
 
   if (user.userType === 'customer') {
-    fields.splice(4, 0, { key: 'role', label: 'Role', value: display(user.role, 'Customer') });
+    fields.splice(4, 0, { key: 'role', label: 'Role', value: user.role === 'CUSTOMER_USER' ? 'Customer Portal User' : display(user.role, 'Customer') });
     fields.splice(5, 0, { key: 'companyName', label: 'Company', value: display(user.companyName) });
     if (user.customerCode) {
       fields.splice(6, 0, { key: 'customerCode', label: 'Customer code', value: user.customerCode });
@@ -67,9 +67,7 @@ export function visibleProfileFields(user: UserAccount): ProfileField[] {
     return fields;
   }
 
-  // Staff read role names and a formatted sign-in time (the customer rows above stay as they were).
-  const lastLogin = fields.find((f) => f.key === 'lastLogin');
-  if (lastLogin) lastLogin.value = formatProfileDateTime(user.lastLogin);
+  // Staff read the names of their roles.
   fields.splice(4, 0,
     { key: 'role', label: 'Role', value: staffRolesDisplay(user) },
     { key: 'department', label: 'Department', value: display(user.department) },

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { quotationRef } from '../../domain/documentNumbers';
 import { CheckCircle2, Clock, Package, AlertTriangle, FileText } from 'lucide-react';
+import { CableFace } from '../ui/art3d/CableFace';
 import { MessageNotice } from '../ui/NoticeDialog';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -314,8 +315,13 @@ export const CustomerOrdersPage: React.FC<{ initialFilter?: 'ALL' | 'DRAFT' | 'C
                     <tr key={l.lineNumber}>
                       <Td data-label="Line">{l.lineNumber}</Td>
                       <Td data-label="Cable" className="break-words">
-                        <b className="font-semibold">{l.materialNumber || '—'}</b>
-                        <span className="block text-[13px] text-muted">{l.itemDescription}</span>
+                        <span className="flex items-center gap-2.5">
+                          <CableFace description={l.itemDescription} size={32} />
+                          <span className="min-w-0">
+                            <b className="font-semibold">{l.materialNumber || '—'}</b>
+                            <span className="block text-[13px] text-muted">{l.itemDescription}</span>
+                          </span>
+                        </span>
                       </Td>
                       <Td data-label="Ordered length" numeric className="whitespace-nowrap">{formatSoLineLength(l as never)}</Td>
                       <Td data-label="Drums × cutting" className="whitespace-nowrap">

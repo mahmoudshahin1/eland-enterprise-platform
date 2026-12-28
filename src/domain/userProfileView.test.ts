@@ -65,10 +65,10 @@ describe('Authenticated profile field visibility', () => {
     assert.equal(formatProfileDateTime(''), '—');
   });
 
-  it('keeps the customer rows as they were', () => {
+  it('a customer reads the role in words and the sign-in as a date', () => {
     const customer = user({ userType: 'customer', role: 'CUSTOMER_USER', roles: ['CUSTOMER_USER'], lastLogin: '2026-12-17T07:30:00.000Z' });
     const fields = visibleProfileFields(customer);
-    assert.equal(fields.find((f) => f.key === 'lastLogin')?.value, '2026-12-17T07:30:00.000Z');
-    assert.equal(fields.find((f) => f.key === 'role')?.value, 'CUSTOMER_USER');
+    assert.equal(fields.find((f) => f.key === 'lastLogin')?.value, formatProfileDateTime('2026-12-17T07:30:00.000Z'));
+    assert.equal(fields.find((f) => f.key === 'role')?.value, 'Customer Portal User');
   });
 });

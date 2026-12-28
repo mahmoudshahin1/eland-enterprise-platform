@@ -25,7 +25,8 @@ export function CustomerPageHero({ title, subtitle, breadcrumbs, titleAccessory,
   const navigate = useNavigate();
   return (
     <PageHeader
-      className="mb-0"
+      // The buttons stay at the side of the title: the words beside them wrap instead.
+      className="mb-0 [&>div:first-child]:flex-1 [&>div:first-child]:basis-[28rem]"
       breadcrumbs={breadcrumbs?.map(({ label, to }) => ({ label, onClick: to ? () => navigate(to) : undefined }))}
       title={
         titleAccessory ? (
