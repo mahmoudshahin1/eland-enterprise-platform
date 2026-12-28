@@ -59,6 +59,7 @@ const DIAMETER_LABEL = /diameter|\bo\.?\s?d\b|قطر/i;
 const DESCRIPTION_LABEL = /desc|designation|cable type|وصف/i;
 const NOT_A_QUANTITY = /price|scrap|cost|\bpos\b|pos\.|سعر|هالك|مسلسل/i;
 const A_QUANTITY = /qty|quantity|consumption|weight|كمية|وزن/i;
+const A_COLUMN_HEADER = /qty|quantity|consumption|\buom\b|\bunit\b|كمية|وحدة/i;
 const MAX_HEADER_TEXT = 40;
 
 const text = (v: unknown): string => String(v ?? '').replace(/[\u200e\u200f\u00a0]/g, ' ').trim();
@@ -186,7 +187,9 @@ function readSheet(g: BomGrid, known: ReadonlySet<string>, limits: BomReadLimits
   }));
   const weights = labelled(WEIGHT_LABEL);
   const diameters = labelled(DIAMETER_LABEL);
-  const descriptions = freeRows.flatMap(({ row, r }) => row.flatMap((v, c) => {
+  // The header of a table is not a label of one cable: "Raw Material Description | Consumption".
+  const isTableHeader = (row: readonly unknown[]) => row.every((v) => numberOf(v) === null) && row.some((v) => A_COLUMN_HEADER.test(text(v)));
+  const descriptions = freeRows.filter(({ row }) => !isTableHeader(row)).flatMap(({ row, r }) => row.flatMap((v, c) => {
     if (!DESCRIPTION_LABEL.test(text(v)) || text(v).length > 60) return [];
     const beside = row.slice(c + 1).map(text).find((t) => t.length > 5 && !isCableNumber(t));
     const inside = /:\s*(.{6,})$/.exec(text(v));

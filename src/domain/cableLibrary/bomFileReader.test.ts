@@ -86,3 +86,17 @@ describe('the C2 BOM file reader', () => {
     assert.deepEqual(readBomGrids([[]], KNOWN), { cables: [], notes: [] });
   });
 });
+
+describe('A table header is not a cable description', () => {
+  it('a "Raw Material Description" column does not give the cable the next header as its name', () => {
+    const grid = [
+      ['Material Number', 'Raw Material Code', 'Raw Material Description', 'Consumption (kg/km)', 'UOM', 'Stage', 'Notes'],
+      ['10009489', 'CR01', 'Copper Rod 8mm', 310.5, 'KG', 'STRANDING', 'Conductor'],
+      ['10009489', 'XLPE01', 'XLPE Insulation Compound', 42, 'KG', 'INSULATION', 'Natural'],
+      ['10009489', 'LSHF01', 'LSHF Outer Sheath', 88, 'KG', 'SHEATHING', 'Black'],
+    ];
+    const [cable] = readBomGrids([grid], new Set()).cables;
+    assert.equal(cable.lines.length, 3);
+    assert.equal(cable.description, null);
+  });
+});
