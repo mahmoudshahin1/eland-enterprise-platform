@@ -87,7 +87,8 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     setter.call(input, value);
     input.dispatchEvent(new win.Event('input', { bubbles: true }));
   };
-  const leave = (el: Element) => el.dispatchEvent(new win.FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+  // A real blur: an event alone leaves the box focused, so it blurs, and saves, a second time.
+  const leave = (el: Element) => (el as HTMLElement).blur();
   const drag = (type: string, el: Element) => el.dispatchEvent(new win.Event(type, { bubbles: true, cancelable: true }));
   const rowIds = () => byTestId('techquote-cable-row').map((r) => r.getAttribute('data-line-id'));
 
@@ -451,6 +452,16 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
   });
 
   it('works the container plan out on the server when the engineer presses the button, and saves it only when Save plan is pressed (R13-8A)', async () => {
+    // Drums 2600 mm across, whatever drums this database suggests for the cable.
+    const wide = `TPBD-${stamp}`;
+    await prisma.drumMaster.create({
+      data: { drumCode: wide, drumType: 'Wooden', description: 'Wooden 2600', flange: 2600, barrel: 1500, innerWidth: 1300, outerWidth: 1500, capacity: 6000, maxWeight: 9000, emptyDrumNetWeightKg: 700, clearanceMm: 50, capacityUom: 'M', status: 'ACTIVE' },
+    });
+    for (const line of await prisma.commercialInquiryLine.findMany({ where: { inquiryId } })) {
+      const saved = line.drumSchedule as { rows: Array<Record<string, unknown>> };
+      await prisma.commercialInquiryLine.update({ where: { id: line.id }, data: { drumSchedule: { ...saved, rows: [{ ...saved.rows[0], drumCode: wide, noOfDrums: 1 }] } as object } });
+    }
+    mount();
     const button = await waitFor('Show container study', () => one('techquote-show-container'));
     assert.equal(one('techquote-container-plan'), undefined, 'nothing until the button is pressed');
     click(button);
@@ -459,8 +470,9 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
     // The drums of this quotation are 2600 mm across. Only the open-top 40OT can carry them (O44: a single layer over the inside height is allowed there,
     // marked for the shipping line's approval). The 40HQ is refused: the door opening of its draft specification (2597 mm, O32, not verified) is lower than
     // the drum. The closed boxes are refused as well, and the page lists every refused plan with its reasons (it does not just hide them).
-    assert.equal(one('techquote-container-type-20STD'), undefined, 'a 2600 mm drum does not stand in a 2390 mm box');
-    assert.equal(one('techquote-container-type-40HQ'), undefined, 'the 40HQ door opening of the draft specification is lower than the drum');
+    // Presence only: node prints a whole page element that is compared and differs.
+    assert.equal(Boolean(one('techquote-container-type-20STD')), false, 'a 2600 mm drum does not stand in a 2390 mm box');
+    assert.equal(Boolean(one('techquote-container-type-40HQ')), false, 'the 40HQ door opening of the draft specification is lower than the drum');
     const refused = one('techquote-container-rejected');
     assert.ok(refused, 'the refused plans are listed');
     assert.match(refused.textContent ?? '', /All 40HQ: .*does not pass the door height/);
@@ -495,7 +507,7 @@ describe('Technical Office quotation page: real buttons', { skip }, () => {
 
     // Hiding and showing the study again on an unchanged quotation records nothing new.
     const stampBefore = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId }, select: { commercialMetadata: true } });
-    const hide = [...doc().querySelectorAll('[data-testid="techquote-container"] button')].find((b) => b.textContent === 'Hide')!;
+    const hide = [...doc().querySelectorAll('[data-testid="techquote-container"] button')].find((b) => b.textContent?.trim() === 'Hide')!;
     click(hide);
     click(await waitFor('Show container study again', () => one('techquote-show-container')));
     await waitFor('the plan again', () => one('techquote-container-type-40OT'));

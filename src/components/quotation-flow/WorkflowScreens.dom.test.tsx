@@ -274,6 +274,8 @@ describe('R13-3 Costing box: Return to Technical Office, banner and history', { 
       if (p === `${API}/quotations/inq-7/technical`) return { body: { inquiryId: 'inq-7', lines: [] } };
       if (p === `${API}/quotations/inq-7/files`) return { body: { files: [] } };
       if (p === `${API}/quotations/inq-7/actions`) return { body: detail([]) };
+      // The page works the cost out as it opens (R13-14.4); this suite is about the buttons beside it.
+      if (p === `${API}/quotations/inq-7/cost-preview`) return { status: 409, body: { error: 'Not in this suite.' } };
       if (p.startsWith(`${API}/`)) return { body: {} };
       return undefined;
     });
