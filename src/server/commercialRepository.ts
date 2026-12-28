@@ -132,6 +132,8 @@ import { removeOrphanQuotationCableQuietly } from './cableLibrary/quotationNewCa
 import { assertSalesOfferOwner } from './salesOfferOwnerGuard';
 import { allowedDrumCodesForLine } from './packing/linePackingResolve';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
+import { resolveInquiryFreight, vipFreightBasis } from '../domain/inquiryGrandTotal';
+import { loadFreightCoverage } from './freightCoverageLoader';
 import { productionLengthLimitM } from '../domain/v2CuttingLengthService';
 
 /** A JSON column value: a missing or null payload is stored as JSON null. */
@@ -1011,6 +1013,29 @@ export async function sendInquiryToSales(
   }
 
   const sentAt = new Date().toISOString();
+  // The sea freight the VIP approves with this hand-off; the offer issues this figure.
+  let approvedFreight: Record<string, unknown> | null = null;
+  if (isVip) {
+    const meta = (existingMeta || {}) as Record<string, unknown>;
+    const quotation = await prisma.commercialQuotation.findFirst({
+      where: { inquiryId: found.id, isCurrent: true },
+      include: { lines: { include: { pricingSnapshot: true } } },
+    });
+    const inquiryLines = await prisma.commercialInquiryLine.findMany({ where: { inquiryId: found.id }, select: { id: true } });
+    const offer = await prisma.financialOfferSnapshot.findFirst({
+      where: { inquiryId: found.id, isCurrent: true },
+      select: { shipmentTotal: true, warningsJson: true, shipmentLines: { select: { shipmentGroupId: true, shipmentCostSnapshotId: true, groupTotal: true, typeLines: { select: { containerQuantity: true } } } } },
+    });
+    const coverage = (await loadFreightCoverage(prisma, [{
+      id: found.id,
+      lineIds: inquiryLines.map((l) => l.id),
+      pricedLines: (quotation?.lines ?? []).filter((l) => l.inquiryLineId).map((l) => ({ inquiryLineId: l.inquiryLineId as string, pricedCalculationId: l.pricingSnapshot?.v2CostingCalculationId ?? null })),
+      offer,
+    }])).get(found.id);
+    const basis = vipFreightBasis(meta);
+    const incoterm = typeof meta.incoterms === 'string' && meta.incoterms ? meta.incoterms : (found as { incoterms?: string | null }).incoterms;
+    approvedFreight = { ...basis, total: resolveInquiryFreight({ ...basis, freightCoverage: coverage, incoterm }).freightTotal };
+  }
   const { reserveVipQuotationNumberTx } = await import('./v2QuotationRepository');
   const withPath = (metadata: Record<string, unknown>) => (onPath ? onPathMetadata(metadata, found.id) : metadata);
   // One transaction: the hand-off and, for VIP, the quotation number reserved on the draft offer
@@ -1031,6 +1056,7 @@ export async function sendInquiryToSales(
           ...(((current?.commercialMetadata || existingMeta) as Record<string, unknown>) || {}),
           requestedFulfillmentType: fulfillmentType,
           submittedToSales: true,
+          ...(approvedFreight ? { vipApprovedFreight: approvedFreight } : {}),
           submittedToSalesAt: sentAt,
           productionStatus: 'AWAITING_SALES_SIGN_OFF',
         }) as Prisma.InputJsonValue,

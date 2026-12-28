@@ -465,6 +465,10 @@ export function buildIssuedCommercialOfferDocument(input: {
   shipmentTotal?: unknown;
   /** Every group's freight is inside the cable prices (the freight row then names it instead of 0.00). */
   freightIncludedInPrices?: boolean;
+  /** "1 x 20ft container": named on the freight row when the freight is charged beside the cables. */
+  containerLabel?: string | null;
+  /** The terms leave sea freight to the buyer: the document has no freight row. */
+  hideShipping?: boolean;
   grandTotal?: unknown;
   customerName: string;
   customerCountry?: string | null;
@@ -523,7 +527,8 @@ export function buildIssuedCommercialOfferDocument(input: {
     grandTotal: num(input.grandTotal),
     productsTotalLabel: 'Grand Total (Products)',
     grandTotalLabel: grandTotalLabel(incoterms, destination),
-    shippingLabel: shippingLabel(incoterms, destination),
+    shippingLabel: [shippingLabel(incoterms, destination), input.containerLabel].filter(Boolean).join(', '),
+    ...(input.hideShipping ? { hideShipping: true } : {}),
     priceAdjustment,
     terms: buildCommercialTerms({
       priceAdjustment,

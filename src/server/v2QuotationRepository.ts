@@ -28,6 +28,7 @@ import { Prisma } from '@prisma/client';
 import { getPrisma } from './db';
 import { ACTIVE_COMPANY_LINK, assertCustomerActiveForQuoting } from './customerCompanyStatus';
 import { loadFreightCoverage } from './freightCoverageLoader';
+import { quotationFreightTotal } from '../domain/costing/quotationFreight';
 import type { RequestActor } from './auth';
 import { appendServerAudit } from './serverAudit';
 import { salesQuotationOfferIdentity } from './salesQuotationOfferNumber';
@@ -47,6 +48,7 @@ import { loadImportedCableCalculationEvidence } from './importedCableCalculation
 import { assertCanAccessInquiryOwnership, assertCanApproveQuotation, assertCanIssueQuotation, assertCanManageQuotations } from './rbac';
 import { assertV2StatusTransition, isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
+import { resolveInquiryFreight, seaFreightExcluded, vipFreightBasis } from '../domain/inquiryGrandTotal';
 import type { QuotationReadinessOptions } from '../domain/v2QuotationService';
 import {
   buildIssuedCommercialOfferDocument,
@@ -1448,7 +1450,20 @@ async function buildIssuedOfferForQuotation(
   ).get(inquiry.id);
 
   // The offer's shipment total, even 0 when the freight is inside the cable prices; else the freight Costing entered.
-  const computedShipmentTotal = offerDocumentShipmentTotal(offer ? offer.shipmentTotal : null, meta, quotation.currency, Boolean(freightCoverage?.allGroupsCosted));
+  let computedShipmentTotal = offerDocumentShipmentTotal(offer ? offer.shipmentTotal : null, meta, quotation.currency, Boolean(freightCoverage?.allGroupsCosted));
+  // A VIP approved cables plus sea freight at Calculate: the offer charges that freight on its own row.
+  let containerLabel: string | null = null;
+  const vip = canCalculateInquiry(inquiry);
+  const noSeaFreight = vip && seaFreightExcluded(resolvedIncoterms) && !freightCoverage?.allGroupsCosted;
+  if (vip && !freightCoverage?.allGroupsCosted && !noSeaFreight && !quotationFreightTotal(meta, quotation.currency)) {
+    const approved = vipFreightBasis(meta);
+    const stored = meta.vipApprovedFreight as (typeof approved & { total?: number }) | undefined;
+    const same = stored && stored.containerType === approved.containerType && stored.containerCount === approved.containerCount && stored.destination === approved.destination;
+    computedShipmentTotal = same && typeof stored.total === 'number'
+      ? stored.total
+      : resolveInquiryFreight({ ...approved, freightCoverage, incoterm: resolvedIncoterms }).freightTotal;
+    if (computedShipmentTotal > 0) containerLabel = `${approved.containerCount} x ${approved.containerType === '20STD' ? '20ft' : '40ft'} container`;
+  }
   const computedGrandTotal = Math.round((finalProductsTotal + computedShipmentTotal) * 100) / 100;
 
   const rawOwner = quotation.quotationOwner || inquiry.quotationOwner || inquiry.salesAgent || null;
@@ -1480,6 +1495,8 @@ async function buildIssuedOfferForQuotation(
     productsTotal: finalProductsTotal,
     shipmentTotal: computedShipmentTotal,
     freightIncludedInPrices: Boolean(freightCoverage?.allGroupsCosted),
+    containerLabel,
+    hideShipping: noSeaFreight && computedShipmentTotal === 0,
     grandTotal: computedGrandTotal,
     customerName: inquiry.customerName,
     contactPerson: inquiry.contactPerson,

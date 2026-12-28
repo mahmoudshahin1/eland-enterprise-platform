@@ -200,6 +200,7 @@ import {
   resolveInquiryCommercialTotals,
   CONTAINER_WHEN_NONE_PICKED,
   inquiryFreightLabel,
+  issuedOfferFreight,
   salesQuotationTotals,
   resolveSubmittedProductsTotal,
 } from '../../domain/inquiryGrandTotal';
@@ -2167,9 +2168,18 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     containerCount: preferredContainerCount,
     // Freight already inside the cable prices (costed with the container study) is not estimated again.
     freightCoverage: inquiry.commercialFreightCoverage ?? null,
+    incoterm: (inquiry.commercialMetadata?.incoterms as string | undefined) || inquiry.incoterms,
+    issuedFreight: issuedOfferFreight(v2Quotation?.commercialOfferSnapshot),
   });
   // A quotation Sales made charges what its offer says, also on the customer's page: never the estimate.
-  const commercialTotals = salesPage || isOrdinaryQuotation(inquiry) ? salesQuotationTotals(estimatedTotals, inquiry.commercialMetadata, inquiry.currency) : estimatedTotals;
+  const commercialTotals = (salesPage && !canCalculateInquiry(inquiry)) || isOrdinaryQuotation(inquiry) ? salesQuotationTotals(estimatedTotals, inquiry.commercialMetadata, inquiry.currency) : estimatedTotals;
+  // Until the offer is issued, the freight Sales sees on a VIP is the system's estimate.
+  const freightIsEstimate = !isCustomer && canCalculateInquiry(inquiry) && issuedOfferFreight(v2Quotation?.commercialOfferSnapshot) == null
+    && !commercialTotals.freightIncludedInPrices && Number(commercialTotals.freightTotal) > 0;
+  const freightText = () => {
+    const label = inquiryFreightLabel(commercialTotals, formatCommercialMoney);
+    return label && freightIsEstimate ? `${label} (estimate)` : label;
+  };
   const releasedSalesOrderId =
     typeof inquiry.commercialMetadata?.releasedSalesOrderId === 'string'
       ? inquiry.commercialMetadata.releasedSalesOrderId
@@ -2822,7 +2832,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   ? null
                   : `${commercialTotals.productsTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${inquiry.currency}`
           }
-          freightCostLabel={freightHiddenHere ? null : commercialFiguresPending ? '—' : commercialTotals.freightTotal === 0 && /^EXW/i.test(headerForm?.incoterms || inquiry.incoterms || '') ? 'Not included' : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
+          freightCostLabel={freightHiddenHere ? null : commercialFiguresPending ? '—' : commercialTotals.freightTotal === 0 && /^EXW/i.test(headerForm?.incoterms || inquiry.incoterms || '') ? 'Not included' : freightText()}
           grandTotalLabel={
             freightHiddenHere
               ? null
@@ -3798,7 +3808,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                     <div>
                       <span className="text-muted block text-[12px]">Sea Freight:</span>
                       <span className="text-[18px] font-semibold tabular-nums text-ink">
-                        {inquiryFreightLabel(commercialTotals, formatCommercialMoney) ?? '—'}
+                        {freightText() ?? '—'}
                       </span>
                     </div>
                     <div>
@@ -4148,7 +4158,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 className="order-first xl:order-none"
                 quotation={customerOfferDecisionPending ? v2Quotation : null}
                 productsLabel={commercialFiguresPending || commercialTotals.productsTotal == null ? null : formatCommercialMoney(Number(commercialTotals.productsTotal))}
-                freightLabel={freightHiddenHere || commercialFiguresPending ? null : inquiryFreightLabel(commercialTotals, formatCommercialMoney)}
+                freightLabel={freightHiddenHere || commercialFiguresPending ? null : freightText()}
                 grandTotalLabel={offerGrandTotalLabel}
                 actions={
                   customerOfferDecisionPending && v2Quotation

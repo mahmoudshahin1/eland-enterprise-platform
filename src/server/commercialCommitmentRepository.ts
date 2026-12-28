@@ -30,7 +30,7 @@ import {
 import { salesPricingApprovalApplies } from '../domain/salesPricingApproval';
 import type { Prisma } from '@prisma/client';
 import { isV2InquiryMetadata } from '../domain/v2InquiryWorkflow';
-import { resolveInquiryCommercialTotals, salesQuotationTotals } from '../domain/inquiryGrandTotal';
+import { issuedOfferFreight, resolveInquiryCommercialTotals, salesQuotationTotals } from '../domain/inquiryGrandTotal';
 import { canCalculateInquiry } from '../domain/inquiryProcessCommands';
 import { hasSalesTerms, quotationExtrasTotal, quotationTermsResult, readSalesTerms, withoutFreightEntry } from '../domain/salesTerms';
 import { isOrdinaryQuotation } from '../domain/customerRequest';
@@ -919,7 +919,7 @@ async function decorateSalesOrdersForDisplay<
   const quotations = quotationIds.length
     ? await prisma.commercialQuotation.findMany({
         where: { id: { in: quotationIds } },
-        select: { id: true, inquiryId: true, quotationNumber: true, versionNo: true },
+        select: { id: true, inquiryId: true, quotationNumber: true, versionNo: true, commercialOfferSnapshot: true },
       })
     : [];
   const inquiryIdByQuotation = new Map(quotations.map((row) => [row.id, row.inquiryId]));
@@ -943,6 +943,7 @@ async function decorateSalesOrdersForDisplay<
           requestedDeliveryDate: true,
           customerReference: true,
           commercialMetadata: true,
+          incoterms: true,
         },
       })
     : [];
@@ -1006,6 +1007,9 @@ async function decorateSalesOrdersForDisplay<
             destination,
             containerCount: Number(meta.preferredContainerCount) || 1,
             freightCoverage: inquiryId ? freightCoverageByInquiry.get(inquiryId) ?? null : null,
+            incoterm: typeof meta.incoterms === 'string' && meta.incoterms ? meta.incoterms : inquiry.incoterms,
+            // Once an offer is issued, the order charges its freight, never a new estimate.
+            issuedFreight: issuedOfferFreight(order.quotationId ? quotationById.get(order.quotationId)?.commercialOfferSnapshot : null),
           })
         : { productsTotal: products, freightTotal: 0, grandTotal: products, freightIncludedInPrices: false };
     const quotation = order.quotationId ? quotationById.get(order.quotationId) : undefined;

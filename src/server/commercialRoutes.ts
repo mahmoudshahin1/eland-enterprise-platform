@@ -1175,7 +1175,8 @@ quotationsRouter.get('/', async (req, res) => {
       quotations: projectQuotationListForActor(quotations, actor).map((quotation) => {
         const shown = offerWithCustomerNumber(actor, quotation);
         const offerTotal = totals.get(quotation.id);
-        return offerTotal != null ? { ...shown, offerTotal: String(offerTotal) } : shown;
+        // Only for a reader who is shown the quotation's price: the total never goes where the price does not.
+        return offerTotal != null && (shown as { sellingPrice?: unknown }).sellingPrice != null ? { ...shown, offerTotal: String(offerTotal) } : shown;
       }),
     });
   } catch (err: any) {

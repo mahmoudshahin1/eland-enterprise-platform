@@ -121,6 +121,22 @@ export interface InquiryFreightInput {
    * (unit freight x containerCount).
    */
   freightCoverage?: OfferFreightCoverage | null;
+  /** The sale's Incoterm: terms that leave sea freight to the buyer add none. */
+  incoterm?: string | null;
+  /** The freight of the offer already issued; it stands as the customer received it. */
+  issuedFreight?: number | null;
+}
+
+/** EXW, FCA and FOB leave the sea freight to the buyer. No Incoterm recorded keeps the freight. */
+export function seaFreightExcluded(incoterm?: string | null): boolean {
+  return /^\s*(EXW|FCA|FOB)\b/i.test(incoterm || '');
+}
+
+/** The freight inside an issued offer document's grand total; null while no offer has been issued. */
+export function issuedOfferFreight(offerDocument: unknown): number | null {
+  const doc = offerDocument as { grandTotal?: unknown; productsTotal?: unknown } | null | undefined;
+  if (typeof doc?.grandTotal !== 'number' || typeof doc.productsTotal !== 'number') return null;
+  return Math.max(0, Math.round((doc.grandTotal - doc.productsTotal) * 100) / 100);
 }
 
 export interface InquiryFreight {
@@ -129,12 +145,25 @@ export interface InquiryFreight {
   freightIncludedInPrices: boolean;
 }
 
+/** The container facts a VIP's freight is worked out from. */
+export function vipFreightBasis(meta: Record<string, unknown>): { containerType: string; containerCount: number; destination: string | null } {
+  return {
+    containerType: String(meta.preferredContainerType || CONTAINER_WHEN_NONE_PICKED.type).toUpperCase(),
+    containerCount: Math.max(1, Math.floor(Number(meta.preferredContainerCount) || 1)),
+    destination: typeof meta.deliveryDestination === 'string' ? meta.deliveryDestination : null,
+  };
+}
+
 /** The sea freight to add on top of the products total. */
 export function resolveInquiryFreight(input: InquiryFreightInput): InquiryFreight {
   const coverage = input.freightCoverage;
+  if (input.issuedFreight != null) {
+    return { freightTotal: input.issuedFreight, freightIncludedInPrices: Boolean(coverage?.allGroupsCosted) && input.issuedFreight === 0 };
+  }
   if (coverage?.allGroupsCosted) {
     return { freightTotal: coverage.offerShipmentTotal, freightIncludedInPrices: true };
   }
+  if (seaFreightExcluded(input.incoterm)) return { freightTotal: 0, freightIncludedInPrices: false };
   const unit = unitSeaFreightUsd(input.containerType, input.destination, input.defaultUnitFreightUsd);
   if (coverage) {
     return { freightTotal: coverage.pricedFreight + unit * Math.max(0, coverage.estimatedContainers), freightIncludedInPrices: false };
