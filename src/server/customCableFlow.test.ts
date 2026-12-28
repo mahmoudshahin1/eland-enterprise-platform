@@ -60,8 +60,9 @@ describe('custom cable flow — wiring and safety (static)', () => {
 
   it('customer-only cables are filtered out of every customer catalog entry point', () => {
     const repo = read('src/server/masterDataRepository.ts');
-    assert.match(repo, /cableVisibilityWhere\(query\.customerMasterIds\)/);
-    assert.match(repo, /cableVisibilityWhere\(options\.customerMasterIds\)/);
+    // The visibility rule, and no cable that waits for approval after an import (cableVisibility.ts; both are checked in customCableDomain.test.ts).
+    assert.match(repo, /catalogVisibilityWhere\(query\.customerMasterIds\)/);
+    assert.match(repo, /catalogVisibilityWhere\(options\.customerMasterIds\)/);
     assert.match(repo, /visibilityScope: 'GLOBAL'/);
     assert.match(read('src/server/masterDataRoutes.ts'), /customerMasterIds: actor\.userType === 'customer'/);
     assert.match(read('src/server/v2CableSearchRoutes.ts'), /customerMasterIds: actorKind === 'customer'/);

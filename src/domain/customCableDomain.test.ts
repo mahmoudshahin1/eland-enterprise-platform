@@ -7,7 +7,7 @@ import {
   transitionCustomCable,
   CUSTOM_CABLE_STATES,
 } from './customCableWorkflow';
-import { cableVisibilityWhere, cableVisibleTo } from './cableVisibility';
+import { cableVisibilityWhere, cableVisibleTo, catalogVisibilityWhere } from './cableVisibility';
 import { diffQuotationRevisions, type RevisionLine } from './quotationRevisionDiff';
 
 describe('customCableActorFrom — who may do what', () => {
@@ -104,6 +104,9 @@ describe('cableVisibility — customer-only cables never leak', () => {
       OR: [{ visibilityScope: 'GLOBAL' }, { visibilityScope: 'CUSTOMER_ONLY', ownerCustomerId: { in: ['cust-1'] } }],
     });
     assert.deepEqual(cableVisibilityWhere([]), { OR: [{ visibilityScope: 'GLOBAL' }] });
+    // A customer's catalog keeps that rule and leaves out what waits for approval after an import; staff are not limited.
+    for (const ids of [['cust-1'], []]) assert.deepEqual(catalogVisibilityWhere(ids), { ...cableVisibilityWhere(ids), approvalStatus: { not: 'PENDING_IMPORT_APPROVAL' } });
+    assert.equal(catalogVisibilityWhere(null), null);
   });
 });
 
