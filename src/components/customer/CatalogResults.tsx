@@ -1,29 +1,18 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, Eye, FileText, ShoppingCart } from 'lucide-react';
+import { Eye, FileText, ShoppingCart } from 'lucide-react';
 import {
   CUSTOMER_CATALOG_PAGE_SIZES,
-  catalogPageWindow,
   formatCatalogCores,
   formatCatalogSize,
   type CustomerCatalogProduct,
 } from '../../domain/customerCableCatalog';
 import { Button, EmptyState, LoadingState, Table, TBody, Td, Th, THead } from '../ui';
-import { CableCrossSectionIcon } from '../ui/icons';
-
-/** The category's picture, or the cable icon where no category is open. */
-export function CatalogThumb({ src, alt, large = false }: { src?: string; alt: string; large?: boolean }) {
-  return (
-    <span className={`flex shrink-0 items-center justify-center overflow-hidden rounded-field border border-line bg-white ${large ? 'h-16 w-16' : 'h-10 w-10'}`}>
-      {src ? <img src={src} alt="" className="h-full w-full object-contain" /> : <CableCrossSectionIcon className="h-7 w-7 text-muted" aria-label={alt} />}
-    </span>
-  );
-}
+import { CableFace } from '../ui/art3d/CableFace';
 
 interface CatalogResultsProps {
   cables: CustomerCatalogProduct[];
   loading: boolean;
   view: 'table' | 'card';
-  thumbSrc?: string;
   selected: Map<string, CustomerCatalogProduct>;
   onSelect: (cable: CustomerCatalogProduct, checked: boolean) => void;
   onSelectPage: (checked: boolean) => void;
@@ -38,7 +27,6 @@ export function CatalogResults({
   cables,
   loading,
   view,
-  thumbSrc,
   selected,
   onSelect,
   onSelectPage,
@@ -53,17 +41,17 @@ export function CatalogResults({
   const allSelected = cables.every((row) => selected.has(row.materialNumber));
   const actions = (cable: CustomerCatalogProduct) => (
     <>
-      <Button variant="tertiary" size="sm" leadingIcon={Eye} aria-label={`View ${cable.materialNumber}`} onClick={() => onView(cable)}>
-        View
+      <Button variant="tertiary" size="sm" aria-label={`View ${cable.materialNumber}`} title="View" onClick={() => onView(cable)}>
+        <Eye className="h-4 w-4" aria-hidden />
       </Button>
       <Button
         variant="tertiary"
         size="sm"
-        leadingIcon={FileText}
         aria-label={`Technical Data Sheet for ${cable.materialNumber}`}
+        title="Technical Data Sheet"
         onClick={() => onTds(cable.materialNumber)}
       >
-        TDS
+        <FileText className="h-4 w-4" aria-hidden />
       </Button>
       <Button variant="secondary" size="sm" leadingIcon={ShoppingCart} data-tour="products-add-cart" onClick={() => onAddToCart(cable)}>
         {justAddedId === cable.materialNumber ? 'Added' : 'Add to Cart'}
@@ -108,7 +96,7 @@ export function CatalogResults({
               </Td>
               <Td>
                 <span className="flex min-w-[12rem] items-center 2xl:min-w-[16rem] gap-2.5">
-                  <CatalogThumb src={thumbSrc} alt={cable.description} />
+                  <CableFace description={cable.description} size={32} />
                   <span className="min-w-0 break-words leading-snug">{cable.description}</span>
                 </span>
               </Td>
@@ -118,8 +106,7 @@ export function CatalogResults({
               <Td numeric className="whitespace-nowrap">{formatCatalogCores(cable.display.cores)}</Td>
               <Td className="whitespace-nowrap">{cable.display.standard || '—'}</Td>
               <Td className="whitespace-nowrap">
-                {/* Below 1536 the three actions take two lines, so Add to Cart is not cut off the side. */}
-                <span className="flex items-center justify-end gap-1 max-2xl:ms-auto max-2xl:w-[10.5rem] max-2xl:flex-wrap">{actions(cable)}</span>
+                <span className="flex items-center justify-end gap-1">{actions(cable)}</span>
               </Td>
             </tr>
           ))}
@@ -139,7 +126,7 @@ export function CatalogResults({
         <article key={cable.materialNumber} className="eq-panel eq-panel-pad flex min-w-0 flex-col gap-3">
           <div className="flex items-start gap-3">
             {checkbox(cable)}
-            <CatalogThumb src={thumbSrc} alt={cable.description} />
+            <CableFace description={cable.description} />
             <div className="min-w-0">
               <button type="button" className="eq-link" onClick={() => onView(cable)}>
                 {cable.materialNumber}
@@ -185,7 +172,6 @@ export function CatalogPager({
   onPage: (page: number) => void;
   onPageSize: (size: number) => void;
 }) {
-  const arrow = 'grid h-9 w-9 place-items-center rounded-btn border border-line-strong bg-white text-brand-500 hover:bg-tint disabled:opacity-40';
   return (
     <div className="eq-panel flex flex-wrap items-center justify-between gap-3 px-[18px] py-3 text-[13px] text-muted">
       <label className="inline-flex items-center gap-2">
@@ -198,30 +184,14 @@ export function CatalogPager({
           ))}
         </select>
       </label>
-      <nav className="flex flex-wrap items-center gap-1" aria-label="Pagination">
-        <button type="button" disabled={page <= 1} onClick={() => onPage(Math.max(1, page - 1))} className={arrow} aria-label="Previous page">
-          <ChevronLeft className="h-4 w-4" aria-hidden />
-        </button>
-        {catalogPageWindow(page, pageCount).map((item, index) =>
-          item === 'ellipsis' ? (
-            <span key={`e-${index}`} className="px-1">
-              …
-            </span>
-          ) : (
-            <button
-              key={item}
-              type="button"
-              aria-current={item === page ? 'page' : undefined}
-              onClick={() => onPage(item)}
-              className={`h-9 min-w-9 rounded-btn px-2 font-semibold ${item === page ? 'bg-brand-500 text-white' : 'text-brand-500 hover:bg-tint'}`}
-            >
-              {item}
-            </button>
-          )
-        )}
-        <button type="button" disabled={page >= pageCount} onClick={() => onPage(Math.min(pageCount, page + 1))} className={arrow} aria-label="Next page">
-          <ChevronRight className="h-4 w-4" aria-hidden />
-        </button>
+      <nav className="flex flex-wrap items-center gap-2" aria-label="Pagination">
+        <Button variant="tertiary" size="sm" disabled={page <= 1} onClick={() => onPage(Math.max(1, page - 1))} aria-label="Previous page">
+          Previous
+        </Button>
+        <span className="tabular-nums">Page {page} of {Math.max(1, pageCount)}</span>
+        <Button variant="tertiary" size="sm" disabled={page >= pageCount} onClick={() => onPage(Math.min(pageCount, page + 1))} aria-label="Next page">
+          Next
+        </Button>
       </nav>
     </div>
   );

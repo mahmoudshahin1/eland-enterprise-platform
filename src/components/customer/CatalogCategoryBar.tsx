@@ -27,9 +27,9 @@ export function CatalogCategoryBar({
             type="button"
             aria-pressed={on}
             onClick={() => onPick(card.id)}
-            className={`eq-panel flex min-w-0 items-center gap-2.5 p-2 text-start hover:border-brand-500 ${on ? '!border-brand-500 !bg-tint' : ''}`}
+            className={`eq-panel flex min-w-0 items-center gap-2.5 p-2 text-start hover:border-brand-500 xl:flex-col xl:justify-start xl:text-center ${on ? '!border-brand-500 !bg-tint' : ''}`}
           >
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-field bg-white">
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-field bg-white xl:h-16 xl:w-full">
               {card.img ? <img src={card.img} alt="" className="h-full w-full object-cover" /> : null}
             </span>
             <span className="min-w-0">

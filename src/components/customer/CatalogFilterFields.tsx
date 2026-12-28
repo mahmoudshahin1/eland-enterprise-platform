@@ -87,13 +87,16 @@ export function CatalogFilterFields({
   category: string | null;
   onCategory: (category: string) => void;
 }) {
-  const grid = stacked ? 'grid gap-3' : 'grid grid-cols-5 gap-3';
+  // Above the table the filters are a row of pills, each named by itself; in the side panel they keep their labels.
+  const grid = stacked ? 'grid gap-3' : 'flex flex-wrap items-center gap-2';
+  const labelClass = stacked ? 'eq-label min-w-0' : 'min-w-0';
+  const labelText = stacked ? '' : 'sr-only';
   const hidden = moreFiltersSet(filters);
   const facetField = ([key, label, placeholder]: [FacetKey, string, string]) => (
-    <label key={key} className="eq-label min-w-0">
-      {label}
-      <Select value={filters[key]} onChange={(e) => onFilter(key, e.target.value)}>
-        <option value="">{placeholder}</option>
+    <label key={key} className={labelClass}>
+      <span className={labelText}>{label}</span>
+      <Select className={stacked ? '' : '!w-auto !rounded-full'} value={filters[key]} onChange={(e) => onFilter(key, e.target.value)}>
+        <option value="">{stacked ? placeholder : label}</option>
         {((facets?.[key] as string[] | undefined) || []).map((value) => (
           <option key={value} value={value}>
             {key === 'voltageClass' ? VOLTAGE_CLASS_LABEL[value] || value : value}
@@ -128,9 +131,9 @@ export function CatalogFilterFields({
         <div className={grid}>
           {MORE_FIELDS.map(facetField)}
           {EXACT_FIELDS.map(([key, label, placeholder]) => (
-            <label key={key} className="eq-label min-w-0">
-              {label}
-              <Input value={filters[key]} onChange={(e) => onFilter(key, e.target.value)} placeholder={placeholder} />
+            <label key={key} className={labelClass}>
+              <span className={labelText}>{label}</span>
+              <Input className={stacked ? '' : '!w-44 !rounded-full'} value={filters[key]} onChange={(e) => onFilter(key, e.target.value)} placeholder={placeholder} />
             </label>
           ))}
         </div>

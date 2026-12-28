@@ -79,19 +79,17 @@ export function CustomerHomeRecentInquiries({
             const cable = line?.cableDescription || inquiry.projectName || '—';
             const look = homeStatusLook(inquiry.status);
             return (
-              <Row key={inquiry.id} tone={look.row} className="flex flex-wrap items-center justify-between gap-x-3">
-                <div className="min-w-0 flex-1 basis-48">
-                  <Link to={customerInquiryDetailPath(inquiry.id)} className="eq-row-no text-sm hover:underline">
-                    {inquiry.inquiryNumber}
-                  </Link>
-                  <p className="break-words text-[13px] text-muted">
-                    {cable}
-                    {line?.cableDescription && more > 0 ? ` and ${more} more` : ''}
-                  </p>
-                </div>
-                <div className="shrink-0 text-end">
+              <Row key={inquiry.id} tone={look.row}>
+                <Link to={customerInquiryDetailPath(inquiry.id)} className="eq-row-no text-sm hover:underline">
+                  {inquiry.inquiryNumber}
+                </Link>
+                <p className="break-words text-[13px] text-muted">
+                  {cable}
+                  {line?.cableDescription && more > 0 ? ` and ${more} more` : ''}
+                </p>
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                   <Badge tone={look.badge}>{mapInquiryStatusLabel(inquiry.status)}</Badge>
-                  <p className="mt-1 text-[12px] text-muted">{formatInquiryDate(inquiry.inquiryDate || inquiry.createdAt)}</p>
+                  <span className="text-[12px] text-muted">{formatInquiryDate(inquiry.inquiryDate || inquiry.createdAt)}</span>
                 </div>
               </Row>
             );

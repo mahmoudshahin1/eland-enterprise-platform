@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Filter, Search, ShoppingCart, Plus, Box, Download } from 'lucide-react';
+import { Filter, Search, ShoppingCart, ChevronDown, MoreHorizontal, Plus, Box, Download } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import {
   CUSTOMER_CATALOG_CATEGORY_META,
@@ -30,7 +30,9 @@ import { Button, Drawer, Input, KeyFacts, Modal } from '../ui';
 import { CatalogCart } from './CatalogCart';
 import { CatalogCategoryBar } from './CatalogCategoryBar';
 import { CatalogFilterFields, EMPTY_FILTERS, type CatalogFilters } from './CatalogFilterFields';
-import { CatalogPager, CatalogResults, CatalogThumb } from './CatalogResults';
+import { CatalogPager, CatalogResults } from './CatalogResults';
+import { CableFace } from '../ui/art3d/CableFace';
+import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import { usePhoneWidth } from './usePhoneWidth';
 import { TdsViewerModal } from '../tds/TdsViewer';
 import type { V2CableSearchHit } from '../../domain/v2AdvancedCableSearch';
@@ -386,16 +388,18 @@ export function CustomerProductsPage() {
         }
         actions={
           <>
-            <Button leadingIcon={Plus} onClick={() => navigate('/customer/build-cable')}>Build via parameters</Button>
             <Button variant="secondary" leadingIcon={Filter} onClick={() => setAdvancedOpen(true)}>
               Search by parameters
             </Button>
-            <Button variant="secondary" leadingIcon={Box} onClick={() => navigate('/customer/cable-studio')}>
-              Cable Studio (3D)
-            </Button>
-            <Button variant="secondary" leadingIcon={Download} onClick={() => void downloadCustomerCableProductsExcel(jwtToken, queryPayload)}>
-              Download Excel
-            </Button>
+            <RowMenu label="More" text={<><MoreHorizontal className="h-4 w-4" aria-hidden /> More <ChevronDown className="h-4 w-4" aria-hidden /></>} testId="products-more">
+              <button type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => navigate('/customer/cable-studio')}>
+                <Box className="h-4 w-4" aria-hidden /> Cable Studio (3D)
+              </button>
+              <button type="button" role="menuitem" className={ROW_MENU_ITEM} onClick={() => void downloadCustomerCableProductsExcel(jwtToken, queryPayload)}>
+                <Download className="h-4 w-4" aria-hidden /> Download Excel
+              </button>
+            </RowMenu>
+            <Button leadingIcon={Plus} onClick={() => navigate('/customer/build-cable')}>Build via parameters</Button>
           </>
         }
       />
@@ -496,7 +500,6 @@ export function CustomerProductsPage() {
           cables={cables}
           loading={loading}
           view={view}
-          thumbSrc={meta?.imageSrc}
           selected={selected}
           onSelect={toggleSelected}
           onSelectPage={togglePageSelected}
@@ -567,7 +570,7 @@ export function CustomerProductsPage() {
         {viewing ? (
           <div className="space-y-4">
             <div className="flex items-start gap-3">
-              <CatalogThumb src={meta?.imageSrc} alt={viewing.description} large />
+              <CableFace description={viewing.description} size={64} />
               <p className="min-w-0 break-words text-[15px] text-ink">{viewing.description}</p>
             </div>
             <KeyFacts
