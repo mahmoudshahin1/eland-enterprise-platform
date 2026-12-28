@@ -185,7 +185,7 @@ describe('commercial inquiry list columns', () => {
     const currencyCol = INQUIRY_LIST_COLUMNS.find((c) => c.id === 'currency');
     assert.ok(valueCol);
     assert.ok(currencyCol);
-    assert.equal(valueCol.label, 'Value');
+    assert.equal(valueCol.label, 'Cost before margin');
     assert.equal(valueCol.customerVisible, false);
     assert.equal(valueCol.displayOrder, currencyCol.displayOrder - 1);
   });
@@ -199,7 +199,7 @@ describe('commercial inquiry line columns', () => {
     assert.ok(drumCol);
     assert.ok(valueCol);
     assert.ok(currencyCol);
-    assert.equal(valueCol.label, 'Value');
+    assert.equal(valueCol.label, 'Cost before margin');
     assert.equal(currencyCol.label, 'Currency');
     assert.equal(valueCol.customerVisible, false);
     assert.equal(valueCol.systemProtected, true);

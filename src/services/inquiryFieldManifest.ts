@@ -54,7 +54,7 @@ export const INQUIRY_LINE_COLUMNS: InquiryFieldDefinition[] = [
   { id: 'cuttingLengthMeters', label: 'Cutting Length (m)', section: 'line', dataType: 'number', defaultVisible: false, customerVisible: false, displayOrder: 9, exportable: true },
   { id: 'cableTolerancePercent', label: 'Tolerance (+/− %)', section: 'line', dataType: 'number', defaultVisible: true, displayOrder: 8.5, exportable: true },
   { id: 'drumType', label: 'Drum Schedule', section: 'line', dataType: 'string', defaultVisible: true, displayOrder: 11, exportable: true },
-  { id: 'value', label: 'Value', section: 'line', dataType: 'number', defaultVisible: true, displayOrder: 12, customerVisible: false, systemProtected: true, exportable: false },
+  { id: 'value', label: 'Cost before margin', section: 'line', dataType: 'number', defaultVisible: true, displayOrder: 12, customerVisible: false, systemProtected: true, exportable: false },
   { id: 'currency', label: 'Currency', section: 'line', dataType: 'enum', defaultVisible: true, displayOrder: 13, exportable: true },
   { id: 'unitPrice', label: 'Unit Price', section: 'line', dataType: 'number', defaultVisible: true, displayOrder: 13.2, exportable: true },
   { id: 'totalValue', label: 'Total Value', section: 'line', dataType: 'number', defaultVisible: true, displayOrder: 13.4, exportable: true },
