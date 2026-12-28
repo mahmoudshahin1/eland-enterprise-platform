@@ -142,7 +142,9 @@ export const DepartmentHomePanel: React.FC<{ plan: HomePlan; workPath: string }>
     });
   }
   const updated = data?.overview.generatedAt ? `Updated ${agoText(data.overview.generatedAt, home.nowMs)}` : null;
-  const figures = section?.cards.length ?? (plan.boxDepartment && data?.waiting ? 1 : 0);
+  // Finance has one figure, the orders waiting for it; the other release stages are counted on Order Release's tabs.
+  const cards = section ? section.cards.filter((c) => plan.work !== 'finance' || c.key === 'financialRelease') : null;
+  const figures = cards?.length ?? (plan.boxDepartment && data?.waiting ? 1 : 0);
   const columns = figures >= 4 ? 'xl:grid-cols-4' : figures === 3 ? 'lg:grid-cols-3' : figures === 2 ? 'lg:grid-cols-2' : '';
 
   return (
@@ -169,7 +171,7 @@ export const DepartmentHomePanel: React.FC<{ plan: HomePlan; workPath: string }>
       {attention.length > 0 && <NeedsAttentionStrip items={attention} />}
       {data && (
         <div className={`grid gap-5 sm:grid-cols-2 ${columns} ${figures === 1 ? '!grid-cols-1' : ''}`} data-testid="home-cards">
-          {section?.cards.map((card) => {
+          {section && cards?.map((card) => {
             const link = overviewCardLink(section.key, card.key, can);
             return <Figure key={card.key} label={card.label} value={card.value} late={card.tone === 'critical'} onOpen={link ? () => navigate(link) : undefined} />;
           })}

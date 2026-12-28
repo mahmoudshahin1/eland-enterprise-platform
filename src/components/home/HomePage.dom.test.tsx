@@ -250,25 +250,18 @@ describe('R5 one home page per user, in a real DOM', { skip }, () => {
     assert.equal(ui.where.path, '/internal/planning');
   });
 
-  it('Finance: each release stage card opens Order Release on that stage; Open Order Release opens the financial release', async () => {
-    const stages: Array<[string, string]> = [
-      ['PO validation', 'PO_VALIDATION'],
-      ['Financial release', 'FINANCIAL_RELEASE'],
-      ['Technical release', 'TECHNICAL_RELEASE'],
-      ['Released to production', 'RELEASED'],
-    ];
-    for (const [label, stage] of stages) {
-      const { ui, calls } = await again(finance);
-      await ui.waitFor(() => ui.text().includes('Financial release'), 'the Finance home');
-      assert.equal(ui.host.querySelector('[data-testid="home-waiting"]'), null, 'Finance has no box list');
-      assert.equal(calls.filter((c) => c.url.includes('/departments/')).length, 0);
-      await ui.click(ui.card(label));
-      assert.deepEqual([ui.where.path, query(ui.where.search)], ['/internal/order-release', { stage }], label);
-    }
-    const { ui } = await again(finance);
+  it('Finance: one figure, the financial release, and it opens Order Release on that stage', async () => {
+    const { ui, calls } = await again(finance);
     await ui.waitFor(() => ui.text().includes('Financial release'), 'the Finance home');
-    await ui.click(ui.byTestId('home-open-work'));
+    assert.equal(ui.host.querySelector('[data-testid="home-waiting"]'), null, 'Finance has no box list');
+    assert.equal(calls.filter((c) => c.url.includes('/departments/')).length, 0);
+    for (const other of ['PO validation', 'Technical release', 'Released to production']) assert.ok(!ui.text().includes(other), other);
+    await ui.click(ui.card('Financial release'));
     assert.deepEqual([ui.where.path, query(ui.where.search)], ['/internal/order-release', { stage: 'FINANCIAL_RELEASE' }]);
+    const second = await again(finance);
+    await second.ui.waitFor(() => second.ui.text().includes('Financial release'), 'the Finance home');
+    await second.ui.click(second.ui.byTestId('home-open-work'));
+    assert.deepEqual([second.ui.where.path, query(second.ui.where.search)], ['/internal/order-release', { stage: 'FINANCIAL_RELEASE' }]);
   });
 
   it('Auditor: the company overview is the page (no work, no fold, no work button)', async () => {
