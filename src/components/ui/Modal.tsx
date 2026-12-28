@@ -97,7 +97,7 @@ export const Modal: React.FC<OverlayProps> = ({
         <div className="flex-1 overflow-auto px-[22px] py-5 space-y-3 [&_.eq-input]:text-[12.9px] [&_.eq-input]:font-semibold [&_.eq-input]:text-muted max-sm:[&_input.eq-input]:h-11 max-sm:[&_select.eq-input]:h-11 [&_.eq-btn2]:gap-2 [&_.eq-btn2_svg]:h-[18px] [&_.eq-btn2_svg]:w-[18px] [&_.eq-btn2_svg]:flex-none">{children}</div>
         {footer && (
           // On a phone the buttons stand two to a row, equally wide; anything else, and an odd last button, takes the row.
-          <div className="px-[22px] py-3.5 border-t border-line flex flex-wrap justify-end gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2.5 max-sm:[&>:not(button)]:col-span-2 max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-11 max-sm:[&>button:last-of-type:nth-of-type(odd)]:col-span-2 [&_.eq-btn2]:gap-2 [&_.eq-btn2_svg]:h-[18px] [&_.eq-btn2_svg]:w-[18px] [&_.eq-btn2_svg]:flex-none">{footer}</div>
+          <div className="px-[22px] py-3.5 border-t border-line flex flex-wrap justify-end gap-2 max-sm:grid max-sm:grid-cols-2 max-sm:gap-2.5 max-sm:[&>:not(button)]:col-span-2 max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-11 max-sm:[&>button]:!h-auto max-sm:[&>button]:!whitespace-normal max-sm:[&>button]:!px-3 max-sm:[&>button]:text-center max-sm:[&>button:last-of-type:nth-of-type(odd)]:col-span-2 [&_.eq-btn2]:gap-2 [&_.eq-btn2_svg]:h-[18px] [&_.eq-btn2_svg]:w-[18px] [&_.eq-btn2_svg]:flex-none">{footer}</div>
         )}
       </div>
     </div>
