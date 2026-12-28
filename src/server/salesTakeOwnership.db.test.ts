@@ -198,7 +198,8 @@ describe('Sales list filters and Take ownership (B1)', { skip: !hasDb && 'DATABA
     assert.equal(other.code, 'FORBIDDEN');
     assert.equal(other.status, 403);
     assert.match(other.message, /another region/);
-    assert.equal((await listed(people.europeRep)).rows.find((r) => r.inquiryId === row.id)?.canTakeOwnership, false);
+    // A representative reads the own regions' quotations only (the owner's rule, 26 December: salesRecordScope.ts): this one is not in the list at all.
+    assert.equal((await listed(people.europeRep)).rows.some((r) => r.inquiryId === row.id), false);
     assert.equal((await getQuotationFlow(row.id, people.europeRep)).canTakeSalesOwnership, false);
     assert.equal((await refusal(takeQuotationSalesOwnership(row.id, people.noTeamRep))).code, 'FORBIDDEN');
     const noRegion = await quotation({ region: null });
@@ -261,11 +262,11 @@ describe('Sales list filters and Take ownership (B1)', { skip: !hasDb && 'DATABA
     assert.equal(r.status, 403);
   });
 
-  it('the list refuses bad parameters (400) and keeps reps to what they may see', async () => {
+  it('the list refuses bad parameters (422) and keeps reps to what they may see', async () => {
     for (const bad of [{ dateFrom: '2026-02-30' }, { dateFrom: '2026-12-10', dateTo: '2026-12-01' }, { transactionType: 'Barter' }, { hasAttachments: 'maybe' }]) {
       const r = await refusal(listed(people.localRep, bad));
       assert.equal(r.code, 'VALIDATION_FAILED', JSON.stringify(bad));
-      assert.equal(r.status, 400);
+      assert.equal(r.status, 422, 'every quotation flow route answers a wrong value with 422');
     }
     // Only Sales reads the list.
     assert.equal((await refusal(listed(people.eng))).code, 'FORBIDDEN');
