@@ -8,12 +8,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { mapErrorToHttp } from './httpErrorMapper';
 import { SalesOfferOwnerError } from './salesOfferOwnerGuard';
 
-const serverDir = path.dirname(new URL(import.meta.url).pathname);
-const source = (file: string) => readFileSync(path.join(serverDir, file), 'utf8');
+const serverDir = path.dirname(fileURLToPath(import.meta.url));
+// Either line ending: a Windows checkout has CRLF.
+const source = (file: string) => readFileSync(path.join(serverDir, file), 'utf8').replace(/\r\n/g, '\n');
 
 /** The text of one top-level function (`export async function name(` up to the closing brace at column 0). */
 function functionBody(file: string, name: string): string {
