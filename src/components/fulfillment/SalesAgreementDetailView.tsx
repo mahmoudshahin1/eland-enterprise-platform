@@ -3,6 +3,7 @@ import { FileSpreadsheet, Hourglass, PackageCheck, Plus } from 'lucide-react';
 import { createAgreementReleaseApi, formatFulfillmentError, getSalesAgreementApi, type SalesAgreementDto } from '../../services/commercialFulfillmentApiService';
 import { buildAgreementTraceability, formatQty, integrationStatusLabel, operationalStatusLabel } from '../../services/commercialFulfillmentWorkflow';
 import { DashboardStatCard } from '../common/DashboardStatCard';
+import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Field, Input, Select } from '../ui/Form';
@@ -160,8 +161,13 @@ export function SalesAgreementDetailView({
               <Tr key={l.id}>
                 <Td>{l.lineNumber}</Td>
                 <Td className="min-w-[200px] wrap-anywhere">
-                  <b className="block font-semibold">{l.materialNumber || '—'}</b>
-                  <span className="block text-[13px] text-muted">{l.itemDescription}</span>
+                  <span className="flex items-center gap-3">
+                    <TechQuoteCableSection line={{ description: l.itemDescription ?? '', cores: null, conductorMaterial: null, voltage: null }} />
+                    <span className="min-w-0">
+                      <b className="block font-semibold">{l.materialNumber || '—'}</b>
+                      <span className="block text-[13px] text-muted">{l.itemDescription}</span>
+                    </span>
+                  </span>
                 </Td>
                 <Td numeric>
                   <QtyCell value={l.committedQuantity} uom={l.quantityUom} />
@@ -207,8 +213,8 @@ export function SalesAgreementDetailView({
 
       {canRelease && agreement.status === 'ACTIVE' && Number(agreement.remainingQuantity) > 0 && (
         <Card title="Create release" subtitle="Over-release is blocked by the server">
-          <div className="flex flex-wrap items-end gap-3">
-            <Field label="Line" className="min-w-[14rem] flex-1">
+          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+            <Field label="Line">
               <Select value={releaseLineId} onChange={(e) => setReleaseLineId(e.target.value)}>
                 {(agreement.lines || []).map((l) => (
                   <option key={l.id} value={l.id}>
@@ -217,7 +223,7 @@ export function SalesAgreementDetailView({
                 ))}
               </Select>
             </Field>
-            <Field label="Release qty" className="w-32">
+            <Field label="Release qty">
               <Input
                 type="number"
                 min={0}
@@ -226,14 +232,6 @@ export function SalesAgreementDetailView({
                 onChange={(e) => setReleaseQty(e.target.value)}
               />
             </Field>
-            <Button
-              variant="primary"
-              leadingIcon={Plus}
-              disabled={busy || !(Number(releaseQty) > 0)}
-              onClick={() => setConfirmOpen(true)}
-            >
-              Create release
-            </Button>
           </div>
           {!(Number(releaseQty) > 0) && (
             <div className="mt-2">
@@ -243,6 +241,16 @@ export function SalesAgreementDetailView({
               </DisabledActionHint>
             </div>
           )}
+          <div className="mt-4 flex justify-end border-t border-line pt-3">
+            <Button
+              variant="primary"
+              leadingIcon={Plus}
+              disabled={busy || !(Number(releaseQty) > 0)}
+              onClick={() => setConfirmOpen(true)}
+            >
+              Create release
+            </Button>
+          </div>
         </Card>
       )}
 
@@ -284,7 +292,7 @@ export function SalesAgreementDetailView({
                     )}
                   </Td>
                   <Td className="whitespace-nowrap">
-                    {r.createdAt ? new Date(r.createdAt).toLocaleString() : '—'}
+                    {r.createdAt ? new Date(r.createdAt).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}
                   </Td>
                 </Tr>
               ))}
@@ -308,19 +316,22 @@ export function SalesAgreementDetailView({
         onConfirm={() => void runRelease()}
         summary={
           <>
-            <p>
-              Release <strong>{releaseQty}</strong> {agreement.quantityUom} from{' '}
-              <strong>{agreement.agreementNumber}</strong>
-              {selectedLine ? (
-                <>
-                  {' '}
-                  line L{selectedLine.lineNumber} (remaining {selectedLine.remainingQuantity}).
-                </>
-              ) : (
-                '.'
-              )}
-            </p>
-            {selectedLine?.materialNumber && <p>Cable {selectedLine.materialNumber}</p>}
+            {/* What is released, as a short list of facts. */}
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-panel border border-line px-4 py-3">
+              {(
+                [
+                  ['Release', `${releaseQty} ${agreement.quantityUom}`],
+                  ['from', agreement.agreementNumber],
+                  ...(selectedLine ? [['line', `L${selectedLine.lineNumber} (remaining ${selectedLine.remainingQuantity})`]] : []),
+                  ...(selectedLine?.materialNumber ? [['Cable', selectedLine.materialNumber]] : []),
+                ] as Array<[string, string]>
+              ).map(([name, value]) => (
+                <React.Fragment key={name}>
+                  <dt className="text-muted">{name}</dt>
+                  <dd className="text-end font-semibold">{value}</dd>
+                </React.Fragment>
+              ))}
+            </dl>
             <p>This creates a sales order with the origin Agreement release.</p>
           </>
         }

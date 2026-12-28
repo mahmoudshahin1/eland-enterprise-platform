@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { FileSpreadsheet, RefreshCw, ShoppingCart, Warehouse } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { INTERNAL_HOME_PATH } from '../../app/shellRoutes';
 import { isSalesManagement } from '../../domain/accessPolicy';
 import { useAuth } from '../../context/AuthContext';
@@ -124,9 +124,9 @@ export const CommercialFulfillmentWorkspace: React.FC = () => {
 
           <Tabs
             items={[
-              { id: 'orders', label: 'Sales orders', icon: ShoppingCart },
-              { id: 'agreements', label: 'Agreements', icon: FileSpreadsheet },
-              ...(mayOrderDirect ? [{ id: 'direct-mts', label: 'Direct MTS', icon: Warehouse }] : []),
+              { id: 'orders', label: 'Sales orders' },
+              { id: 'agreements', label: 'Agreements' },
+              ...(mayOrderDirect ? [{ id: 'direct-mts', label: 'Direct MTS' }] : []),
             ]}
             activeId={view}
             onChange={(id) => setView(id as FulfillmentWorkspaceView)}

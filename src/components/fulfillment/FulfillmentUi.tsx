@@ -141,14 +141,14 @@ export function ConfirmCreateDialog({
       open={open}
       onClose={busy ? () => undefined : onCancel}
       title={title}
-      widthClassName="max-w-md"
+      widthClassName="max-w-[500px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onCancel} disabled={busy}>
-            Cancel
-          </Button>
           <Button variant="primary" onClick={onConfirm} disabled={busy}>
             {busy ? 'Working…' : confirmLabel}
+          </Button>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
+            Cancel
           </Button>
         </>
       }
