@@ -18,10 +18,9 @@ interface Props {
  * adds no cable and no quantity here (owner decision, 26 December 2026): the Technical Office reads the request and adds them.
  */
 export const NewQuotationRequestSection: React.FC<Props> = ({ files, onFiles, pasted, onPasted }) => (
-  <div className="grid items-start gap-[18px] lg:grid-cols-2" data-testid="intake-lines">
+  <div data-testid="intake-lines">
     <Card
       title={<StepTitle no={2}>Customer request</StepTitle>}
-      subtitle={`Up to ${MAX_FILES} files. The Technical Office opens them and adds the cables.`}
       role="region"
       aria-label="Customer request"
     >
@@ -61,13 +60,12 @@ export const NewQuotationRequestSection: React.FC<Props> = ({ files, onFiles, pa
             />
           </label>
         )}
+        <p className="text-[13px] text-muted">{`Up to ${MAX_FILES} files. The Technical Office opens them and adds the cables.`}</p>
+        <label className="eq-label">
+          <span>Or paste the request</span>
+          <textarea rows={3} className="eq-input w-full" value={pasted} onChange={(e) => onPasted(e.target.value)} placeholder={'One per line, e.g. 4x240 Cu XLPE SWA PVC 0.6/1kV - 2 km'} />
+        </label>
       </div>
-    </Card>
-    <Card>
-      <label className="eq-label">
-        <span>Or paste the request</span>
-        <textarea rows={4} className="eq-input" value={pasted} onChange={(e) => onPasted(e.target.value)} placeholder={'One per line, e.g. 4x240 Cu XLPE SWA PVC 0.6/1kV - 2 km'} />
-      </label>
     </Card>
   </div>
 );
