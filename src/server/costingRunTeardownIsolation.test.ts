@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
+import { ensureI4FixtureCable } from '../testSupport/masterFixtures';
 import { deleteCostingArtifactsForInquiryLines } from './costingArtifactCleanup';
 import { V2_COSTING_WORKFLOW_CHANNEL } from '../domain/v2CostingRequestService';
 
@@ -27,6 +28,7 @@ describe('CostingRun test teardown isolation', () => {
   before(async () => {
     const health = await checkDatabase();
     assert.equal(health.ok, true, health.error);
+    await ensureI4FixtureCable(getPrisma()!);
   });
 
   after(async () => {

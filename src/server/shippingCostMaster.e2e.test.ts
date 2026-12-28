@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { checkDatabase, getPrisma } from './db';
+import { ensureI4FixtureCable } from '../testSupport/masterFixtures';
 import { hashPassword } from '../domain/passwordService';
 import { SYSTEM_ADMIN_ROLE_CODE } from '../domain/permissionCatalog';
 import {
@@ -239,6 +240,7 @@ describe('shipping cost master e2e — study snapshot issue freeze', () => {
   before(async () => {
     const health = await checkDatabase();
     assert.equal(health.ok, true, health.error);
+    await ensureI4FixtureCable(getPrisma()!);
     const prisma = getPrisma()!;
     const seeded = await seedElandCustomerShippingCostRates();
     elandId = seeded.customerId;
@@ -276,6 +278,7 @@ describe('shipping cost master e2e — study snapshot issue freeze', () => {
       name: admin.fullName,
       email: admin.email,
       userType: 'internal',
+      roles: [SYSTEM_ADMIN_ROLE_CODE],
       permissions: { salesQuotations: true, costingPricing: true, masterData: true, technicalOffice: true },
     };
   });
@@ -532,8 +535,11 @@ describe('shipping cost master e2e — study snapshot issue freeze', () => {
     await submitInquiry(inquiry.id, actor);
     const priced = await persistV2QuotationPricing(inquiry.id, actor, { requestedDiscountPercentage: 0 });
     quotationId = priced.id;
-    await approveQuotationPricing(priced.id, { comment: 'Shipping e2e pricing approval' }, actor);
-    const approved = await approveV2Quotation(inquiry.id, actor);
+    // Who priced an offer never approves it; another administrator does, with a reason for the alarms of this fixture.
+    await assert.rejects(approveV2Quotation(inquiry.id, actor), /You priced this quotation, so you cannot approve its pricing/);
+    const approver: RequestActor = { ...actor, id: `${actor.id}-approver`, name: 'Shipping E2E Approver', email: `scm-e2e-approver-${suffix}@test.local` };
+    await approveQuotationPricing(priced.id, { comment: 'Shipping e2e pricing approval' }, approver);
+    const approved = await approveV2Quotation(inquiry.id, approver, { alarmApprovalReason: 'Shipping e2e: fixture prices, not for sale' });
     assert.ok(approved.quotationApprovedAt);
     const beforeSign = await loadDecision5SignOff();
     if (!beforeSign.signed) {
