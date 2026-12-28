@@ -61,7 +61,7 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
         />
       </label>
       {error && <p className="text-[12px] text-red-700" role="alert">{error}</p>}
-      <div className="overflow-auto max-sm:-mx-4 sm:max-h-[min(420px,38vh)]">
+      <div className="overflow-auto max-sm:-mx-4 sm:max-h-[min(420px,30vh)]">
         <table className={`eq-table w-full text-[13px] sm:[&_td]:!h-auto sm:[&_td]:!py-1 ${WINDOW_PHONE_LIST}`}>
           <thead>
             <tr>

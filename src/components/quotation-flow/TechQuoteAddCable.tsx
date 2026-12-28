@@ -228,7 +228,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
               {picked.length} cable{picked.length === 1 ? '' : 's'} chosen
               {picked.length > 1 && <span className="font-normal text-muted"> · an empty length or tolerance takes the one at the top</span>}
             </p>
-            <ul className="mt-1 max-h-[18vh] divide-y divide-line overflow-auto">
+            <ul className="mt-1 max-h-[14vh] divide-y divide-line overflow-auto">
               {picked.map((p) => (
                 <li key={p.materialNumber} className="flex flex-wrap items-center gap-2 py-1 text-[13px]" data-testid="techquote-chosen-cable">
                   <span className="min-w-[200px] flex-1 truncate text-ink" title={p.description}>{p.materialNumber} · {p.description}</span>
