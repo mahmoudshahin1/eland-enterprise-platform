@@ -224,17 +224,17 @@ export const InquiryColumnVisibilityModal: React.FC<InquiryColumnVisibilityModal
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="eq-btn2"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
               onClick={handleApply}
               className="eq-btn"
             >
               Apply & Save
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="eq-btn2"
+            >
+              Cancel
             </button>
           </div>
         </div>

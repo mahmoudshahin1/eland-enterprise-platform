@@ -7,6 +7,7 @@ export const TechQuoteDiscardDialog: React.FC<{ lineNumber: number | string; onK
     open
     onClose={onKeep}
     title="Discard the unsaved changes?"
+    widthClassName="max-w-[500px]"
     footer={
       <>
         <button type="button" className="eq-btn" onClick={onKeep} data-testid="techquote-discard-keep">

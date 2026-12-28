@@ -8,7 +8,7 @@ import { SalesOrderRevisionMarks } from '../sales-order-revisions/SalesOrderRevi
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { liveTopics } from '../../domain/liveTopics';
 import { RefreshCw, Workflow } from 'lucide-react';
-import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
+import { CableSection } from '../ui/CableSection';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../ui/PageHeader';
@@ -281,7 +281,7 @@ export default function OrderReleaseWorkspace({ initialStage, onOrderOpen }: { i
                         <td className="tabular-nums">{w.workOrder}</td>
                         <td>
                           <span className="flex items-center gap-3">
-                            <TechQuoteCableSection line={{ description: w.description, cores: null, conductorMaterial: null, voltage: null }} />
+                            <CableSection line={{ description: w.description, cores: null, conductorMaterial: null, voltage: null }} />
                             <span className="min-w-0">{w.description}</span>
                           </span>
                         </td>

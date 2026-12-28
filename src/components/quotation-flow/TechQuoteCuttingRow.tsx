@@ -519,11 +519,11 @@ export const TechQuoteCuttingRow: React.FC<TechQuoteCuttingRowProps> = ({
             >
               <RotateCw className="h-3.5 w-3.5" aria-hidden /> Choose drums automatically
             </button>
-            <button type="button" className="eq-btn2" onClick={onRequestClose} disabled={busy} data-testid="techquote-cutting-cancel">
-              Cancel
-            </button>
             <button type="button" className="eq-btn" onClick={onDone} disabled={frozen} data-testid="techquote-save-cutting">
               {busy ? 'Saving…' : 'Done'}
+            </button>
+            <button type="button" className="eq-btn2" onClick={onRequestClose} disabled={busy} data-testid="techquote-cutting-cancel">
+              Cancel
             </button>
           </>
         ) : (

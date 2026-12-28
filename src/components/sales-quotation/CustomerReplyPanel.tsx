@@ -81,9 +81,6 @@ export const CloseAsLostDialog: React.FC<{
       title="Close as lost"
       footer={
         <>
-          <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
           <button
             type="button"
             className="eq-btn"
@@ -93,6 +90,9 @@ export const CloseAsLostDialog: React.FC<{
             data-testid="close-lost-save"
           >
             {busy ? 'Saving…' : 'Close as lost'}
+          </button>
+          <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>
+            Cancel
           </button>
         </>
       }

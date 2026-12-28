@@ -1,7 +1,7 @@
 import React from 'react';
 import type { PriceTermsDraft } from '../../../../domain/salesPriceTerms';
 import { Card } from '../../../ui/Card';
-import { TechQuoteCableSection } from '../../../quotation-flow/TechQuoteCableSection';
+import { CableSection } from '../../../ui/CableSection';
 import { moneyLabel, priceAgainOffered } from './quotationSectionSteps';
 import type { V2QuotationOffer } from './useV2QuotationOffer';
 
@@ -71,7 +71,7 @@ export const SalesPriceTermsPanel: React.FC<{ offer: V2QuotationOffer; blockedRe
               <tr key={line.id} data-testid={`terms-line-${line.lineNumber}`}>
                 <td className="font-semibold text-ink">
                   <span className="flex items-center gap-3">
-                    <TechQuoteCableSection line={{ description: line.itemDescription ?? '', cores: null, conductorMaterial: null, voltage: null }} />
+                    <CableSection line={{ description: line.itemDescription ?? '', cores: null, conductorMaterial: null, voltage: null }} />
                     <span className="min-w-0">
                       {line.lineNumber}. {line.itemDescription}
                     </span>

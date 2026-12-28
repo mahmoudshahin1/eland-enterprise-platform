@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Search } from 'lucide-react';
-import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
+import { CableSection } from '../ui/CableSection';
 import { cableLibraryApi, type BrowseCable } from '../../services/cableLibraryApiService';
 import { flowErrorMessage } from '../../services/quotationFlowApiService';
 import { paramPairs } from './cableBuildFormat';
@@ -79,7 +79,7 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
                 <tr key={c.materialNumber} className={isChosen ? 'bg-brand-surface' : undefined} data-testid="cable-master-row">
                   <td className="font-bold text-ink">
                     <span className="flex items-center gap-3">
-                      <TechQuoteCableSection size={30} line={{ description: c.description, cores: null, conductorMaterial: null, voltage: null }} />
+                      <CableSection size={30} line={{ description: c.description, cores: null, conductorMaterial: null, voltage: null }} />
                       {c.materialNumber}
                     </span>
                   </td>

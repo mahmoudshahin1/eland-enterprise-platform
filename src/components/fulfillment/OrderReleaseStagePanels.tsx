@@ -3,7 +3,7 @@ import { Badge, type BadgeTone } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Modal } from '../ui/Modal';
-import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
+import { CableSection } from '../ui/CableSection';
 import type { ReleaseCheck } from '../../domain/salesOrderRelease';
 import { MIN_OVERRIDE_REASON, allPassed } from '../../domain/salesOrderRelease';
 import type { PoForm, ReleaseDetail } from '../../services/orderReleaseApiService';
@@ -261,7 +261,7 @@ export function ProductionReleasePanel({
                   <td className="tabular-nums">{`${detail.salesOrder.salesOrderNumber}-${String(l.lineNumber).padStart(2, '0')}`}</td>
                   <td>
                     <span className="flex items-center gap-3">
-                      <TechQuoteCableSection line={{ description: l.description, cores: null, conductorMaterial: null, voltage: null }} />
+                      <CableSection line={{ description: l.description, cores: null, conductorMaterial: null, voltage: null }} />
                       <span className="min-w-0">
                         <b className="block font-semibold">{l.materialNumber || 'no material number'}</b>
                         <span className="eq-muted block">{l.description}</span>

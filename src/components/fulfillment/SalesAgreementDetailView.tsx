@@ -3,7 +3,7 @@ import { FileSpreadsheet, Hourglass, PackageCheck, Plus } from 'lucide-react';
 import { createAgreementReleaseApi, formatFulfillmentError, getSalesAgreementApi, type SalesAgreementDto } from '../../services/commercialFulfillmentApiService';
 import { buildAgreementTraceability, formatQty, integrationStatusLabel, operationalStatusLabel } from '../../services/commercialFulfillmentWorkflow';
 import { DashboardStatCard } from '../common/DashboardStatCard';
-import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
+import { CableSection } from '../ui/CableSection';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Field, Input, Select } from '../ui/Form';
@@ -162,7 +162,7 @@ export function SalesAgreementDetailView({
                 <Td>{l.lineNumber}</Td>
                 <Td className="min-w-[200px] wrap-anywhere">
                   <span className="flex items-center gap-3">
-                    <TechQuoteCableSection line={{ description: l.itemDescription ?? '', cores: null, conductorMaterial: null, voltage: null }} />
+                    <CableSection line={{ description: l.itemDescription ?? '', cores: null, conductorMaterial: null, voltage: null }} />
                     <span className="min-w-0">
                       <b className="block font-semibold">{l.materialNumber || '—'}</b>
                       <span className="block text-[13px] text-muted">{l.itemDescription}</span>

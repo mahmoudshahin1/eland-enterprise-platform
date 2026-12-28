@@ -10,7 +10,7 @@ import { formatFulfillmentError, getSalesOrderApi, type EpcSalesOrderDto } from 
 import { buildSalesOrderTraceability } from '../../services/commercialFulfillmentWorkflow';
 import { SalesOrderFormPanel } from '../common/SalesOrderFormPanel';
 import { InquiryLifecyclePanel } from '../inquiry-quotation/InquiryLifecyclePanel';
-import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
+import { CableSection } from '../ui/CableSection';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { KeyFacts, type KeyFact } from '../ui/KeyFacts';
@@ -188,7 +188,7 @@ export function SalesOrderDetailView({
                     <Td>{l.lineNumber}</Td>
                     <Td className="min-w-[200px] wrap-anywhere">
                       <span className="flex items-center gap-3">
-                        <TechQuoteCableSection line={{ description: l.itemDescription ?? '', cores: null, conductorMaterial: null, voltage: null }} />
+                        <CableSection line={{ description: l.itemDescription ?? '', cores: null, conductorMaterial: null, voltage: null }} />
                         <span className="min-w-0">
                           <b className="block font-semibold">{l.materialNumber || '—'}</b>
                           <span className="block text-[13px] text-muted">

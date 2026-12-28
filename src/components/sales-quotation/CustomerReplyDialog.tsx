@@ -76,13 +76,14 @@ export const CustomerReplyDialog: React.FC<{
       open={open}
       onClose={onClose}
       title={startWith === 'ACCEPT' ? customerReplyLabel(vipCustomer) : 'Record a refusal or a question'}
+      widthClassName="max-w-[720px]"
       footer={
         <>
-          <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
           <button type="button" className="eq-btn" onClick={() => void submit()} disabled={busy} data-testid="customer-reply-save">
             {busy ? 'Saving…' : 'Record reply'}
+          </button>
+          <button type="button" className="eq-btn2" onClick={onClose} disabled={busy}>
+            Cancel
           </button>
         </>
       }

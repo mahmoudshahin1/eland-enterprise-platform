@@ -2352,9 +2352,6 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
               placeholder="Reason"
             />
             <div className="mt-4 flex justify-end gap-2">
-              <button type="button" className="eq-btn2" onClick={() => setRevisionDialogOpen(false)}>
-                Close
-              </button>
               <button
                 type="button"
                 className="eq-btn"
@@ -2362,6 +2359,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                 onClick={() => void handleCreateRevision()}
               >
                 {isCustomer ? 'Make new version' : 'Copy to new version'}
+              </button>
+              <button type="button" className="eq-btn2" onClick={() => setRevisionDialogOpen(false)}>
+                Close
               </button>
             </div>
           </div>
