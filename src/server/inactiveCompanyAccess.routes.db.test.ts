@@ -531,7 +531,8 @@ describe('A6 inactive company: company status controls access', { skip: !hasDb &
     assert.equal((skipped as { skipped?: boolean }).skipped, true);
     await notifyStandardWorkflowEvent({ eventCode: 'A6_TEST', title: 'A6 notice', message: 'A6', customerMasterId: company.a.id, notifyCustomer: true });
     await notifyStandardWorkflowEvent({ eventCode: 'A6_TEST', title: 'A6 notice', message: 'A6', customerMasterId: company.b.id, notifyCustomer: true });
-    assert.equal(await prisma.userNotification.count({ where: { userAccountId: { in: [users.single.id, users.bothInactive.id] } } }), 0);
+    // Every notice of theirs except the row an earlier test wrote itself (A6_GUARD_TEST).
+    assert.equal(await prisma.userNotification.count({ where: { userAccountId: { in: [users.single.id, users.bothInactive.id] }, eventCode: { not: 'A6_GUARD_TEST' } } }), 0);
     assert.equal(await prisma.emailOutbox.count({ where: { toAddress: { in: [users.single.email, users.bothInactive.email] } } }), 0);
     assert.ok((await prisma.userNotification.count({ where: { userAccountId: users.otherCompany.id, eventCode: 'A6_TEST' } })) > 0, 'ACTIVE company user is notified');
     // The mixed user still has an ACTIVE company, so a notice addressed to them is delivered.

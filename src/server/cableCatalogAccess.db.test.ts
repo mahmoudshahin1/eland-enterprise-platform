@@ -162,7 +162,7 @@ describe('Q2: cable search visibility and approved custom cables access', { skip
     return { status: res.status, text, body: JSON.parse(text) as Record<string, any> };
   };
   const searchedMaterials = (body: Record<string, any>) =>
-    ((body.cables || []) as Array<{ materialNumber: string }>).map((c) => c.materialNumber).filter((m) => m.startsWith(stamp)).sort();
+    ((body.cables || []) as Array<{ cableCode: string }>).map((c) => c.cableCode).filter((m) => m.startsWith(stamp)).sort();
   const listedIds = (body: Record<string, any>) => ((body.cables || []) as Array<{ id: string }>).map((c) => c.id);
 
   before(async () => {

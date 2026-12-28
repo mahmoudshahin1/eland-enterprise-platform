@@ -158,7 +158,9 @@ describe('Line costing endpoints: a Sales representative is refused on a Sales q
     for (const who of [people.manager, people.costing]) {
       const res = await call('GET', lineCosting(salesQuotation), who);
       assert.equal(res.status, 200, who.role);
-      assert.equal(((await res.json()) as { status: string }).status, 'NOT_CALCULATED');
+      // The line carries the stored costing of this suite: they read it, breakdown included.
+      const body = (await res.json()) as { status: string; breakdown: { totals?: { totalCost?: number } } | null };
+      assert.deepEqual([body.status, body.breakdown?.totals?.totalCost], ['READY', 1234.5], who.role);
     }
     assert.equal((await call('GET', lineCosting(customerInquiry), people.rep)).status, 200);
   });
