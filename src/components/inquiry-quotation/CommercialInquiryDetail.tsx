@@ -25,7 +25,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-   Scissors,
+  Scissors,
   Save,
   Search,
   Send,
@@ -35,6 +35,7 @@ import {
   Upload,
   XCircle,
   Zap,
+  CircleHelp,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { liveTopics } from '../../domain/liveTopics';
@@ -2321,36 +2322,44 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
           >
             <h2 className="text-[19px] font-semibold leading-snug text-ink" {...(isCustomer ? {} : { id: 'copy-version-title' })}>{isCustomer ? 'Edit makes a new version' : 'Copy to new version'}</h2>
             {isCustomer && (
-              <div className="mt-3 rounded-field bg-tint px-3.5 py-2.5 text-[14px] text-ink" data-testid="edit-new-version-explainer">
-                <p>
-                  {inquiry ? <VersionLabel version={inquiry} /> : null} was approved and sent to Sales, so your changes go into a new
-                  version.
-                </p>
-                <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                  <li>Sales will see the current request as cancelled by you, with the reason you write below.</li>
-                  <li>In the new version you can change the cable lines and drum cutting. The header terms stay as approved.</li>
-                  <li>When you are done, press Calculate, then Approve &amp; Send to Sales again.</li>
-                </ul>
+              <div className="mt-3 flex items-start gap-3 rounded-panel bg-tint px-3.5 py-3 text-[14px] text-ink" data-testid="edit-new-version-explainer">
+                <CircleHelp className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" aria-hidden />
+                <div>
+                  <p className="font-semibold">
+                    {inquiry ? <VersionLabel version={inquiry} /> : null} was approved and sent to Sales, so your changes go into a new
+                    version.
+                  </p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    <li>Sales will see the current request as cancelled by you, with the reason you write below.</li>
+                    <li>In the new version you can change the cable lines and drum cutting. The header terms stay as approved.</li>
+                    <li>When you are done, press Calculate, then Approve &amp; Send to Sales again.</li>
+                  </ul>
+                </div>
               </div>
             )}
-            <p className="mt-2 text-sm text-slate-600">
-              {/* Item 10.3: the version reads from the shared VersionLabel. */}
-              {inquiry ? <VersionLabel version={inquiry} /> : null} stays unchanged as history. The copy becomes the newest, current
-              version.
-              {versionView?.copyNeedsReason ? ' Describe why this new version is needed.' : ' A reason is optional.'}
-            </p>
-            {salesQuotationStaff && (
-              <p className="mt-2 text-sm text-slate-600" data-testid="copy-version-where">
-                The new version opens here as a draft with you. Send it to the Technical Office again when it is ready.
+            <div className="flex flex-col">
+              <p className={`mt-2 text-sm text-slate-600 ${isCustomer ? 'order-last' : ''}`}>
+                {/* Item 10.3: the version reads from the shared VersionLabel. */}
+                {inquiry ? <VersionLabel version={inquiry} /> : null} stays unchanged as history. The copy becomes the newest, current
+                version.
+                {versionView?.copyNeedsReason ? ' Describe why this new version is needed.' : ' A reason is optional.'}
               </p>
-            )}
-            <textarea
-              className="eq-input mt-3 w-full"
-              rows={3}
-              value={revisionReason}
-              onChange={(event) => setRevisionReason(event.target.value)}
-              placeholder="Reason"
-            />
+              {salesQuotationStaff && (
+                <p className="mt-2 text-sm text-slate-600" data-testid="copy-version-where">
+                  The new version opens here as a draft with you. Send it to the Technical Office again when it is ready.
+                </p>
+              )}
+              <label className="eq-label mt-3">
+                Reason
+                <textarea
+                  className="eq-input w-full"
+                  rows={3}
+                  value={revisionReason}
+                  onChange={(event) => setRevisionReason(event.target.value)}
+                  placeholder="Reason"
+                />
+              </label>
+            </div>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
@@ -2414,6 +2423,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   document.getElementById('inquiry-header')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }}
                 onSave={() => void saveHeader()}
+                onDiscard={() => setConfirmDiscardOpen(true)}
                 onCalculate={() => void runCalculateInquiry()}
                 onApprove={() => openContractStep()}
                 onSendToSales={() => (sendsOwnRequest ? void handleSubmitToSales('DIRECT_ORDER').catch(() => undefined) : openContractStep())}
@@ -2508,7 +2518,7 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   {headerIsDirty && (
                     <button
                       type="button"
-                      onClick={handleDiscardHeader}
+                      onClick={() => setConfirmDiscardOpen(true)}
                       disabled={savingHeader}
                       className="eq-btn2"
                     >

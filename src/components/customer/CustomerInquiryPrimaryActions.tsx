@@ -27,6 +27,7 @@ export function CustomerInquiryPrimaryActions({
   hasLines,
   onEdit,
   onSave,
+  onDiscard,
   onCalculate,
   onApprove,
   onSendToSales,
@@ -69,6 +70,8 @@ export function CustomerInquiryPrimaryActions({
   hasLines: boolean;
   onEdit: () => void;
   onSave: () => void;
+  /** Put the typed header back to the saved values; the page asks first. Shown only while there is something typed. */
+  onDiscard?: () => void;
   onCalculate: () => void;
   onApprove: () => void;
   onSendToSales?: () => void;
@@ -128,6 +131,7 @@ export function CustomerInquiryPrimaryActions({
       hint: !canSave ? 'There are no unsaved changes.' : undefined,
       onClick: onSave,
     },
+    { id: 'inquiry-discard', label: 'Discard', kind: 'secondary', hidden: editHidden || Boolean(canCreateRevision) || !canSave || !onDiscard, onClick: onDiscard },
     {
       // Owner decision (16 Dec): Edit is always offered until the sales order exists. On a version that was
       // sent to Sales or approved, it opens the new-version dialog (the change becomes V(n+1)).
