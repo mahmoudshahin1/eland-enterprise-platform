@@ -268,7 +268,7 @@ describe('review pass 1 fixes', () => {
     // Item 12 moved the queue's State cell to the Technical Office status dot with a plain label.
     assert.match(read('src/components/technical-office/TechnicalOfficeDispatchQueueS2.tsx'), /<WorkStatusDot tone=\{technicalOfficeStateLabel\(r\.state\)\.tone\}/);
     assert.match(read('src/components/technical-office/TechnicalOfficeWorkTable.tsx'), /className="eq-status-dot" data-tone=\{tone\}/);
-    assert.match(read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx'), /<table className="eq-table min-w-\[900px\]">/);
+    assert.match(read('src/components/inquiry-quotation/CommercialInquiryDetail.tsx'), /<table className="eq-table min-w-\[900px\][^"]*">/);
   });
 
   it('the tab underline is brand blue, since orange is kept for Approved', () => {
@@ -304,7 +304,7 @@ describe('review pass 2 fixes', () => {
   it('R4: register version text comes from the shared version label', () => {
     const list = readCustomerRegister();
     assert.ok(!/\{row\.versionLabel\}/.test(list), 'no screen writes its own version text');
-    assert.ok((list.match(/<VersionLabel version=\{row\.versionRow\}/g) || []).length >= 4);
+    assert.ok((list.match(/<VersionLabel [^>]*?version=\{row\.versionRow\}/g) || []).length >= 4);
     assert.match(read('src/components/inquiry-quotation/CommercialInquiryList.tsx'), /case 'versionNo':[\s\S]{0,120}inquiryVersionLabel\(inquiry\)\.text/);
     assert.ok(!/`V\$\{inquiry\.versionNo/.test(read('src/components/inquiry-quotation/CommercialInquiryList.tsx')));
   });

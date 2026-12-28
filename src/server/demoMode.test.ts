@@ -38,6 +38,8 @@ describe('DEMO_MODE gate for no-database fallbacks', () => {
   it('demo login accepts only the persona password', () => {
     const src = readFileSync(join(process.cwd(), 'src', 'server', 'identityService.ts'), 'utf8');
     assert.doesNotMatch(src, /password\.length >= 6/);
-    assert.match(src, /const isPasswordValid = match\.password === password;/);
+    // The persona's password comes from the environment (S1, seedPasswordPolicy.test.ts); an unset one matches nothing.
+    assert.match(src, /const isPasswordValid = samePassword\(personaPassword\(match\.passwordKey\), password\);\s+if \(!isPasswordValid\) \{\s+throw/);
+    assert.match(src, /function samePassword\([^)]*\)[^{]*\{\s+if \(!expected\) return false;/);
   });
 });
