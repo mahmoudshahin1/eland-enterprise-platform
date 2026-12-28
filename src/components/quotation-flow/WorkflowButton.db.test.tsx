@@ -60,6 +60,9 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
   const byTestId = (id: string) => [...doc().querySelectorAll(`[data-testid="${id}"]`)] as HTMLElement[];
   const one = (id: string) => byTestId(id)[0];
   const text = () => doc().body.textContent ?? '';
+  /** The Sales page's "Quotation INQ-… · V1" line, under the customer's name. */
+  const numberLine = () =>
+    [...(one('sales-quotation-header')?.querySelectorAll('span') ?? [])].map((e) => e.textContent?.trim() ?? '').find((t) => /^Quotation \S+ · V\d+$/.test(t)) ?? '';
 
   async function waitFor<T>(what: string, check: () => T | null | undefined | false, ms = 15000): Promise<T> {
     const end = Date.now() + ms;
@@ -289,7 +292,8 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
       'the Replies & progress section',
       () => one('sales-technical-section') && one('sales-technical-section').querySelectorAll('[data-testid="flow-tracker-step"]').length >= 4 && one('sales-technical-section')
     );
-    assert.match(one('sales-quotation-header').querySelector('h1')?.textContent ?? '', new RegExp(`^Quotation INQ-${stamp}-1 · V1$`));
+    assert.equal(one('sales-quotation-header').querySelector('h1')?.textContent, `Customer ${stamp}`, 'headed by the customer');
+    assert.match(numberLine(), new RegExp(`^Quotation INQ-${stamp}-1 · V1$`));
     assertSalesPageWorkflow(section, /^Costing/);
   });
 
@@ -304,8 +308,12 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
   it('Costing presses Workflow in the Costing box and sees the steps; the row action opens it too', async () => {
     const { DepartmentQuotationBox } = await import('./DepartmentQuotationBox');
     mount('Costing', '/internal/costing', React.createElement(DepartmentQuotationBox, { department: 'costing', selectedId: flowId, onSelect: () => undefined }));
-    const aside = await waitFor('the selected quotation', () => doc().querySelector('aside [data-testid="workflow-button"]')?.closest('aside') as HTMLElement | null);
-    const panel = await openWorkflow(aside);
+    // The selected quotation is a page of its own in the Costing box; Workflow is in its "More" menu.
+    const more = await waitFor('the selected quotation', () => text().includes(`Quotation INQ-${stamp}-1 · V1`) && one('costing-more'));
+    click(more.matches('button') ? more : more.querySelector('button')!);
+    const item = await waitFor('Workflow in the More menu', () => doc().querySelector('[role="menuitem"][data-testid="workflow-button"]'));
+    click(item);
+    const panel = await waitFor('the workflow panel', () => one('workflow-panel') && byTestId('flow-tracker-step').length >= 4 && one('workflow-panel'));
     assertWorkflow(panel, /^Costing/);
     click(doc().querySelector('[role="dialog"] button[aria-label="Close"]')!);
     await waitFor('the window to close', () => !one('workflow-panel'));
@@ -342,13 +350,13 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
     // The notice that confirms the copy is checked on its own below. Watching starts now because a
     // success notice closes by itself after a short moment: it must show on the V3 page, with V3 open.
     copyNotice = waitFor('the copy notice on the V3 page', () => {
-      const onV3 = /^Quotation INQ-\S+ · V3$/.test(one('sales-quotation-header')?.querySelector('h1')?.textContent?.trim() ?? '');
+      const onV3 = /^Quotation INQ-\S+ · V3$/.test(numberLine());
       // Anywhere on the page: a notice dialog, or the page's own status line (role="status"/"alert").
       const notice = text().match(/V3 created\. It is with you as a draft\./)?.[0];
       return onV3 && notice ? notice : null;
     }).catch((e: Error) => e);
     click(confirm);
-    await waitFor('the new version to open', () => /^Quotation INQ-\S+ · V3$/.test(one('sales-quotation-header')?.querySelector('h1')?.textContent?.trim() ?? '') && !one('copy-version-dialog'));
+    await waitFor('the new version to open', () => /^Quotation INQ-\S+ · V3$/.test(numberLine()) && !one('copy-version-dialog'));
     assert.ok(!/You're viewing/.test(one('inquiry-version-banner')?.textContent ?? ''), 'the newest version is not an older one');
     const family = await prisma.commercialInquiry.findMany({ where: { inquiryGroupKey: `INQ-${stamp}-2` }, orderBy: { createdAt: 'asc' } });
     assert.equal(family.length, 3);
@@ -358,9 +366,7 @@ describe('Workflow button and older versions: real buttons', { skip }, () => {
     assert.equal(family.find((r) => r.id === olderId)?.isCurrent, false, 'V1 stays an older version');
   });
 
-  // Expected to FAIL until the product decides on the copy notice: SalesQuotationPage is mounted with
-  // key={inquiryId}, so opening the new version remounts it and the notice set by the copy is lost.
-  // (The same fact as e2e SM10b. Before the one Sales page, the old detail showed "Copied to a new version".)
+  // The page is mounted again for the new version: the notice has to survive that.
   it('a notice on the page confirms the copy (V3 created. It is with you as a draft.)', async () => {
     assert.ok(copyNotice, 'the copy above ran');
     const seen = await copyNotice;

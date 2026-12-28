@@ -111,7 +111,9 @@ function server(copyNo: number) {
 }
 
 type Ui = Awaited<ReturnType<typeof mount>>;
-const headerTitle = (ui: Ui) => ui.host.querySelector('[data-testid="sales-quotation-header"] h1')?.textContent?.trim() ?? '';
+/** The number and version line under the customer's name. */
+const headerTitle = (ui: Ui) =>
+  [...ui.host.querySelectorAll('[data-testid="sales-quotation-header"] span')].map((e) => e.textContent?.trim() ?? '').find((t) => /^Quotation \S+ · V\d+$/.test(t)) ?? '';
 const statusLines = () => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent?.trim() ?? '');
 const copyStep = (ui: Ui) => {
   const b = ui.host.querySelector<HTMLButtonElement>('[data-testid="sales-next-step"]');
@@ -121,6 +123,7 @@ const copyStep = (ui: Ui) => {
 /** Opens V1, presses the header's Copy to new version and confirms the dialog. */
 async function copyV1(ui: Ui, calls: FetchCall[]) {
   await ui.waitFor(() => headerTitle(ui) === `Quotation ${NUMBER} · V1`, 'the V1 page');
+  assert.equal(ui.host.querySelector('[data-testid="sales-quotation-header"] h1')?.textContent?.trim(), 'Acme Cables', 'headed by the customer');
   await ui.waitFor(() => Boolean(copyStep(ui)), `Copy to new version (${ui.host.querySelector('[data-testid="sales-quotation-header"]')?.textContent})`);
   await ui.click(copyStep(ui)!);
   await ui.waitFor(() => Boolean(document.querySelector('[data-testid="copy-version-dialog"]')), 'the copy dialog');

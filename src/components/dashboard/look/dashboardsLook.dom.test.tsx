@@ -52,9 +52,9 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
     await page.waitFor(() => page.all(`[data-testid="${last}"]`).length === 1 && !page.text().includes('Loading…'), `the ${newLook ? 'new' : 'older'} page`);
     return page;
   }
-  /** Presses every button of the page, each on a fresh page, and notes where each leads ('' when it stays). */
-  async function pressAll(s: Screen, newLook: boolean): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
+  /** Presses every button of the page, each on a fresh page, and notes where each leads ('' when it stays). Two buttons may share a name. */
+  async function pressAll(s: Screen, newLook: boolean): Promise<Map<string, Set<string>>> {
+    const out = new Map<string, Set<string>>();
     const count = (await start(s, newLook)).all('button').length;
     await close();
     for (let i = 0; i < count; i += 1) {
@@ -65,7 +65,7 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
       const at = page.where.path + page.where.search;
       if (!(button as HTMLButtonElement).disabled) await page.click(button);
       const to = page.where.path + page.where.search;
-      out.set(label, to === at ? '' : to);
+      out.set(label, (out.get(label) ?? new Set()).add(to === at ? '' : to));
       await close();
     }
     return out;
@@ -81,19 +81,43 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
       // The team's table is a list now (title "Sales reps"): every rep's line still gives the name and the open count.
       const listed = have.has('Sales reps') ? ['Sales rep', 'Open'] : [];
       for (const li of after.all('[data-testid="sales-reps"] li')) assert.match(li.textContent || '', /^\S.*\d+ open/, 'a rep with the open count');
-      assert.deepEqual(wanted.filter((t) => !have.has(t) && !listed.includes(t)), [], 'no title or column is dropped');
+      // A card of the new look is titled "In the box: 4"; one section has a shorter title.
+      const RENAMED: Record<string, string> = { 'Regions: Sales quotations this week': 'By region this week' };
+      const kept = (t: string) => have.has(t) || listed.includes(t) || have.has(RENAMED[t]) || [...have].some((n) => n.startsWith(`${t}: `) && /^\d+$/.test(n.slice(t.length + 2)));
+      assert.deepEqual(wanted.filter((t) => !kept(t)), [], 'no title or column is dropped');
       await close();
       const older = await pressAll(s, false);
       const newer = await pressAll(s, true);
       assert.ok(older.size > 5 && newer.size > older.size);
       const oldest = /Q26-0000\d · /;
-      for (const [label, to] of older) {
+      for (const [label, targets] of older) for (const to of targets) {
+        // The new look's engineers table has no team rows: a team's follow-up opens from the whole office's page
+        // (dashboards.dom, "the whole office page opens a team").
+        if (label === 'Local' && /follow=team/.test(to)) {
+          assert.ok(newer.get('Whole office')?.has(to.replace(/follow=team.*$/, 'follow=office')), 'the way to the team follow-up');
+          continue;
+        }
         // The oldest quotation's button now carries its age as well.
         // A bar ("At Costing: 1. Show the list") is a part of the ring now, and its button is the name of the part.
         const part = /^([^:,]+): \d+\. Show the list$/.exec(label)?.[1];
-        const match = newer.has(label) ? label : oldest.test(label) ? [...newer.keys()].find((k) => oldest.test(k)) : part && newer.has(part) ? part : undefined;
+        // "Critical: 1Mine late· ..." is now the line "Mine late ... 1" of Needs attention.
+        const attention = /^(?:Critical|Warning|For information): (\d+)([^·]+)·/.exec(label);
+        // A card's figure ("4") and "Open list" are now inside the card's one button ("In the box: 4", "Open list: In the box").
+        const inCard = /^\d+$/.test(label) || label === 'Open list' ? /^Open list: / : null;
+        const reaches = (k: string) => newer.get(k)!.has(to);
+        const match = newer.has(label) && (!inCard || reaches(label))
+          ? label
+          : oldest.test(label)
+            ? [...newer.keys()].find((k) => oldest.test(k))
+            : part && newer.has(part)
+              ? part
+              : attention
+                ? [...newer.keys()].find((k) => k.startsWith(attention[2]) && k.endsWith(attention[1]))
+                : inCard
+                  ? [...newer.keys()].find((k) => inCard.test(k) && reaches(k))
+                  : undefined;
         assert.ok(match, `"${label}" is on the new page`);
-        assert.equal(newer.get(match), to, `"${label}" leads where it did`);
+        assert.ok(reaches(match), `"${label}" leads where it did (${to || 'stays'}; now ${[...newer.get(match)!].join(' | ')})`);
       }
     });
 
@@ -115,7 +139,11 @@ describe('R13-15: the new look of the four dashboards, pressed in a real DOM', {
         await close();
       }
       const page = await start(s, true);
-      const icons = ['finished', 'pending', 'late'].map((x) => page.byTestId(`state-card-${x}`).querySelector('img')!.getAttribute('src'));
+      // The engineer's cards carry line icons (as their design draws them), the others pictures.
+      const icons = ['finished', 'pending', 'late'].map((x) => {
+        const card = page.byTestId(`state-card-${x}`);
+        return s.name === 'Technical Office engineer' ? card.querySelector('svg')!.innerHTML : card.querySelector('img')!.getAttribute('src');
+      });
       assert.equal(new Set(icons).size, 3, 'three different pictures: they stay apart without colour');
     });
 

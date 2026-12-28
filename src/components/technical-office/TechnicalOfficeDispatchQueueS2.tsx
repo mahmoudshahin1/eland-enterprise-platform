@@ -54,9 +54,7 @@ export const TechnicalOfficeDispatchQueueS2: React.FC = () => {
     }
   }, [jwtToken]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

@@ -118,11 +118,14 @@ describe('R13-12 manager pilot dashboards, pressed in a real DOM', { skip }, () 
     const page = await start(manager, <TechnicalOfficeManagerDashboard />, '/internal/technical-office?tab=manager-dashboard');
     await page.waitFor(() => page.all('[data-testid="pilot-chip-late-select"]').length === 1, 'the chips');
     assert.ok(page.text().includes('Hana Engineer') && page.text().includes('Omar Engineer'));
+    // The chips filter their own table; the performance fold below always lists everyone.
+    const filtered = () => page.all('p').find((p) => /^Engineers/.test(p.textContent || ''))!.parentElement!.textContent || '';
     await page.click(page.byTestId('pilot-chip-late-select'));
-    assert.ok(page.text().includes('Omar Engineer'));
-    assert.ok(!page.text().includes('Hana Engineer'), 'only engineers with late work stay');
+    assert.match(filtered(), /^Engineers \(filtered: /);
+    assert.ok(filtered().includes('Omar Engineer'));
+    assert.ok(!filtered().includes('Hana Engineer'), 'only engineers with late work stay');
     await page.click(page.byTestId('pilot-chip-late-select'));
-    assert.ok(page.text().includes('Hana Engineer'));
+    assert.ok(filtered().includes('Hana Engineer'));
     await page.click(page.byTestId('pilot-chip-late-open'));
     assert.equal(page.where.path, '/internal/technical-office');
     assert.match(page.where.search, /tab=incoming/);

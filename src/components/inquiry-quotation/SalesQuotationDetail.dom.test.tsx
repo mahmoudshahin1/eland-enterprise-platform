@@ -272,7 +272,10 @@ describe('Sends from the quotation page (R2: the Sales quotation page header, wh
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="sales-quotation-steps"]')), 'the page header');
     assert.ok(ui.button('Send to Technical Office', steps(ui)));
     assert.ok(ui.button('Send to Costing', steps(ui)));
-    assert.equal(ui.all('h1').filter((h) => /QUO26-00002/.test(h.textContent || '')).map((h) => h.textContent).join(), 'Quotation QUO26-00002 · V1');
+    // Headed by the customer; the number and version are the one line under it.
+    const header = ui.byTestId('sales-quotation-header');
+    assert.deepEqual([...header.querySelectorAll('h1')].map((h) => h.textContent), ['Acme Cables']);
+    assert.deepEqual([...header.querySelectorAll('span')].map((e) => e.textContent).filter((t) => /^Quotation \S+ · V\d+$/.test(t || '')), ['Quotation QUO26-00002 · V1']);
     // One way back, and no Workflow button in the header (Workflow is a section).
     assert.equal(ui.host.querySelector(HEADER_WORKFLOW), null);
     assert.equal(buttonLabels(ui).filter((b) => /^Back to/.test(b)).length, 1);

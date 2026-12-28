@@ -251,7 +251,12 @@ describe('Technical Office tab bar per account (items 19, 24)', () => {
   });
 
   it('the TO engineer has no Design Workbench tab and opens VIP Custom Cables from a tab (items 24, 33)', () => {
-    const html = renderAs(accountFor('technical@energya.com', 'TECHNICAL_OFFICE_ENGINEER'), '/internal/technical-office', <TechnicalOffice />);
+    const engineer = accountFor('technical@energya.com', 'TECHNICAL_OFFICE_ENGINEER');
+    // The box they land on has no tab bar: the other pages are in its "More" menu (pressed in navigationWiring.dom).
+    const box = renderAs(engineer, '/internal/technical-office', <TechnicalOffice />);
+    assert.match(box, /aria-label="More Technical Office pages"/);
+    assert.doesNotMatch(box, /Design Workbench/);
+    const html = renderAs(engineer, '/internal/technical-office?tab=my-work', <TechnicalOffice />);
     assert.deepEqual(tabLabels(html), ['My Work', 'Quotation box', 'Packing data', 'Cable import', 'VIP Custom Cables']); // R13-7A Packing data, R13-9 Cable import
   });
 

@@ -79,6 +79,8 @@ describe('Internal Screen Preservation Proof', () => {
 
       const baselineHtml = fs.readFileSync(snapshotPath, 'utf8');
       assert.equal(internalHtml, baselineHtml, 'Internal staff header markup MUST be byte-for-byte identical to baseline!');
+      // Metal prices are overridden on VIP Fast Track inquiries only; this one is not.
+      assert.ok(internalHtml.includes('Metal price override is available on VIP Fast Track inquiries only.'));
     } finally {
       globalThis.Date = RealDate;
     }

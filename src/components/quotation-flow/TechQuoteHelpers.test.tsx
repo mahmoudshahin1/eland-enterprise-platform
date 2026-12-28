@@ -164,22 +164,31 @@ describe('TechQuote components', () => {
     onRemoveTds: noop,
     onDelete: noop,
   };
+  const cutting = { token: 't', inquiryId: 'q1', onUpdated: noop, drumMaster: [] };
 
   it('shows one row per cable with the technical columns and no prices', () => {
     const html = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit={false} {...gridProps} />);
-    for (const col of ['Item Code', 'Description 2', 'Voltage', 'Conductor Material', 'Size', 'Cores', 'Color Coding', 'Diameter', 'Weight', 'Required length', 'Tolerance', 'No. of drums', 'Cutting', 'TDS']) {
-      assert.ok(html.includes(col), col);
+    // Every technical fact of the cable is still shown; six named columns group them (next test).
+    for (const shown of ['10009487', 'title="Item code IC-16"', 'Cu / XLPE / PVC 0.6/1 kV 1X16', '0.6/1 kV', 'Cu', '1×16 mm²', 'Ø 12.5 mm', '210 kg/km', '1,000 m', 'Required length', 'Tolerance', 'Drums &amp; Cutting', 'TDS']) {
+      assert.ok(html.includes(shown), shown);
     }
+    // Description 2 and Colour coding are in the opened row.
+    const opened = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit={false} cutting={cutting} {...gridProps} />);
+    for (const shown of ['Description 2', 'Armoured', 'Color Coding', 'Black']) assert.ok(opened.includes(shown), shown);
+    assert.ok(!/price|cost|currency/i.test(opened.replace(/<[^>]+>/g, ' ')), 'no prices in the opened row');
+    assert.ok(!opened.includes('aria-label="Description 2 of line 1"'), 'read-only when opened too');
     assert.equal((html.match(/data-testid="techquote-cable-row"/g) || []).length, 1);
     assert.ok(!/price|cost|currency/i.test(html));
     assert.ok(html.includes('50 m over'), 'over the required length');
-    assert.match(html, /data-testid="techquote-drum-count"[^>]*>3</, 'two rows of 2 and 1 drums = 3 drums');
+    assert.match(html, /data-testid="techquote-drum-count"[^>]*>3 drums</, 'two rows of 2 and 1 drums = 3 drums');
     assert.match(html, /data-testid="techquote-tolerance"[^>]*><span[^>]*>±1%</, 'the line tolerance, read-only');
     assert.ok(html.includes('techquote-drum-summary'), 'the saved drums are shown under the cable');
     assert.ok(html.includes('2 × EWD630 @ 400 m'));
     assert.ok(!html.includes('techquote-move-handle'), 'no moving cables while read-only');
     assert.ok(html.includes('Cutting &amp; Drums'), 'the button reads Cutting & Drums even read-only');
-    assert.ok(html.includes('Missing'));
+    // The line was chosen from the Cable Master, so its sheet is the TDS; a line with no cable says it is missing.
+    assert.ok(html.includes('TDS from Cable Master'));
+    assert.ok(renderToStaticMarkup(<TechQuoteCableGrid lines={[line({ materialNumber: null })]} canEdit={false} {...gridProps} />).includes('TDS Missing'));
     assert.ok(!html.includes('Upload TDS'), 'read-only until the engineer takes it');
     assert.ok(!html.includes('<input'), 'no inline editing when read-only');
   });
@@ -206,7 +215,8 @@ describe('TechQuote components', () => {
   });
 
   it('lets the holder edit Description 2 and upload the TDS', () => {
-    const html = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit {...gridProps} />);
+    // With the cutting the first cable is opened, as on the Technical Office page.
+    const html = renderToStaticMarkup(<TechQuoteCableGrid lines={[line()]} canEdit cutting={cutting} {...gridProps} />);
     assert.ok(html.includes('aria-label="Description 2 of line 1"'));
     assert.ok(html.includes('Upload TDS'));
     assert.ok(html.includes('Cutting &amp; Drums'));

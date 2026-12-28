@@ -12,6 +12,7 @@ import { TechnicalOfficeQuotationBox } from '../quotation-flow/TechnicalOfficeQu
 import { TeamFollowUpPage } from './TeamFollowUpPage';
 import { SalesDashboard } from './SalesDashboard';
 import { InternalDashboard } from '../internal/InternalDashboard';
+import { EngineerHomePanel } from '../home/EngineerHomePanel';
 
 const NOW = new Date().toISOString();
 
@@ -380,6 +381,14 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     assert.deepEqual(JSON.parse(assigned[assigned.length - 1]), { action: 'assign', targetUserId: 'e2' });
   });
 
+  it('team follow-up: the whole office page opens a team (item 32)', async () => {
+    const { ui, calls } = await start(manager, <TeamFollowUpPage scope="office" />, '/internal/technical-office?tab=manager-dashboard&follow=office');
+    await ui.waitFor(() => ui.all('button[aria-pressed]').some((b) => b.textContent?.trim() === 'Local'), 'the teams');
+    await ui.click(ui.all('button[aria-pressed]').find((b) => b.textContent?.trim() === 'Local')!);
+    await ui.waitFor(() => lastGet(calls, '/api/quotation-flow/technical-office/follow-up')!.get('scope') === 'team', 'the team');
+    assert.equal(lastGet(calls, '/api/quotation-flow/technical-office/follow-up')!.get('id'), 'LOCAL');
+  });
+
   it('team follow-up: clicking an engineer opens their page; Back returns (item 32)', async () => {
     const { ui, calls } = await start(manager, <TeamFollowUpPage scope="office" />, '/internal/technical-office?tab=manager-dashboard&follow=office');
     await ui.waitFor(() => ui.all('[data-testid="follow-engineer-row"]').length === 2, 'the engineer rows');
@@ -480,14 +489,38 @@ describe('WP-F dashboards in a real DOM', { skip }, () => {
     assert.deepEqual([q.get('holder'), q.get('sentBefore')], [null, null]);
   });
 
-  it('engineer box: the needs-attention strip opens my late work, the near-limit card and my VIP requests (review fx-4 #5)', async () => {
-    const { ui, calls } = await start(engineer, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
-    await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="attention-mineLate"]')), 'the attention strip');
-    assert.ok(ui.host.querySelector('[data-testid="attention-mineNearLimit"]'));
-    await ui.click(ui.byTestId('attention-mineLate'));
-    const q = lastGet(calls, '/api/quotation-flow/technical-office/quotations')!;
+  it('engineer: the needs-attention strip (on the home page) opens my late work, the near-limit card and my VIP requests (review fx-4 #5)', async () => {
+    const home = await start(engineer, <EngineerHomePanel />, '/internal');
+    await home.ui.waitFor(() => Boolean(home.ui.host.querySelector('[data-testid="attention-mineLate"]')), 'the attention strip');
+    assert.ok(home.ui.host.querySelector('[data-testid="attention-mineNearLimit"]'));
+    await home.ui.click(home.ui.byTestId('attention-mineLate'));
+    const late = home.ui.where.path + home.ui.where.search;
+    await home.ui.unmount();
+    env?.restore();
+    // The box at the address the strip opened asks the server for my late work.
+    const box = await start(engineer, <TechnicalOfficeQuotationBox />, late);
+    await box.ui.waitFor(() => Boolean(lastGet(box.calls, '/api/quotation-flow/technical-office/quotations')), 'the list');
+    const q = lastGet(box.calls, '/api/quotation-flow/technical-office/quotations')!;
     assert.deepEqual([q.get('lateOnly'), q.get('engineerId')], ['true', 'e1']);
-    await ui.click(ui.byTestId('attention-myVip'));
+    await box.ui.unmount();
+    env?.restore();
+    const again = await start(engineer, <EngineerHomePanel />, '/internal');
+    await again.ui.waitFor(() => Boolean(again.ui.host.querySelector('[data-testid="attention-myVip"]')), 'the VIP line');
+    await again.ui.click(again.ui.byTestId('attention-myVip'));
+    assert.equal(again.ui.where.path, '/internal/technical-office/vip-cables');
+  });
+
+  it('engineer box: the near-limit and late cards open their lists, and the VIP requests with me open from the box', async () => {
+    const { ui, calls } = await start(engineer, <TechnicalOfficeQuotationBox />, '/internal/technical-office?tab=quotations');
+    await ui.waitFor(() => ui.text().includes('VIP cable requests with me'), 'the at-a-glance card');
+    await ui.click(ui.card('Mine close to the limit'));
+    await ui.waitFor(() => ui.byTestId('to-box-title').textContent?.startsWith('Mine close to the limit') === true, 'near-limit list');
+    await ui.click(ui.card('Late (over 3 days)'));
+    await ui.waitFor(() => ui.byTestId('to-box-title').textContent?.startsWith('Late') === true, 'late list');
+    assert.ok(lastGet(calls, '/api/quotation-flow/technical-office/quotations'));
+    const vip = [...ui.byTestId('to-at-a-glance').querySelectorAll('p')].find((p) => /VIP cable requests with me/.test(p.textContent || ''))!;
+    assert.match(vip.textContent || '', /with me:\s*2/);
+    await ui.click(vip.querySelector('button') as HTMLElement);
     assert.equal(ui.where.path, '/internal/technical-office/vip-cables');
   });
 

@@ -27,7 +27,9 @@ const CUSTOMER_REGISTER_FILES = [
 const readCustomerRegister = () => CUSTOMER_REGISTER_FILES.map(read).join('\n');
 
 function block(selector: string): string {
-  const start = css.indexOf(`${selector} {`);
+  // The rule of this selector alone: at the start of its line, not as the end of a longer selector.
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const start = css.search(new RegExp(`(?<=^[ \\t]*)${escaped} \\{`, 'm'));
   assert.ok(start >= 0, `${selector} is defined`);
   return css.slice(start, css.indexOf('}', start));
 }
@@ -291,7 +293,8 @@ describe('review pass 2 fixes', () => {
     assert.equal(shouldOpenOnRowClick({ target: text, currentTarget: card }), true);
     assert.equal(shouldOpenOnRowClick({ target: button, currentTarget: card }), false);
     assert.equal(shouldOpenOnRowClick({ target: checkbox, currentTarget: card }), false);
-    const src = read('src/components/customer/CustomerInquiryCards.tsx');
+    // Either line ending: a Windows checkout has CRLF.
+    const src = read('src/components/customer/CustomerInquiryCards.tsx').replace(/\r\n/g, '\n');
     const cardTag = src.slice(src.indexOf('<Card\n'), src.indexOf('>', src.indexOf('data-testid="inquiry-card"')));
     assert.match(cardTag, /shouldOpenOnRowClick\(event\)\) openInquiry\(row\.id\)/);
     assert.ok(!/interactive=\{false\}/.test(cardTag));

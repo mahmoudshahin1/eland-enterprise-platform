@@ -38,8 +38,9 @@ export const header = (s) => s.document.querySelector('[data-testid="sales-quota
 /** "Quotation QUO26-00012 · V2" */
 export function headerTitle(s) {
   const h = header(s);
-  const t = h && h.querySelector('h1');
-  return t ? s.text(t) : '';
+  // The page is headed by the customer (h1); the number and version are the line under it.
+  const lines = h ? [...h.querySelectorAll('span')].map((e) => s.text(e)) : [];
+  return lines.find((t) => /^Quotation \S+ · V\d+$/.test(t)) || '';
 }
 export const whereNow = (s) => s.text(s.document.querySelector('[data-testid="sales-quotation-where-now"]') || s.document.createElement('i'));
 export function stepButtons(s) {

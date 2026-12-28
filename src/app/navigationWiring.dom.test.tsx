@@ -220,6 +220,10 @@ const gets = (calls: FetchCall[], path: string) =>
 const toTabs = (host: HTMLElement) =>
   Array.from(host.querySelectorAll('[aria-label="Technical Office sections"] [role="tab"]')).map((t) => t.textContent?.trim());
 
+/** The engineer's box draws no tab bar: the workspace's other pages are in its "More" menu. */
+const morePages = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[aria-label="More Technical Office pages"]');
+const menuItems = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+
 describe('WP-W wiring in a real DOM', { skip }, () => {
   let env: ReturnType<typeof installDom> | null = null;
   let ui: Awaited<ReturnType<typeof mount>> | null = null;
@@ -298,7 +302,7 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
 
   it('a TO engineer lands on their quotation box (WP-A, kept in R5); their home page shows the box cards and a card opens the box on that card', async () => {
     const landed = await start(engineer, '/');
-    await landed.ui.waitFor(() => toTabs(landed.ui.host).length > 0, 'the Technical Office tabs');
+    await landed.ui.waitFor(() => Boolean(morePages(landed.ui.host)), 'the quotation box with its pages menu');
     assert.deepEqual([landed.ui.where.path, landed.ui.where.search], ['/internal/technical-office', '?tab=quotations']);
     await landed.ui.unmount();
     env?.restore();
@@ -312,11 +316,19 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
   });
 
   it('a TO engineer opens VIP Custom Cables from a tab, then a build page from the list (items 20, 33)', async () => {
+    // Away from the box the tab bar lists every page.
+    const work = await start(engineer, '/internal/technical-office?tab=my-work');
+    await work.ui.waitFor(() => toTabs(work.ui.host).length > 0, 'the Technical Office tabs');
+    assert.deepEqual(toTabs(work.ui.host), ['My Work', 'Quotation box', 'Packing data', 'Cable import', 'VIP Custom Cables']); // R13-7A Packing data, R13-9 Cable import
+    await work.ui.unmount();
+    env?.restore();
     const { ui, calls } = await start(engineer, '/internal/technical-office?tab=quotations');
-    await ui.waitFor(() => toTabs(ui.host).length > 0, 'the Technical Office tabs');
-    assert.deepEqual(toTabs(ui.host), ['My Work', 'Quotation box', 'Packing data', 'Cable import', 'VIP Custom Cables']); // R13-7A Packing data, R13-9 Cable import
+    await ui.waitFor(() => Boolean(morePages(ui.host)), 'the pages menu');
+    await ui.click(morePages(ui.host)!);
+    // The same pages without the one on screen.
+    assert.deepEqual(menuItems().map((i) => i.textContent?.trim()), ['My Work', 'Packing data', 'Cable import', 'VIP Custom Cables']);
 
-    await ui.click(ui.button('VIP Custom Cables'));
+    await ui.click(menuItems().find((i) => i.textContent?.trim() === 'VIP Custom Cables')!);
     assert.equal(ui.where.path, '/internal/technical-office/vip-cables');
     await ui.waitFor(() => ui.all('[data-testid="vip-group-row"]').length === 1, 'the VIP list');
     await ui.click(ui.all('[data-testid="vip-group-row"]')[0]);
@@ -337,7 +349,7 @@ describe('WP-W wiring in a real DOM', { skip }, () => {
 
   it('a Design Workbench link followed while the Technical Office page is open opens the build page', async () => {
     const { ui } = await start(engineer, '/internal/technical-office?tab=quotations', <GoTo to="/internal/technical-office?tab=design&request=001" />);
-    await ui.waitFor(() => toTabs(ui.host).length > 0, 'the Technical Office tabs');
+    await ui.waitFor(() => Boolean(morePages(ui.host)), 'the quotation box');
     await ui.click(ui.byTestId('go-to'));
     await ui.waitFor(() => Boolean(ui.host.querySelector('[data-testid="vip-build-page"]')), 'the build page');
     assert.equal(ui.where.path, '/internal/technical-office/vip-cables/request%3A001');

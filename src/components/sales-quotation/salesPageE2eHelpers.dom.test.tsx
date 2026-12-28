@@ -142,6 +142,7 @@ describe('e2e Sales page helpers on the Sales quotation page', { skip }, () => {
     const s = session(ui, requests);
     await sp.waitPage(s, q.number, 1);
     assert.equal(sp.headerTitle(s), `Quotation ${q.number} · V1`);
+    assert.equal(s.document.querySelector('[data-testid="sales-quotation-header"] h1')?.textContent?.trim(), 'Acme Cables', 'headed by the customer');
     await sp.openSection(s, 'Offer');
     assert.ok(await sp.waitStep(s, 'Create draft'));
     assert.match(sp.offerText(s), /No quotation draft yet/);
@@ -273,6 +274,7 @@ describe('e2e Sales page helpers on the Sales quotation page', { skip }, () => {
     // openFromList: pressing the row opens the quotation's own page.
     assert.ok(await sp.openFromList(s, q.number, 1));
     assert.equal(sp.headerTitle(s), `Quotation ${q.number} · V1`);
+    assert.equal(s.document.querySelector('[data-testid="sales-quotation-header"] h1')?.textContent?.trim(), 'Acme Cables', 'headed by the customer');
     assert.match(s.ui.where.search, /inquiry=q1/);
 
     // openOffer: back to the list, the number searched (a new address, read by the server), its row, the Offer section.
@@ -281,6 +283,7 @@ describe('e2e Sales page helpers on the Sales quotation page', { skip }, () => {
     assert.equal(searched.get('search'), q.number, 'the list is searched by the number');
     assert.equal(searched.get('scope'), null);
     assert.equal(sp.headerTitle(s), `Quotation ${q.number} · V1`);
+    assert.equal(s.document.querySelector('[data-testid="sales-quotation-header"] h1')?.textContent?.trim(), 'Acme Cables', 'headed by the customer');
     const offerTab = s.all('[role="tablist"][aria-label="Quotation sections"] [role="tab"]').find((t) => s.text(t) === 'Offer');
     assert.equal(offerTab?.getAttribute('aria-selected'), 'true');
     assert.ok(sp.offerPanel(s), 'the offer panel');

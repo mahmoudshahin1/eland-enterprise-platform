@@ -20,7 +20,11 @@ describe('Customer inquiry page chrome stays compact and top-aligned', () => {
   });
 
   it('customer shell allows the wide workspace', () => {
-    assert.match(read('App.tsx'), /max-w-\[1680px\]/);
+    // Full window width: neither the customer's main area nor the box inside it caps the width.
+    const app = read('App.tsx');
+    assert.match(app, /shellMode === 'customer'\s*\?\s*'(?![^']*max-w-)[^']*'/);
+    assert.match(app, /<div className=\{costingWorkspace \? '' : 'w-full'\}>/);
+    assert.match(app, /className=\{`flex-1 min-w-0 \$\{/);
   });
 
   it('configurator has no leftover duplicate verdict badge or dead selection components', () => {

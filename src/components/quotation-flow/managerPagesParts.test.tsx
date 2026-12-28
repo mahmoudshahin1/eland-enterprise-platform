@@ -173,7 +173,7 @@ describe('Dashboard buttons (R3)', () => {
       <ManagerEngineersPanel engineers={[row({})]} teams={[team]} total={{ ...team, region: null, label: 'Whole office' }} period="week" onEngineer={() => undefined} onFollow={() => undefined} onQuotation={() => undefined} />
     );
     assert.match(page, /Engineers: work now and performance this week/);
-    assert.match(page, /Whole office<\/button> <span[^>]*>\(1 engineer\)/);
+    assert.match(page, /Whole office<\/button><span[^>]*> \(1 engineer\)/);
     assert.match(page, /75%/);
   });
 
@@ -282,7 +282,15 @@ describe('Incoming buttons (R3)', () => {
     (due.props.onChange as (e: unknown) => void)({ target: { value: 'late' } });
     assert.deepEqual(set, ['source:VIP', 'source:', 'view:released_month', 'due:late']);
     const page = html(<IncomingControls source="" view="open" due="" onSource={() => undefined} onView={() => undefined} onDue={() => undefined} />);
-    for (const label of ['All open', 'In the box', 'Released this week', 'Released this month', 'Any time', 'Close to the limit', 'Late']) assert.match(page, new RegExp(`>${label}<`));
+    // The first choice of Status is all open work: it reads the field's name.
+    assert.match(page, /<option value=""[^>]*>Status<\/option>/);
+    (status.props.onChange as (e: unknown) => void)({ target: { value: '' } });
+    assert.equal(set.at(-1), 'view:open');
+    // Likewise Due: its first choice is any time.
+    assert.match(page, /<option value=""[^>]*>Due<\/option>/);
+    (due.props.onChange as (e: unknown) => void)({ target: { value: '' } });
+    assert.equal(set.at(-1), 'due:');
+    for (const label of ['In the box', 'Released this week', 'Released this month', 'Close to the limit', 'Late']) assert.match(page, new RegExp(`>${label}<`));
   });
 
   it('Due is off on the finished views (it shows Any time) and on "Received today"; Status is off on "Received today"', () => {
