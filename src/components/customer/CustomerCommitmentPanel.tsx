@@ -44,7 +44,7 @@ export const CustomerCommitmentPanel: React.FC<CustomerCommitmentPanelProps> = (
         <Handshake className="h-5 w-5 text-brand-600" />
         <div>
           <h3 className="text-sm font-semibold text-slate-900">Commercial Commitment</h3>
-          <p className="text-[13px] text-muted">Standalone EPC commitment — no D365 required</p>
+          <p className="text-[13px] text-muted">Choose how you want to order</p>
         </div>
       </div>
 
@@ -67,8 +67,7 @@ export const CustomerCommitmentPanel: React.FC<CustomerCommitmentPanelProps> = (
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-slate-700">
-            Accept the issued quotation by creating a commercial commitment. Energya will fulfill via EPC sales
-            documents without Dynamics 365.
+            Accept the issued quotation by confirming your order. Energya then prepares your sales documents.
           </p>
           <label className="block text-[13px] font-semibold text-slate-600">
             Fulfillment preference

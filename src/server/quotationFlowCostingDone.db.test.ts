@@ -21,6 +21,7 @@ import { CostingDoneChangedError, costingDoneMetadataPatch, prepareCostingDone, 
 import { costingDoneRefusalMessage } from '../domain/costingDonePlan';
 import { selectEligibleConfirmedDrumPlans } from '../domain/containerStudyEntireInquiryAggregation';
 import { FLOW_LOCK_META_KEY } from '../domain/quotationFlow';
+import { portalLifecycleFromInquiry, portalLifecycleLabel } from '../domain/inquiryPortalLifecycle';
 import type { RequestActor } from './auth';
 import { cleanupCostableMasters, deleteTestInquiries, drumSchedule, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters, deleteSalesTeams, joinSalesTeam } from './costingDoneTestFixture';
 
@@ -183,9 +184,14 @@ describe('Costing done builds the V2 plans from the Technical Office work', { sk
     assert.ok(Number(priced.sellingPrice) > 0);
     const approved = await approveV2Quotation(inquiryId, people.salesManager);
     assert.ok(approved.quotationApprovedAt);
+    // Sales opens the quotation, so the customer's side of it starts as "Draft".
+    const opened = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    await prisma.commercialInquiry.update({ where: { id: inquiryId }, data: { commercialMetadata: { ...(opened.commercialMetadata as Prisma.JsonObject), portalLifecycle: 'OPEN' } } });
     const issued = await issueV2Quotation(inquiryId, people.sales);
     assert.ok(issued.issuedAt);
-    assert.equal((await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } })).status, 'QUOTED');
+    const sent = await prisma.commercialInquiry.findUniqueOrThrow({ where: { id: inquiryId } });
+    assert.equal(sent.status, 'QUOTED');
+    assert.equal(portalLifecycleLabel(portalLifecycleFromInquiry(sent)), 'Submitted', 'an issued offer never reads "Draft" to the customer');
   });
 
   it('a second press supersedes the first: one current CONFIRMED drum plan, new versions', async () => {

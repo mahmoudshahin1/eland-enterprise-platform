@@ -1756,6 +1756,12 @@ export async function issueV2Quotation(inquiryId: string, actor: RequestActor) {
     // Sales workbench: the first issued quotation stamps quotedAt (never overwritten by later versions).
     await tx.commercialInquiry.updateMany({ where: { id: inquiry.id, quotedAt: null }, data: { quotedAt: issuedAt } });
 
+    // Sales creates its quotations as the customer's "Draft": an issued offer is no longer one.
+    const sent = await tx.commercialInquiry.findUniqueOrThrow({ where: { id: inquiry.id }, select: { commercialMetadata: true } });
+    if (metaRecord(sent.commercialMetadata).portalLifecycle === 'OPEN') {
+      await tx.commercialInquiry.update({ where: { id: inquiry.id }, data: { commercialMetadata: asJson({ ...metaRecord(sent.commercialMetadata), portalLifecycle: 'NOT_SUBMITTED' }) } });
+    }
+
     if (shippingFacts) {
       await insertFrozenQuotationShippingSnapshot(tx, quotation.id, shippingFacts);
     }
