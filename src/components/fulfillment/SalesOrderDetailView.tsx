@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Database, PackageCheck, Truck, UserRound } from 'lucide-react';
 import { CableMarks, mayReadCableMarks } from '../quotation-flow/CableMarks';
 import { useAuth } from '../../context/AuthContext';
 import { isInternalTabAllowed } from '../../domain/internalNavPolicy';
@@ -9,6 +10,7 @@ import { formatFulfillmentError, getSalesOrderApi, type EpcSalesOrderDto } from 
 import { buildSalesOrderTraceability } from '../../services/commercialFulfillmentWorkflow';
 import { SalesOrderFormPanel } from '../common/SalesOrderFormPanel';
 import { InquiryLifecyclePanel } from '../inquiry-quotation/InquiryLifecyclePanel';
+import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { KeyFacts, type KeyFact } from '../ui/KeyFacts';
@@ -106,10 +108,10 @@ export function SalesOrderDetailView({
   const inquiryId = order.inquiryId || order.quotation?.inquiryId || null;
   const status = String(order.status).toUpperCase();
   const facts: KeyFact[] = [
-    { label: 'Ship to', value: order.shipTo || '—' },
-    { label: 'Created by', value: `${order.createdBy || '—'}${order.createdAt ? ` · ${new Date(order.createdAt).toLocaleString()}` : ''}` },
-    { label: 'Commitment', value: order.commitment?.commitmentNumber || (order.orderOrigin === 'DIRECT_MTS' ? 'None (Direct MTS)' : order.commitmentId || '—') },
-    { label: 'D365 sales order #', value: order.d365SalesOrderNumber || 'Not posted yet' },
+    { label: 'Ship to', value: order.shipTo || '—', icon: Truck },
+    { label: 'Created by', value: `${order.createdBy || '—'}${order.createdAt ? ` · ${new Date(order.createdAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}`, icon: UserRound },
+    { label: 'Commitment', value: order.commitment?.commitmentNumber || (order.orderOrigin === 'DIRECT_MTS' ? 'None (Direct MTS)' : order.commitmentId || '—'), icon: PackageCheck },
+    { label: 'D365 sales order #', value: order.d365SalesOrderNumber || 'Not posted yet', icon: Database },
   ];
 
   return (
@@ -156,9 +158,7 @@ export function SalesOrderDetailView({
 
       {done && <DoneNote>{done}</DoneNote>}
 
-      <Card>
-        <KeyFacts facts={facts} label="Order facts" />
-      </Card>
+      <KeyFacts cards facts={facts} label="Order facts" />
 
       {/* Full width: the panel draws its eight phases in one row and needs the room. */}
       {inquiryId && (
@@ -187,10 +187,15 @@ export function SalesOrderDetailView({
                   <Tr key={l.id}>
                     <Td>{l.lineNumber}</Td>
                     <Td className="min-w-[200px] wrap-anywhere">
-                      <b className="block font-semibold">{l.materialNumber || '—'}</b>
-                      <span className="block text-[13px] text-muted">
-                        {l.itemDescription}
-                        {l.customerCableCode ? ` · Cust code ${l.customerCableCode}` : ''}
+                      <span className="flex items-center gap-3">
+                        <TechQuoteCableSection line={{ description: l.itemDescription ?? '', cores: null, conductorMaterial: null, voltage: null }} />
+                        <span className="min-w-0">
+                          <b className="block font-semibold">{l.materialNumber || '—'}</b>
+                          <span className="block text-[13px] text-muted">
+                            {l.itemDescription}
+                            {l.customerCableCode ? ` · Cust code ${l.customerCableCode}` : ''}
+                          </span>
+                        </span>
                       </span>
                     </Td>
                     <Td className="whitespace-nowrap tabular-nums">{formatSoLineLength(l)}</Td>

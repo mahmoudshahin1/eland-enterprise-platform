@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, Save, Send } from 'lucide-react';
+import { CheckCircle2, Clock, Send, TriangleAlert } from 'lucide-react';
 import { SALES_ORDER_FORM_FIELDS, type SalesOrderFormSection } from '../../domain/salesOrderFormDetails';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Field, Input, Textarea } from '../ui/Form';
+import { FormGroup } from '../ui/FormGroup';
 import { Modal } from '../ui/Modal';
 
 /**
@@ -150,15 +151,13 @@ const StaffForm: React.FC<Props & { approvedOn: string | null }> = ({
     }
   };
 
-  const stage = (
-    <Stage approved={approved}>
-      {approved
-        ? `Sales Order document approved on ${approvedOn} and sent to the customer.`
-        : canEdit
-          ? 'Preliminary. Complete the form, then approve to e-mail the final Sales Order PDF to the customer.'
-          : 'Preliminary. Sales completes the form and approves it for the customer.'}
-    </Stage>
-  );
+  const stageText = approved
+    ? `Sales Order document approved on ${approvedOn} and sent to the customer.`
+    : canEdit
+      ? 'Preliminary. Complete the form, then approve to e-mail the final Sales Order PDF to the customer.'
+      : 'Preliminary. Sales completes the form and approves it for the customer.';
+  const stage = <Stage approved={approved}>{stageText}</Stage>;
+  const stageBadge = <Badge tone={approved ? 'success' : 'near'}>{approved ? 'Approved' : 'Preliminary'}</Badge>;
   const errorLine = error && (
     <p role="alert" className="rounded-field bg-error-50 px-3 py-2 text-[13px] font-semibold text-error-600">
       {error}
@@ -168,7 +167,7 @@ const StaffForm: React.FC<Props & { approvedOn: string | null }> = ({
   return (
     <Card
       title="Sales Order Form"
-      action={<Badge tone={approved ? 'success' : 'near'}>{approved ? 'Approved' : 'Preliminary'}</Badge>}
+      action={stageBadge}
       data-testid="sales-order-form-panel"
     >
       <div className="space-y-3">
@@ -186,15 +185,13 @@ const StaffForm: React.FC<Props & { approvedOn: string | null }> = ({
           <>
             Sales Order Form
             <span className="mt-0.5 block text-[13px] font-normal text-muted">{[soNumber, customerName].filter(Boolean).join(' · ')}</span>
+            <span className="mt-1.5 flex">{stageBadge}</span>
           </>
         }
-        widthClassName="max-w-4xl"
+        widthClassName="max-w-[1180px]"
         footer={
           editable ? (
             <>
-              <Button variant="secondary" leadingIcon={Save} data-testid="sales-order-form-save" onClick={() => void save()} disabled={busy !== null}>
-                {busy === 'save' ? 'Saving…' : 'Save Form'}
-              </Button>
               <Button
                 leadingIcon={Send}
                 data-testid="sales-order-approve"
@@ -206,17 +203,27 @@ const StaffForm: React.FC<Props & { approvedOn: string | null }> = ({
               >
                 Approve &amp; Send to Customer
               </Button>
+              <Button variant="secondary" data-testid="sales-order-form-save" onClick={() => void save()} disabled={busy !== null}>
+                {busy === 'save' ? 'Saving…' : 'Save Form'}
+              </Button>
             </>
           ) : undefined
         }
       >
-        {stage}
+        {approved ? (
+          stage
+        ) : (
+          <div data-testid="sales-order-document-stage" className="flex items-start gap-3 rounded-panel bg-near-tint px-[18px] py-3.5 text-[14px] text-ink">
+            <TriangleAlert className="mt-0.5 h-[18px] w-[18px] shrink-0 text-near" aria-hidden />
+            <p>{stageText}</p>
+          </div>
+        )}
         {editable && !confirmed && <p className="text-[13px] text-muted">Create (confirm) the Sales Order first. Then you can approve its document.</p>}
         {!confirmApprove && errorLine}
+        <fieldset disabled={!editable || busy !== null} className="min-w-0 space-y-[22px] pt-2.5">
         {SECTIONS.map(({ section, fields }) => (
-          <fieldset key={section} disabled={!editable || busy !== null} className="min-w-0">
-            <legend className="mb-2 mt-2 text-[14px] font-semibold text-ink">{SECTION_TITLES[section]}</legend>
-            <div className={`grid gap-3 ${section === 'remarks' ? '' : 'sm:grid-cols-2 lg:grid-cols-3'}`}>
+          <FormGroup key={section} title={SECTION_TITLES[section]}>
+            <div className={`grid gap-x-4 gap-y-3.5 ${section === 'remarks' ? '' : 'sm:grid-cols-2'}`}>
               {fields.map((field) => {
                 const common = {
                   id: `so-form-${field.key}`,
@@ -244,22 +251,23 @@ const StaffForm: React.FC<Props & { approvedOn: string | null }> = ({
                 );
               })}
             </div>
-          </fieldset>
+          </FormGroup>
         ))}
+        </fieldset>
       </Modal>
 
       <Modal
         open={open && confirmApprove}
         onClose={() => busy === null && setConfirmApprove(false)}
         title="Approve & Send to Customer"
-        widthClassName="max-w-md"
+        widthClassName="max-w-[500px]"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setConfirmApprove(false)} disabled={busy !== null}>
-              Cancel
-            </Button>
             <Button leadingIcon={Send} data-testid="sales-order-approve-confirm" onClick={() => void approve()} disabled={busy !== null}>
               {busy === 'approve' ? 'Sending…' : 'Confirm & Send'}
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirmApprove(false)} disabled={busy !== null}>
+              Cancel
             </Button>
           </>
         }

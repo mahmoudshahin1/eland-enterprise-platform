@@ -7,10 +7,12 @@ import { SalesOrderRevisionsPanel } from '../sales-order-revisions/SalesOrderRev
 import { SalesOrderRevisionMarks } from '../sales-order-revisions/SalesOrderRevisionMarks';
 import { useLiveRefresh } from '../../services/live/useLiveRefresh';
 import { liveTopics } from '../../domain/liveTopics';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Workflow } from 'lucide-react';
+import { TechQuoteCableSection } from '../quotation-flow/TechQuoteCableSection';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { PageHeader } from '../ui/PageHeader';
+import { Card } from '../ui/Card';
 import { OrderJourneyBar } from '../ui/OrderJourneyBar';
 import { RELEASE_STAGES, RELEASE_STAGE_LABEL, formatDuration, type ReleaseStage } from '../../domain/salesOrderRelease';
 import {
@@ -46,6 +48,8 @@ const ACTION_LABEL: Record<string, string> = {
   RETURN: 'Returned',
 };
 const money = (n: number | null, cur: string) => (n == null ? '—' : `${cur} ${n.toLocaleString('en-US', { maximumFractionDigits: 0 })}`);
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB');
+const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** /internal/order-release — sales order release after the customer accepts: PO review → Finance → Production. */
 export default function OrderReleaseWorkspace({ initialStage, onOrderOpen }: { initialStage?: ReleaseStage; onOrderOpen?: (open: boolean) => void }) {
@@ -130,23 +134,56 @@ export default function OrderReleaseWorkspace({ initialStage, onOrderOpen }: { i
   const rows = (queue?.rows || []).filter((r) => r.stage === stage);
   const id = detail?.salesOrder.id || '';
 
+  const open = selected ? detail : null;
+  const inquiryId = (open?.salesOrder as { inquiryId?: string | null } | undefined)?.inquiryId;
+
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader
-        title="Order release"
-        breadcrumbs={[{ label: 'Home' }, { label: 'Order Release' }]}
-        description="After the customer accepts: check the PO, release financially, then hand over to production planning. Every step and override is kept in the audit trail."
-        actions={
-          <button type="button" className="eq-btn2 inline-flex items-center gap-1.5" onClick={() => void loadQueue()}>
-            <RefreshCw size={14} aria-hidden /> Refresh
-          </button>
-        }
-        className="mb-0"
-      />
+    <div className="flex flex-col gap-[18px]">
+      {open ? (
+        // One order open is a page of its own: its number and customer, where it stands, the way back.
+        <PageHeader
+          title={`${open.salesOrder.salesOrderNumber} · ${open.salesOrder.customerName}`}
+          breadcrumbs={[{ label: 'Home' }, { label: 'Order Release', onClick: () => setSelected(null) }, { label: open.salesOrder.salesOrderNumber }]}
+          description={
+            <>
+              Order release
+              <span className="mt-2 flex">
+                <Badge tone={open.release.late ? 'late' : 'info'}>
+                  {open.release.stageLabel} · {formatDuration(open.release.hoursInStage)}
+                  {open.release.targetHours ? ` of ${open.release.targetHours} h target` : ''}
+                </Badge>
+              </span>
+            </>
+          }
+          actions={
+            <>
+              {inquiryId && (
+                <a className="eq-btn2 inline-flex items-center gap-1.5" href={`/internal/quotations?inquiry=${encodeURIComponent(inquiryId)}&tab=workflow`}>
+                  <Workflow size={16} aria-hidden /> Workflow &amp; lifecycle
+                </a>
+              )}
+              <button type="button" className="eq-btn2" onClick={() => setSelected(null)}>← Back to queue</button>
+            </>
+          }
+          className="mb-0"
+        />
+      ) : (
+        <PageHeader
+          title="Order release"
+          breadcrumbs={[{ label: 'Home' }, { label: 'Order Release' }]}
+          description="After the customer accepts: check the PO, release financially, then hand over to production planning. Every step and override is kept in the audit trail."
+          actions={
+            <button type="button" className="eq-btn2 inline-flex items-center gap-1.5" onClick={() => void loadQueue()}>
+              <RefreshCw size={14} aria-hidden /> Refresh
+            </button>
+          }
+          className="mb-0"
+        />
+      )}
       {error ? <div role="alert" className="rounded-field border border-error-500 bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600">{error}</div> : null}
       {notice ? <div role="status" className="rounded-field border border-line bg-brand-50 px-3.5 py-2.5 text-[14px] text-ink">{notice}</div> : null}
 
-      <div role="tablist" aria-label="Release stage" className="eq-tabs flex flex-wrap gap-0 border-b border-line">
+      {!selected && <div role="tablist" aria-label="Release stage" className="eq-tabs flex flex-wrap gap-0 border-b border-line">
         {RELEASE_STAGES.map((s) => (
           <button
             key={s}
@@ -162,7 +199,7 @@ export default function OrderReleaseWorkspace({ initialStage, onOrderOpen }: { i
             {RELEASE_STAGE_LABEL[s]} <span className="tabular-nums">({queue?.counts?.[s] ?? 0})</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       {!selected ? (
         <Table raised minWidth={760}>
@@ -190,27 +227,14 @@ export default function OrderReleaseWorkspace({ initialStage, onOrderOpen }: { i
           </TBody>
         </Table>
       ) : !detail ? (
-        <p className="eq-muted">Loading order…</p>
+        <>
+          <button type="button" className="eq-btn2 self-start" onClick={() => setSelected(null)}>← Back to queue</button>
+          <p className="eq-muted">Loading order…</p>
+        </>
       ) : (
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="eq-btn2" onClick={() => setSelected(null)}>← Back to queue</button>
-            <h2 className="eq-h2">{detail.salesOrder.salesOrderNumber} · {detail.salesOrder.customerName}</h2>
-            {(detail.salesOrder as { inquiryId?: string | null }).inquiryId && (
-              <a
-                className="eq-btn2 ms-auto"
-                href={`/internal/quotations?inquiry=${encodeURIComponent((detail.salesOrder as { inquiryId?: string }).inquiryId as string)}&tab=workflow`}
-              >
-                Workflow &amp; lifecycle
-              </a>
-            )}
-            <Badge tone={detail.release.late ? 'late' : 'neutral'}>
-              {detail.release.stageLabel} · {formatDuration(detail.release.hoursInStage)}
-              {detail.release.targetHours ? ` of ${detail.release.targetHours} h target` : ''}
-            </Badge>
-          </div>
-          <SalesOrderRevisionsPanel token={token} salesOrder={detail.salesOrder.id} />
+        <div className="flex flex-col gap-[18px]">
           <OrderJourneyBar
+            sayBelow
             steps={JOURNEY}
             current={JOURNEY_INDEX[detail.release.stage]}
             description={`Now with ${detail.release.owner}.`}
@@ -247,38 +271,44 @@ export default function OrderReleaseWorkspace({ initialStage, onOrderOpen }: { i
             />
             </>
           ) : (
-            <section className="eq-card p-4 flex flex-col gap-2">
-              <h3 className="eq-h2">Released to production{detail.release.releasedAt ? ` on ${new Date(detail.release.releasedAt).toLocaleDateString()}` : ''}</h3>
-              <table className="eq-table">
-                <thead><tr><th>Work order</th><th>Cable</th><th>Quantity</th><th>Drums</th><th>Planned finish</th></tr></thead>
-                <tbody>
-                  {detail.release.workOrders.map((w) => (
-                    <tr key={w.workOrder}>
-                      <td className="tabular-nums">{w.workOrder}</td>
-                      <td>{w.description}</td>
-                      <td className="tabular-nums">{w.quantity ?? '—'} {w.quantityUom}</td>
-                      <td>{w.drums || '—'}</td>
-                      <td>{w.plannedFinish ? new Date(w.plannedFinish).toLocaleDateString() : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
+            <Card flushBody title={`Released to production${detail.release.releasedAt ? ` on ${day(detail.release.releasedAt)}` : ''}`}>
+              <div className="mt-3 overflow-x-auto">
+                <table className="eq-table min-w-[640px]">
+                  <thead><tr><th>Work order</th><th>Cable</th><th>Quantity</th><th>Drums</th><th>Planned finish</th></tr></thead>
+                  <tbody>
+                    {detail.release.workOrders.map((w) => (
+                      <tr key={w.workOrder}>
+                        <td className="tabular-nums">{w.workOrder}</td>
+                        <td>
+                          <span className="flex items-center gap-3">
+                            <TechQuoteCableSection line={{ description: w.description, cores: null, conductorMaterial: null, voltage: null }} />
+                            <span className="min-w-0">{w.description}</span>
+                          </span>
+                        </td>
+                        <td className="tabular-nums whitespace-nowrap">{w.quantity ?? '—'} {w.quantityUom}</td>
+                        <td>{w.drums || '—'}</td>
+                        <td>{w.plannedFinish ? day(w.plannedFinish) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
           )}
-          <section className="eq-card p-4">
-            <h3 className="eq-h2 mb-2">Stage history</h3>
-            <ol className="flex flex-col gap-1.5 text-[14px]">
-              {detail.release.events.map((ev) => (
-                <li key={ev.id} className="flex flex-wrap gap-x-2">
-                  <span className="tabular-nums text-muted">{new Date(ev.createdAt).toLocaleString()}</span>
-                  <span className="font-semibold">{ACTION_LABEL[ev.action] || ev.action}</span>
-                  {ev.overridden ? <Badge tone="near">override</Badge> : null}
-                  <span>{ev.actorName || 'system'}</span>
-                  {ev.note ? <span className="eq-muted">— {ev.note}</span> : null}
+          <SalesOrderRevisionsPanel fold token={token} salesOrder={detail.salesOrder.id} />
+          <Card title="Stage history">
+            {/* Newest first, a dot and a line down the side. */}
+            <ol>
+              {[...detail.release.events].reverse().map((ev) => (
+                <li key={ev.id} className="relative grid gap-px border-s-2 border-line ps-[18px] pb-3.5 last:border-transparent last:pb-0">
+                  <span aria-hidden className="absolute -start-[6px] top-[5px] h-2.5 w-2.5 rounded-full bg-brand-500" />
+                  <b className="text-[14px] font-semibold text-ink">{ACTION_LABEL[ev.action] || ev.action}</b>
+                  {ev.overridden || ev.note ? <span className="text-[14px] text-muted">{[ev.overridden ? 'override' : null, ev.note].filter(Boolean).join(' — ')}</span> : null}
+                  <small className="text-[12.5px] text-muted">{when(ev.createdAt)} · {ev.actorName || 'system'}</small>
                 </li>
               ))}
             </ol>
-          </section>
+          </Card>
         </div>
       )}
     </div>

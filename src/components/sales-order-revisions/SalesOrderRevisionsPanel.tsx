@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { salesOrderRevisionApi, type RevisionComparisonDto, type SalesOrderRevisionsDto } from '../../services/salesOrderRevisionApiService';
 
 const day = (iso: string) => iso.slice(0, 10);
@@ -9,7 +10,7 @@ const show = (v: string | number | null) => (v === null ? 'none' : String(v));
  * Rev.0, Rev.1, ... never change; a revised quotation version only prepares an amendment. The "Approve Sales Order Amendment" button is shown only
  * where the server says the viewer is a current Sales owner of the quotation (the server checks again); everyone else sees who decides and why not.
  */
-export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: string; onChanged?: () => void }> = ({ token, salesOrder, onChanged }) => {
+export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: string; onChanged?: () => void; fold?: boolean }> = ({ token, salesOrder, onChanged, fold = false }) => {
   const [view, setView] = useState<SalesOrderRevisionsDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -70,12 +71,8 @@ export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: str
   };
 
   const pending = view.pending;
-  return (
-    <section className="border border-line bg-white p-3 space-y-3 text-[12px]" aria-label="Sales Order revisions" data-testid="so-revisions">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-bold text-ink">Revisions of {view.salesOrderNumber}</h3>
-        <span className="border border-line px-2 py-0.5 font-semibold" data-testid="so-revisions-current">Now {view.currentLabel}</span>
-      </div>
+  const body = (
+    <>
       {notice && <p className="border border-green-200 bg-green-50 px-3 py-2 text-green-800" role="status" data-testid="so-revisions-notice">{notice}</p>}
       {error && <p className="border border-red-200 bg-red-50 px-3 py-2 text-red-700" role="alert" data-testid="so-revisions-error">{error}</p>}
 
@@ -180,6 +177,31 @@ export const SalesOrderRevisionsPanel: React.FC<{ token: string; salesOrder: str
           )}
         </div>
       )}
+    </>
+  );
+
+  // Folded (the order release page): one line until it is opened, open by itself while an amendment waits.
+  if (fold) {
+    return (
+      <details className="eq-panel group" aria-label="Sales Order revisions" data-testid="so-revisions" open={Boolean(pending) || undefined}>
+        <summary className="flex cursor-pointer list-none items-center gap-2.5 px-[18px] py-3.5">
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-90" aria-hidden />
+          <span>
+            <b className="block text-[15px] font-semibold text-ink">Revisions of {view.salesOrderNumber}</b>
+            <small className="block text-[13px] text-muted" data-testid="so-revisions-current">Now {view.currentRevNo == null ? view.currentLabel : `Rev.${view.currentRevNo}`}</small>
+          </span>
+        </summary>
+        <div className="space-y-3 px-[18px] pb-4 text-[13px]">{body}</div>
+      </details>
+    );
+  }
+  return (
+    <section className="border border-line bg-white p-3 space-y-3 text-[12px]" aria-label="Sales Order revisions" data-testid="so-revisions">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="font-bold text-ink">Revisions of {view.salesOrderNumber}</h3>
+        <span className="border border-line px-2 py-0.5 font-semibold" data-testid="so-revisions-current">Now {view.currentLabel}</span>
+      </div>
+      {body}
     </section>
   );
 };

@@ -20,6 +20,7 @@ export function OrderJourneyBar({
   note,
   onStepClick,
   compact = false,
+  sayBelow = false,
 }: {
   title?: string;
   description?: string;
@@ -29,6 +30,8 @@ export function OrderJourneyBar({
   onStepClick?: (index: number) => void;
   /** One slim row of numbered segments: no heading, no subtitles. */
   compact?: boolean;
+  /** Where the order stands is said under the steps ("Now with Finance. Step 6 of 7"), with no chip at the top. */
+  sayBelow?: boolean;
 }) {
   if (compact) {
     return (
@@ -63,20 +66,27 @@ export function OrderJourneyBar({
       </nav>
     );
   }
+  const step = `Step ${Math.min(current, steps.length)} of ${steps.length}`;
   return (
     <section aria-label={title} className="eq-panel eq-panel-pad flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="eq-h2">{title}</h2>
-          {description ? <p className="eq-muted mt-0.5">{description}</p> : null}
+          {description && !sayBelow ? <p className="eq-muted mt-0.5">{description}</p> : null}
         </div>
-        <span className="eq-chip tabular-nums">{note || `Step ${Math.min(current, steps.length)} of ${steps.length}`}</span>
+        {!sayBelow && <span className="eq-chip tabular-nums">{note || step}</span>}
       </div>
       <Steps
         label={title}
         onPick={onStepClick}
         items={steps.map((step, i) => ({ title: step.title, note: step.subtitle, state: i + 1 < current ? 'done' : i + 1 === current ? 'now' : 'todo' }))}
       />
+      {sayBelow && (
+        <p className="text-[14.5px] text-ink">
+          {description} {current <= steps.length ? step : ''}
+          {note ? <span className="block text-returned">{note}</span> : null}
+        </p>
+      )}
     </section>
   );
 }
