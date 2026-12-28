@@ -17,6 +17,7 @@ import { listTechnicalOfficeAssignQueue } from '../technicalOfficeAssignService'
 import { getOfficeEngineerFigures, getOfficeManagerFigures, resetOfficeDashboardCache } from './officeDashboardService';
 import { officeScopeKey } from './officeWork';
 import { getSalesStates } from './salesStates';
+import { getSalesDashboard } from '../salesDashboardService';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -218,6 +219,28 @@ describe('R13-15 dashboard figures, their lists and their scope', { skip: !hasDb
     const headPending = ids(await listSalesQuotationFlows({ scope: 'all', state: 'pending', search: `INQ-${stamp}`, pageSize: 100 }, p.head));
     assert.ok(headPending.includes(id.AFRICA) && headPending.includes(id.BOX));
     assert.equal((await salesList('late', p.head, 'all')).total, head.states.late);
+  });
+
+  it('a priced offer that waits for Sales past the limit is late: counted beside "Priced, offer to approve" and marked in its list', async () => {
+    const before = (await getSalesDashboard(p.local)).totals;
+    const prisma = getPrisma()!;
+    const priced = async (key: string, since: Date) => {
+      await draft(key, p.rep, 'LOCAL');
+      const group = `INQ-${stamp}-${key}`;
+      const flow = await prisma.quotationFlow.create({ data: { inquiryId: id[key], inquiryGroupKey: group, stage: 'SALES', toStatus: 'RELEASED', salesUserId: p.rep.id as string, sentToTechnicalOfficeAt: since, stageEnteredAt: since } });
+      await prisma.quotationFlowEvent.create({ data: { flowId: flow.id, inquiryId: id[key], inquiryGroupKey: group, action: 'costing_complete', department: 'COSTING', fromStage: 'COSTING', toStage: 'SALES', toStatus: 'RELEASED', createdAt: since } });
+    };
+    await priced('PRICEDLATE', new Date(Date.now() - 20 * DAY));
+    await priced('PRICEDNEW', new Date());
+    const after = await getSalesDashboard(p.local);
+    assert.equal(after.totals.priced, before.priced + 2);
+    assert.equal(after.totals.pricedLate, (before.pricedLate ?? 0) + 1, 'only the one past the limit');
+    const list = await listSalesQuotationFlows({ scope: 'all', whereNow: 'PRICED', pageSize: 100 }, p.local);
+    const mark = (key: string) => list.rows.find((r) => r.inquiryId === id[key])?.late;
+    assert.deepEqual([mark('PRICEDLATE'), mark('PRICEDNEW')], [true, false]);
+    assert.equal(list.rows.filter((r) => r.late).length, after.totals.pricedLate, 'the number is the marked rows');
+    assert.match(after.attention.find((a) => a.key === 'PRICED')!.detail, new RegExp(`· ${after.totals.pricedLate} late$`));
+    assert.equal((await getSalesStates(p.local)).states.open, after.totals.open, 'a priced offer is not open work');
   });
 
   it('negative: each figure refuses the other departments, and no kept figure crosses a scope', async () => {

@@ -22,7 +22,7 @@ import {
   type SalesListFilter,
 } from './quotationFlowService';
 import { salesRegionScopeOf } from './salesRegionScope';
-import { lateIds } from './dashboardStates/salesStates';
+import { lateAmong, lateIds } from './dashboardStates/salesStates';
 import { approvalWaitingInquiryIds } from './salesApprovalQueue';
 
 const TREND_DAYS = 20;
@@ -170,6 +170,9 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
     }))
     .sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 
+  // Priced offers that have waited too long for Sales: the rows the "Priced, offer to approve" list marks Late.
+  const pricedLate = byWhereNow.PRICED ? (await lateAmong(listWhere({ whereNow: 'PRICED' }), now)).length : 0;
+
   // The mark on an oldest row follows the Late card's own rule, so the two never disagree.
   const lateOldest = new Set(oldest.length ? await lateIds({ id: { in: oldest.map((o) => o.inquiryId) } }, now) : []);
 
@@ -187,6 +190,7 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
       /** R13-4: priced drafts with an approval-required pricing alarm that this manager may approve and has not (the "Waiting for my approval" chip; the list is counter=approval). */
       waitingForMyApproval: team ? (await approvalWaitingInquiryIds(actor)).length : 0,
       priced: byWhereNow.PRICED,
+      pricedLate,
       atTechnicalOffice: byWhereNow.TECHNICAL_OFFICE,
       atCosting: byWhereNow.COSTING,
       sentMonth,
@@ -218,7 +222,7 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
     reps,
     attention: [
       { key: 'RETURNED', label: 'Returned to Sales', detail: 'Change and send again', count: byWhereNow.RETURNED, tone: 'warning' as const },
-      { key: 'PRICED', label: 'Priced, offer to approve', detail: 'Send the offer', count: byWhereNow.PRICED, tone: 'info' as const },
+      { key: 'PRICED', label: 'Priced, offer to approve', detail: pricedLate ? `Send the offer · ${pricedLate} late` : 'Send the offer', count: byWhereNow.PRICED, tone: pricedLate ? ('warning' as const) : ('info' as const) },
       { key: 'DRAFT', label: 'Drafts not sent', detail: 'Finish and send to the Technical Office', count: byWhereNow.DRAFT, tone: 'info' as const },
     ].filter((a) => a.count > 0),
   };

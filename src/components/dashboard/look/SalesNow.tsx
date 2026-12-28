@@ -86,9 +86,10 @@ export const SalesWhereNowCard: React.FC<{ d: SalesDashboardData }> = ({ d }) =>
           {rest.map((w) => (
             <li key={w.key} className="flex items-center gap-2.5 rounded-field bg-brand-50 px-3 py-1.5 text-[15px]">
               <Picture name={PICTURE[w.key]} size={26} />
-              <button type="button" className="eq-link min-w-0 flex-1 text-start" onClick={() => go(w.key)} aria-label={`${w.label}: ${w.count}. Show the list`}>
+              <button type="button" className="eq-link min-w-0 flex-1 text-start" onClick={() => go(w.key)} aria-label={`${w.label}: ${w.count}${w.key === 'PRICED' && d.totals.pricedLate ? `, ${d.totals.pricedLate} late` : ''}. Show the list`}>
                 {w.label}
               </button>
+              {w.key === 'PRICED' && d.totals.pricedLate ? <Badge tone="late">{d.totals.pricedLate} late</Badge> : null}
               <b className="font-semibold tabular-nums text-ink">{w.count}</b>
             </li>
           ))}

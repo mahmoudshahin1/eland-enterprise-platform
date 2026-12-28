@@ -48,7 +48,7 @@ export const SalesCards: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
       <DashboardStatCard size="compact" picture="cable" label="At the Technical Office" value={d.totals.atTechnicalOffice} onViewAll={() => go('TECHNICAL_OFFICE')} viewAllLabel="Show" />
       <DashboardStatCard size="compact" picture="calc" label="At Costing" value={d.totals.atCosting} onViewAll={() => go('COSTING')} viewAllLabel="Show" />
       <DashboardStatCard size="compact" picture="back" label="Waiting on Sales" value={d.totals.waitingOnSales} subtitle="Returned for changes" onViewAll={() => go('RETURNED')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" picture="send" label="Priced, offer to approve" value={d.totals.priced} onViewAll={() => go('PRICED')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" picture="send" label="Priced, offer to approve" value={d.totals.priced} subtitle={d.totals.pricedLate ? <span className="font-semibold text-late">{d.totals.pricedLate} late</span> : undefined} onViewAll={() => go('PRICED')} viewAllLabel="Show" />
       <DashboardStatCard size="compact" picture="edit" label="Drafts not sent" value={d.totals.drafts} onViewAll={() => go('DRAFT')} viewAllLabel="Show" />
       <DashboardStatCard
         size="compact"

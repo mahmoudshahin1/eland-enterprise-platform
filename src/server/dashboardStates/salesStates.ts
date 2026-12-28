@@ -33,8 +33,13 @@ function finishedWhere(list: Where, now: Date): Where {
 
 /** The quotations of a list that are late: the one rule behind the Late card, its list and a row's mark. */
 export async function lateIds(list: Where, now: Date): Promise<string[]> {
+  return lateAmong(openWhere(list), now);
+}
+
+/** Late by the same rule (lateState) among any quotations: a priced offer that waits for Sales is late too, though it is not "open". */
+export async function lateAmong(inquiry: Where, now: Date): Promise<string[]> {
   const rows = await prismaOrThrow().quotationFlow.findMany({
-    where: { AND: [LATE_CANDIDATE_WHERE, stayWallPrefilter(now), { inquiry: openWhere(list) }] },
+    where: { AND: [LATE_CANDIDATE_WHERE, stayWallPrefilter(now), { inquiry }] },
     select: { inquiryId: true, inquiryGroupKey: true, toStatus: true, inquiry: { select: { createdAt: true } } },
   });
   const states = await readLateStates(rows.map((r) => ({ inquiryId: r.inquiryId, inquiryGroupKey: r.inquiryGroupKey, createdAt: r.inquiry.createdAt, issued: false })), now);

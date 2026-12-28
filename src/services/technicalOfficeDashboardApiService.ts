@@ -270,6 +270,8 @@ export interface SalesDashboard {
     /** Sales manager: priced drafts whose approval-required pricing alarms wait for this reader's approval (0 for a rep). */
     waitingForMyApproval: number;
     priced: number;
+    /** Of those, late: waiting for Sales past the department's limit. */
+    pricedLate?: number;
     atTechnicalOffice: number;
     atCosting: number;
     sentMonth: number;
