@@ -99,8 +99,8 @@ export const PackingItemsSection: React.FC<{
           onClose={() => show(false)}
           footer={
             <>
-              <Button variant="secondary" onClick={() => show(false)}>Cancel</Button>
               <Button disabled={busy} onClick={() => void add()} data-testid="packing-item-save">Save spool or coil</Button>
+              <Button variant="secondary" onClick={() => show(false)}>Cancel</Button>
             </>
           }
         >

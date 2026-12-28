@@ -209,16 +209,15 @@ export function EditOpportunityDialog({ opportunity: o, competitors, onClose, on
     <FormModal
       open
       onClose={onClose}
-      title="Edit details"
-      widthClassName="max-w-2xl"
+      title={<>Edit details<span className="block font-normal text-muted">{o.number}</span></>}
+      widthClassName="max-w-[720px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button disabled={busy} onClick={() => void save()}>Save</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
-      <p className="eq-muted">{o.number}</p>
       {error ? <ErrorState title={error} /> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Name" htmlFor="edit-opp-name" className="sm:col-span-2"><Input id="edit-opp-name" value={form.name} onChange={set('name')} /></Field>

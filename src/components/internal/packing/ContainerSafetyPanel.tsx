@@ -165,8 +165,8 @@ export const ContainerSafetyPanel: React.FC = () => {
               onClose={close}
               footer={
                 <>
-                  <Button variant="secondary" onClick={close}>Cancel</Button>
                   <Button disabled={busy} onClick={() => void submit()} data-testid="container-safety-save">{form.versionNo === null ? 'Save as a draft version' : 'Save the draft'}</Button>
+                  <Button variant="secondary" onClick={close}>Cancel</Button>
                 </>
               }
             >

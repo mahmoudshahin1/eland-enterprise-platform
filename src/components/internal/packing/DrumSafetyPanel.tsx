@@ -172,8 +172,8 @@ export const DrumSafetyPanel: React.FC = () => {
           onClose={close}
           footer={
             <>
-              <Button variant="secondary" onClick={close}>Cancel</Button>
               <Button disabled={busy} onClick={() => void submit()} data-testid="drum-safety-save">{form.versionNo === null ? 'Save as a draft version' : 'Save the draft'}</Button>
+              <Button variant="secondary" onClick={close}>Cancel</Button>
             </>
           }
         >
@@ -193,11 +193,13 @@ export const DrumSafetyPanel: React.FC = () => {
             <TextInput label="Support arrangement" value={form.f.supportArrangement} onChange={set('supportArrangement')} />
             <TextInput label="Can be stacked on (drum codes, or * for any)" value={form.f.canBeStackedOn} onChange={set('canBeStackedOn')} />
             <TextInput label="Approved securing method" value={form.f.approvedSecuringMethod} onChange={set('approvedSecuringMethod')} />
-            <fieldset className="sm:col-span-2 lg:col-span-3">
+            <fieldset className="sm:col-span-2">
               <legend className="text-[13px] font-semibold text-ink">Permitted orientation</legend>
-              <div className="flex flex-wrap gap-x-5">
+              <div className="space-y-2">
                 {DRUM_ORIENTATIONS.map((o) => (
-                  <CheckInput key={o} label={ORIENTATION[o]} checked={o === 'ON_SIDE' ? form.f.onSide : form.f.upright} onChange={set(o === 'ON_SIDE' ? 'onSide' : 'upright')} />
+                  <div key={o} className="rounded-field border border-line px-3 py-1">
+                    <CheckInput label={ORIENTATION[o]} checked={o === 'ON_SIDE' ? form.f.onSide : form.f.upright} onChange={set(o === 'ON_SIDE' ? 'onSide' : 'upright')} />
+                  </div>
                 ))}
               </div>
               <p className="eq-muted">On side: lying on one flange. Upright: standing on the flange edge.</p>

@@ -90,6 +90,7 @@ export function CrmPipelineView({ nav }: { nav: CrmNav }) {
       {losing ? (
         <CrmLostDialog
           number={losing.number}
+          about={[losing.name, losing.customer?.name].filter(Boolean).join(' · ')}
           reasons={lossReasons}
           competitors={competitors}
           onClose={() => setLosing(null)}
@@ -170,15 +171,15 @@ function NewOpportunityDialog({ pipeline, onClose, onCreated }: { pipeline: stri
     <FormModal
       open
       onClose={onClose}
-      title="New opportunity"
+      title={<>New opportunity<span className="block font-normal text-muted">Pipeline: {CRM_PIPELINE_LABELS[pipeline as keyof typeof CRM_PIPELINE_LABELS]}</span></>}
+      widthClassName="max-w-[720px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button disabled={!form.customerId || !form.name.trim()} onClick={() => void create()}>Create</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
-      <p className="eq-muted">Pipeline: {CRM_PIPELINE_LABELS[pipeline as keyof typeof CRM_PIPELINE_LABELS]}</p>
       {error ? <ErrorState title={error} /> : null}
       <Field label="Account" required htmlFor="new-opp-account"><Select id="new-opp-account" value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })}><option value="">Choose…</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.code})</option>)}</Select></Field>
       <Field label="Name" required htmlFor="new-opp-name"><Input id="new-opp-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>

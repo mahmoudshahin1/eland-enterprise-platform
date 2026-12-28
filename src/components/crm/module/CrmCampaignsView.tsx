@@ -90,10 +90,11 @@ function NewCampaignDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
       open
       onClose={onClose}
       title="New campaign"
+      widthClassName="max-w-[720px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button disabled={!form.name.trim()} onClick={() => void save()}>Save</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
@@ -105,7 +106,9 @@ function NewCampaignDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
         <Field label="Start date" htmlFor="new-campaign-start"><Input id="new-campaign-start" type="date" value={form.startDate} onChange={set('startDate')} /></Field>
         <Field label="Budget (USD)" htmlFor="new-campaign-budget"><Input id="new-campaign-budget" value={form.budget} onChange={set('budget')} /></Field>
       </div>
-      <Field label="Audience" htmlFor="new-campaign-audience"><Input id="new-campaign-audience" value={form.audience} onChange={set('audience')} placeholder="e.g. consultants in KSA, UAE and Qatar" /></Field>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Audience" htmlFor="new-campaign-audience"><Input id="new-campaign-audience" value={form.audience} onChange={set('audience')} placeholder="e.g. consultants in KSA, UAE and Qatar" /></Field>
+      </div>
     </FormModal>
   );
 }
@@ -124,16 +127,17 @@ function CampaignResultsDialog({ campaign, onClose, onSaved }: { campaign: CrmCa
       open
       onClose={onClose}
       title={`Results · ${campaign.name}`}
+      widthClassName="max-w-[500px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button onClick={() => void save()}>Save</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
       {error ? <ErrorState title={error} /> : null}
       <Field label="Status" htmlFor="campaign-status"><Select id="campaign-status" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>{statusOptions}</Select></Field>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3">
         {(['sent', 'opened', 'clicked'] as const).map((k) => (
           <Field key={k} label={words(k)} htmlFor={`campaign-${k}`}><Input id={`campaign-${k}`} inputMode="numeric" value={String(form[k])} onChange={(e) => setForm({ ...form, [k]: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></Field>
         ))}

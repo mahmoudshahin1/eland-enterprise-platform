@@ -128,8 +128,8 @@ export const PackingRulesSection: React.FC<{
           onClose={() => show(null)}
           footer={
             <>
-              <Button variant="secondary" onClick={() => show(null)}>Cancel</Button>
               <Button disabled={busy} onClick={() => void submit()} data-testid="packing-rule-save">{form.id ? 'Save the changed rule' : 'Save rule'}</Button>
+              <Button variant="secondary" onClick={() => show(null)}>Cancel</Button>
             </>
           }
         >

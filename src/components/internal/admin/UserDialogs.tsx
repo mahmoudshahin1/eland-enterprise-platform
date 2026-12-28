@@ -1,7 +1,7 @@
 /** Administration > Users: the Create user and Edit user dialogs. */
-import React, { useId, useState } from 'react';
+import React, { useState } from 'react';
 import { Check } from 'lucide-react';
-import { Button, Input, FormModal, Select } from '../../ui';
+import { Button, FormGroup, Input, FormModal, Select } from '../../ui';
 import { CheckField, Failure, InputField, SelectField, StateBadge } from './AdminParts';
 import { CREATE_USER_FIELD_LABEL, roleOptionLabel, type SafeRole, type SafeUser } from './adminTypes';
 import { UserRolesList } from './UserRolesList';
@@ -21,17 +21,6 @@ const EMPTY_USER = {
 };
 type NewUser = typeof EMPTY_USER;
 
-const Group: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="space-y-3 border-t border-line pt-4 first:border-t-0 first:pt-0">
-      <h3 id={id} className="eq-h2">
-        {title}
-      </h3>
-      {children}
-    </section>
-  );
-};
 const GRID = 'grid grid-cols-1 gap-3 sm:grid-cols-2';
 
 interface DialogProps {
@@ -57,7 +46,7 @@ export const CreateUserDialog: React.FC<DialogProps & { onCreate: (form: NewUser
       open
       onClose={onClose}
       title="Create user"
-      widthClassName="max-w-3xl"
+      widthClassName="max-w-[720px]"
       footer={
         <Button leadingIcon={Check} disabled={busy} onClick={() => void onCreate(form).then((ok) => setRefused(!ok))}>
           Create user
@@ -65,10 +54,10 @@ export const CreateUserDialog: React.FC<DialogProps & { onCreate: (form: NewUser
       }
     >
       {refused && <Failure message={error} />}
-      <Group title="Person">
+      <FormGroup title="Person">
         <div className={GRID}>{(['fullName', 'email', 'mobile', 'department', 'jobTitle', 'employeeNumber'] as const).map(field)}</div>
-      </Group>
-      <Group title="Sign-in and access">
+      </FormGroup>
+      <FormGroup title="Sign-in and access">
         <div className={GRID}>
           {(['username', 'password'] as const).map(field)}
           <label className="eq-label">
@@ -88,7 +77,7 @@ export const CreateUserDialog: React.FC<DialogProps & { onCreate: (form: NewUser
           </label>
           {field('customerId')}
         </div>
-      </Group>
+      </FormGroup>
     </FormModal>
   );
 };
@@ -134,7 +123,7 @@ export const EditUserDialog: React.FC<
       open
       onClose={onClose}
       title={`Edit ${user.fullName}`}
-      widthClassName="max-w-3xl"
+      widthClassName="max-w-[1180px]"
       footer={
         <Button leadingIcon={Check} disabled={busy} onClick={save}>
           Save
@@ -146,7 +135,7 @@ export const EditUserDialog: React.FC<
         <StateBadge state={user.status} />
       </p>
       {refused && <Failure message={error} />}
-      <Group title="Person">
+      <FormGroup title="Person">
         <div className={GRID}>
           <InputField label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} />
           <InputField label="Department" value={department} onChange={(e) => setDepartment(e.target.value)} />
@@ -164,8 +153,8 @@ export const EditUserDialog: React.FC<
           </SelectField>
           <InputField label="Customer id" value={customerId} onChange={(e) => setCustomerId(e.target.value)} />
         </div>
-      </Group>
-      <Group title="Position">
+      </FormGroup>
+      <FormGroup title="Position">
         <div className="space-y-2.5">
           <CheckField checked={isDeptHead} onChange={(e) => setIsDeptHead(e.target.checked)}>
             Technical Office Department Head (director access)
@@ -177,15 +166,15 @@ export const EditUserDialog: React.FC<
             Technical Office Section Head (assigns quotations and decides new cables, for the own team only; set the team in Organization)
           </CheckField>
         </div>
-      </Group>
-      <Group title="Access">
+      </FormGroup>
+      <FormGroup title="Access">
         <UserRolesList roles={user.roles || []} onRemove={onRemoveRole} />
         <SelectField label="Role" hint="Save adds this role if the user does not hold it yet." value={roleCode} onChange={(e) => setRoleCode(e.target.value)} wrapClassName="sm:max-w-sm">
           {roles.map((r) => (
             <option key={r.code} value={r.code}>{roleOptionLabel(r)}</option>
           ))}
         </SelectField>
-      </Group>
+      </FormGroup>
     </FormModal>
   );
 };

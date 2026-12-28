@@ -1,6 +1,6 @@
-import React, { useId } from 'react';
+import React from 'react';
 import { AlertCircle, CheckCircle2, Info, Search, TriangleAlert } from 'lucide-react';
-import { Button, Modal, Table, type ButtonProps } from '../../ui';
+import { Button, FormGroup, Modal, Table, type ButtonProps } from '../../ui';
 
 /** The small pieces the Master Data screens share: a message, a search box, a table inside a card and the two kinds of dialog. */
 
@@ -55,11 +55,11 @@ export const ConfirmDialog: React.FC<{ title: string; question: React.ReactNode;
       open
       onClose={onClose}
       title={title}
-      widthClassName="max-w-md"
+      widthClassName="max-w-[500px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button onClick={() => { onClose(); onConfirm(); }}>{confirmLabel}</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
@@ -85,7 +85,7 @@ export const FormDialog: React.FC<{
   <Modal
     open
     title={title}
-    widthClassName={wide ? 'max-w-4xl' : 'max-w-2xl'}
+    widthClassName={wide ? 'max-w-[1180px]' : 'max-w-[720px]'}
     onClose={() => {
       if (!dirty || window.confirm('Close this form and lose what you typed?')) onClose();
     }}
@@ -98,14 +98,9 @@ export const FormDialog: React.FC<{
   </Modal>
 );
 
-/** A titled group of fields: one, two or three beside each other as the dialog allows. */
-export const FieldGroup: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({ title, hint, children }) => {
-  const id = useId();
-  return (
-    <section aria-labelledby={id}>
-      <h3 id={id} className="eq-h2">{title}</h3>
-      {hint && <p className="eq-muted mt-0.5">{hint}</p>}
-      <div className="mt-2.5 grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
-    </section>
-  );
-};
+/** A titled group of fields: its name at the start, the fields two beside each other. */
+export const FieldGroup: React.FC<{ title: string; hint?: string; children: React.ReactNode }> = ({ title, hint, children }) => (
+  <FormGroup title={title} hint={hint}>
+    <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2">{children}</div>
+  </FormGroup>
+);

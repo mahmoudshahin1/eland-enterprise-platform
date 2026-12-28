@@ -1,13 +1,34 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { FileText, Pencil } from 'lucide-react';
+import { Check, CircleDollarSign, Clock, FileText, Pencil, Users } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { CRM_PIPELINE_LABELS, CRM_STAGE_LABELS } from '../../../domain/crmModule';
 import { crmApi, type CrmStageCode, type OpportunityDetailDto } from '../../../services/crmModuleApiService';
-import { Badge, Button, Card, EmptyState, ErrorState, KeyFacts, LoadingState, Steps } from '../../ui';
+import { Badge, Button, EmptyState, ErrorState, KeyFacts, LoadingState } from '../../ui';
 import { STAGES, STAGE_TONE, day, money } from './crmUi';
 import { CrmPage, type CrmNav } from './CrmPage';
 import { CrmLostDialog } from './CrmLostDialog';
 import { EditOpportunityDialog, LogOrSchedule, NextActivities, OpportunityFacts, OpportunityQuotations, OpportunityTimeline } from './CrmOpportunityParts';
+
+/** The stages of the opportunity, numbered: passed ones ticked, the current one filled; a press moves it there. */
+function StageBar({ at, lost, onPick }: { at: number; lost: boolean; onPick: (index: number) => void }) {
+  return (
+    <ol aria-label="Stage" className="flex flex-wrap gap-1.5 rounded-panel border border-line bg-white p-2">
+      {STAGES.map((stage, i) => {
+        const state = i === at ? 'now' : i < at && !lost ? 'done' : 'todo';
+        const dot = state === 'done' ? 'border-success-600 bg-success-600 text-white' : state === 'now' ? 'border-brand-500 bg-brand-500 text-white' : 'border-line-strong text-muted';
+        return (
+          <li key={stage} className="flex-[1_1_130px]" aria-current={state === 'now' ? 'step' : undefined}>
+            <button type="button" onClick={() => onPick(i)} className={`flex w-full items-center gap-2.5 rounded-btn px-2.5 py-2 text-start text-[14px] font-semibold text-ink hover:bg-tint ${state === 'now' ? 'bg-tint' : ''}`}>
+              <i aria-hidden className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 text-[13px] not-italic ${dot}`}>{state === 'done' ? <Check className="h-4 w-4" strokeWidth={3} /> : i + 1}</i>
+              {CRM_STAGE_LABELS[stage]}
+              {state !== 'todo' && <span className="sr-only">{state === 'done' ? ' (done)' : ' (now)'}</span>}
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
   const { jwtToken } = useAuth();
@@ -73,35 +94,32 @@ export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
           {d.inquiry && nav.openInquiry ? <Button leadingIcon={FileText} onClick={() => nav.openInquiry!(d.inquiry!.id)}>Open inquiry {d.inquiry.inquiryNumber}</Button> : null}
           {!d.inquiry && !lost ? <Button disabled={busy} onClick={createInquiry}>Create Inquiry from Opportunity</Button> : null}
           <Button variant="secondary" leadingIcon={Pencil} onClick={() => setEditing(true)}>Edit details</Button>
-          {!lost && o.stage !== 'WON' ? <Button variant="secondary" onClick={() => setLosing(true)}>Mark lost</Button> : null}
+          {!lost && o.stage !== 'WON' ? <Button variant="secondary" className="!text-error-600" onClick={() => setLosing(true)}>Mark lost</Button> : null}
         </>
       }
     >
       {error ? <ErrorState title={error} /> : null}
-      <Card>
-        {/* A lost opportunity has not been through the stages before it, so none of them reads as done. */}
-        <Steps
-          label="Stage"
-          items={STAGES.map((s, i) => ({ title: CRM_STAGE_LABELS[s], state: i === at ? 'now' : i < at && !lost ? 'done' : 'todo' }))}
-          onPick={(i) => {
-            if (!busy) setStage(STAGES[i]);
-          }}
-        />
-        {lost ? <p className="mt-3 text-[14px]">Lost: <strong>{o.lossReason}</strong>{o.competitor ? ` · to ${o.competitor}` : ''}{o.priceGapPct != null ? ` · price gap ${o.priceGapPct}%` : ''}{o.lossNote ? ` · ${o.lossNote}` : ''}</p> : null}
-      </Card>
+      {/* A lost opportunity has not been through the stages before it, so none of them reads as done. */}
+      <StageBar
+        at={at}
+        lost={lost}
+        onPick={(i) => {
+          if (!busy) setStage(STAGES[i]);
+        }}
+      />
+      {lost ? <p className="eq-panel eq-panel-pad text-[14px]">Lost: <strong>{o.lossReason}</strong>{o.competitor ? ` · to ${o.competitor}` : ''}{o.priceGapPct != null ? ` · price gap ${o.priceGapPct}%` : ''}{o.lossNote ? ` · ${o.lossNote}` : ''}</p> : null}
 
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-3">
         <div className="min-w-0 space-y-4 xl:col-span-2">
-          <Card>
-            <KeyFacts
-              facts={[
-                { label: 'Value · probability · weighted', value: `${money(o.estimatedValue, o.currency)} · ${o.effectiveProbability}% · ${money(((o.estimatedValue ?? 0) * o.effectiveProbability) / 100, o.currency)}` },
-                { label: 'Expected close', value: day(o.expectedCloseDate) },
-                { label: 'Quotation', value: o.quotationNumber || '—' },
-                { label: 'Competitor', value: o.competitor || '—' },
-              ]}
-            />
-          </Card>
+          <KeyFacts
+            cards
+            facts={[
+              { label: 'Value · probability · weighted', value: `${money(o.estimatedValue, o.currency)} · ${o.effectiveProbability}% · ${money(((o.estimatedValue ?? 0) * o.effectiveProbability) / 100, o.currency)}`, icon: CircleDollarSign },
+              { label: 'Expected close', value: day(o.expectedCloseDate), icon: Clock },
+              { label: 'Quotation', value: o.quotationNumber || '—', icon: FileText },
+              { label: 'Competitor', value: o.competitor || '—', icon: Users },
+            ]}
+          />
           <OpportunityQuotations detail={d} />
           <LogOrSchedule opportunity={o} busy={busy} act={act} />
           <OpportunityTimeline activities={o.activities} />
@@ -127,6 +145,7 @@ export function CrmOpportunityView({ nav, id }: { nav: CrmNav; id: string }) {
       {losing ? (
         <CrmLostDialog
           number={o.number}
+          about={[o.name, o.customer?.name].filter(Boolean).join(' · ')}
           reasons={d.settings.lossReasons}
           competitors={d.settings.competitors}
           onClose={() => setLosing(false)}

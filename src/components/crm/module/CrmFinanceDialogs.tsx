@@ -1,6 +1,6 @@
 import React from 'react';
 import type { FinanceImportResult, FinanceView } from '../../../services/crmModuleApiService';
-import { Button, ErrorState, Field, Input, FormModal, Modal, Select, Table, TBody, Td, Th, THead, Tr } from '../../ui';
+import { Button, ErrorState, Field, Input, FormGroup, FormModal, Modal, Select, Table, TBody, Td, Th, THead, Tr } from '../../ui';
 import { day, money } from './crmUi';
 
 /** One customer's figures as Finance types them; the names are the ones the server reads. */
@@ -14,16 +14,16 @@ export function CheckUploadDialog({ fileName, check, busy, error, onSave, onClos
       open
       onClose={onClose}
       title={`Check · ${fileName}`}
-      widthClassName="max-w-2xl"
+      widthClassName="max-w-[720px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button disabled={busy || !check.valid} onClick={onSave}>Save {check.valid} rows</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
       {error ? <ErrorState title={error} /> : null}
-      <p className="text-[14px]"><strong>{check.valid}</strong> rows ready · <strong>{check.invalid}</strong> rows with problems. Nothing is saved until you confirm.</p>
+      <p className="rounded-field border border-warning-500 bg-warning-50 px-4 py-3 text-[14px] text-ink"><strong>{check.valid}</strong> rows ready · <strong>{check.invalid}</strong> rows with problems. Nothing is saved until you confirm.</p>
       {check.invalid ? (
         <Table minWidth={420}>
           <THead><Tr><Th>Line</Th><Th>Customer code</Th><Th>Problem</Th></Tr></THead>
@@ -51,20 +51,19 @@ export function EnterFiguresDialog({ form, customers, busy, error, onChange, onS
       open
       onClose={onClose}
       title="Enter figures"
-      widthClassName="max-w-3xl"
+      widthClassName="max-w-[720px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button disabled={busy || !form.customerCode} onClick={onSave}>Save</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
       <div className="space-y-5">
         {error ? <ErrorState title={error} /> : null}
-        <section aria-label="Customer" className="space-y-2.5">
-          <h3 className="eq-h2">Customer</h3>
+        <FormGroup title="Customer">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Customer" required htmlFor="figures-customer">
+            <Field label="Customer" required htmlFor="figures-customer" className="sm:col-span-2">
               <Select id="figures-customer" value={form.customerCode} onChange={(e) => onChange({ ...form, customerCode: e.target.value })}>
                 <option value="">Choose…</option>
                 {customers.map((r) => <option key={r.id} value={r.code}>{r.name} ({r.code})</option>)}
@@ -74,17 +73,16 @@ export function EnterFiguresDialog({ form, customers, busy, error, onChange, onS
             <Field label="Currency" htmlFor="figures-currency"><Input id="figures-currency" value={form.currency} maxLength={3} onChange={(e) => onChange({ ...form, currency: e.target.value.toUpperCase() })} /></Field>
             <Field label="Payment terms" htmlFor="figures-terms"><Input id="figures-terms" value={form.paymentTerms} onChange={(e) => onChange({ ...form, paymentTerms: e.target.value })} placeholder="30% advance, 70% against B/L" /></Field>
           </div>
-        </section>
-        <section aria-label="Credit and receivables" className="space-y-2.5">
-          <h3 className="eq-h2">Credit and receivables</h3>
+        </FormGroup>
+        <FormGroup title="Credit and receivables">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {amount('creditLimit', 'Credit limit')}
             {amount('creditUsed', 'Credit used')}
             {amount('openInvoices', 'Open invoices')}
             {amount('overdueAmount', 'Overdue')}
-            <Field label="Note" htmlFor="figures-note" className="sm:col-span-2"><Input id="figures-note" value={form.note} onChange={(e) => onChange({ ...form, note: e.target.value })} /></Field>
+            <Field label="Note" htmlFor="figures-note"><Input id="figures-note" value={form.note} onChange={(e) => onChange({ ...form, note: e.target.value })} /></Field>
           </div>
-        </section>
+        </FormGroup>
       </div>
     </FormModal>
   );

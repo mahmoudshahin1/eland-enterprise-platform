@@ -41,7 +41,7 @@ export const DrumFormDialog: React.FC<{
   };
 
   const field = (key: keyof DrumFormState, label: string, { required = false, fixed = false, text = false, hint }: { required?: boolean; fixed?: boolean; text?: boolean; hint?: string } = {}) => (
-    <Field label={label} required={required} htmlFor={`drum-${key}`} hint={hint} className={key === 'description' ? 'lg:col-span-2' : ''}>
+    <Field label={label} required={required} htmlFor={`drum-${key}`} hint={hint}>
       <Input id={`drum-${key}`} value={form[key]} readOnly={fixed} required={required} inputMode={text ? undefined : 'decimal'} className={fixed ? 'bg-brand-surface' : ''} onChange={(e) => setForm((prev) => ({ ...prev, [key]: e.target.value }))} />
     </Field>
   );
@@ -55,9 +55,9 @@ export const DrumFormDialog: React.FC<{
       onClose={onClose}
       footer={
         <>
-          {drum && <RemoveButton size="md" className="sm:mr-auto" disabled={busy} onClick={() => onDelete(drum.drumCode)}>Delete / Deactivate Drum</RemoveButton>}
-          <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button disabled={busy} onClick={() => void save()}>{drum ? 'Update Drum' : 'Add Drum'}</Button>
+          {drum && <RemoveButton size="md" disabled={busy} onClick={() => onDelete(drum.drumCode)}>Delete / Deactivate Drum</RemoveButton>}
+          <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
         </>
       }
     >

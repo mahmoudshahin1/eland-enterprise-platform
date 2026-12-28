@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import { CRM_PROJECT_PHASE_LABELS, CRM_PROJECT_PHASES } from '../../../domain/crmModule';
 import { crmApi, type CrmProjectRow } from '../../../services/crmModuleApiService';
-import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, FormModal, Select, Table, Tabs, TBody, Td, Th, THead, Tr, type BadgeTone } from '../../ui';
+import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, FormGroup, FormModal, Select, Table, Tabs, TBody, Td, Th, THead, Tr, type BadgeTone } from '../../ui';
 import { TABLE_IN_CARD, day, money } from './crmUi';
 import { CrmPage, type CrmNav } from './CrmPage';
 import { CrmProjectDetail } from './CrmProjectDetail';
@@ -131,41 +131,38 @@ function NewProjectDialog({ onClose, onSaved }: { onClose: () => void; onSaved: 
       open
       onClose={onClose}
       title="New project or tender"
-      widthClassName="max-w-3xl"
+      widthClassName="max-w-[720px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button disabled={busy || !form.name.trim()} onClick={() => void save()}>Save</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
       <div className="space-y-5">
         {error ? <ErrorState title={error} /> : null}
-        <section aria-label="Project" className="space-y-2.5">
-          <h3 className="eq-h2">Project</h3>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {text('name', 'Project name', { required: true, className: 'sm:col-span-2' })}
+        <FormGroup title="Project">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {text('name', 'Project name', { required: true })}
             {text('country', 'Country')}
             <Field label="Phase" htmlFor="new-project-phase"><Select id="new-project-phase" value={form.phase} onChange={set('phase')}>{CRM_PROJECT_PHASES.map((p) => <option key={p} value={p}>{CRM_PROJECT_PHASE_LABELS[p]}</option>)}</Select></Field>
             {text('estimatedValue', 'Est. cable value (USD)')}
             {text('cableScope', 'Cable scope', { placeholder: 'MV 33 kV, LV, control…' })}
           </div>
-        </section>
-        <section aria-label="Parties" className="space-y-2.5">
-          <h3 className="eq-h2">Parties</h3>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        </FormGroup>
+        <FormGroup title="Parties">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {text('endClient', 'Owner / end client')}
             {text('consultant', 'Consultant')}
             {text('epc', 'EPC / bidders')}
           </div>
-        </section>
-        <section aria-label="Deadline" className="space-y-2.5">
-          <h3 className="eq-h2">Deadline</h3>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        </FormGroup>
+        <FormGroup title="Deadline">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {text('nextDeadline', 'Next deadline', { type: 'date' })}
             {text('nextDeadlineLabel', 'Deadline is for', { placeholder: 'Bid submission' })}
           </div>
-        </section>
+        </FormGroup>
       </div>
     </FormModal>
   );

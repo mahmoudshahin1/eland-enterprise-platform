@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { BarChart3, TriangleAlert } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { CRM_LEAD_SOURCES, CRM_PIPELINE_LABELS, CRM_PIPELINES, CRM_SEGMENTS, scoreLead } from '../../../domain/crmModule';
 import { listCrmAccounts, type CrmAccountRow } from '../../../services/crmApiService';
 import { crmApi, type CrmLeadRow } from '../../../services/crmModuleApiService';
-import { Button, ErrorState, Field, Input, FormModal, Select, Textarea } from '../../ui';
+import { Button, ErrorState, Field, Input, FormGroup, FormModal, Select, Textarea } from '../../ui';
 import { words } from './crmUi';
 
 const BLANK = { company: '', contactName: '', email: '', phone: '', country: '', segment: 'EPC contractor', source: 'Website form', need: '', estimatedValue: '', ownerName: '', campaignId: '' };
@@ -28,10 +29,9 @@ function useSave() {
 }
 
 const Group: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
-  <section aria-label={title} className="space-y-2.5">
-    <h3 className="eq-h2">{title}</h3>
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{children}</div>
-  </section>
+  <FormGroup title={title}>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>
+  </FormGroup>
 );
 
 export function NewLeadDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (leadId: string) => void }) {
@@ -59,20 +59,23 @@ export function NewLeadDialog({ onClose, onSaved }: { onClose: () => void; onSav
       open
       onClose={onClose}
       title="New lead"
-      widthClassName="max-w-3xl"
+      widthClassName="max-w-[720px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           {dups ? <Button onClick={() => void save(true)} disabled={busy}>Save anyway</Button> : <Button disabled={busy || !form.company.trim() || !form.contactName.trim()} onClick={() => void save(false)}>Save lead</Button>}
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
       <div className="space-y-5">
         {error ? <ErrorState title={error} /> : null}
         {dups ? (
-          <p role="alert" className="rounded-field border border-warning-500 bg-warning-50 px-4 py-3 text-[14px] text-ink">
-            <strong>Possible duplicate.</strong>{' '}
-            {dups.customers.map((c) => `account ${c.name} (${c.code})`).concat(dups.leads.map((l) => `lead ${l.number} ${l.company} (${words(l.status)})`)).join('; ')}.
+          <p role="alert" className="flex gap-2 rounded-field border border-warning-500 bg-warning-50 px-4 py-3 text-[14px] text-ink">
+            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning-600" aria-hidden />
+            <span>
+              <strong className="block">Possible duplicate.</strong>
+              {dups.customers.map((c) => `account ${c.name} (${c.code})`).concat(dups.leads.map((l) => `lead ${l.number} ${l.company} (${words(l.status)})`)).join('; ')}.
+            </span>
           </p>
         ) : null}
         <Group title="Company">
@@ -89,10 +92,10 @@ export function NewLeadDialog({ onClose, onSaved }: { onClose: () => void; onSav
           <Field label="Source" htmlFor="new-lead-source"><Select id="new-lead-source" value={form.source} onChange={set('source')}>{CRM_LEAD_SOURCES.map((s) => <option key={s}>{s}</option>)}</Select></Field>
           <Field label="Estimated value (USD)" htmlFor="new-lead-value"><Input id="new-lead-value" inputMode="decimal" value={form.estimatedValue} onChange={set('estimatedValue')} /></Field>
           <Field label="Campaign" htmlFor="new-lead-campaign"><Select id="new-lead-campaign" value={form.campaignId} onChange={set('campaignId')}><option value="">—</option>{campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></Field>
-          <Field label="Need / interest" htmlFor="new-lead-need" className="sm:col-span-3"><Textarea id="new-lead-need" rows={2} value={form.need} onChange={set('need')} placeholder="e.g. 18/30 kV 1×400 mm² Al for a solar plant, ~40 km, Q2 2027" /></Field>
+          <Field label="Need / interest" htmlFor="new-lead-need" className="sm:col-span-2"><Textarea id="new-lead-need" rows={2} value={form.need} onChange={set('need')} placeholder="e.g. 18/30 kV 1×400 mm² Al for a solar plant, ~40 km, Q2 2027" /></Field>
+          <label className="flex items-center gap-2 text-[14px] sm:col-span-2"><input type="checkbox" checked={form.ownerName === ''} onChange={(e) => setForm({ ...form, ownerName: e.target.checked ? '' : 'unassigned' })} /> Assign to me (untick to leave it in the unassigned queue)</label>
         </Group>
-        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={form.ownerName === ''} onChange={(e) => setForm({ ...form, ownerName: e.target.checked ? '' : 'unassigned' })} /> Assign to me (untick to leave it in the unassigned queue)</label>
-        <p className="text-[14px]">Score preview: <strong>{score}</strong> / 100</p>
+        <p className="eq-panel eq-panel-pad flex items-center gap-2 text-[14px]"><BarChart3 className="h-4 w-4 text-brand-500" aria-hidden /> Score preview: <strong>{score}</strong> / 100</p>
       </div>
     </FormModal>
   );
@@ -136,20 +139,22 @@ export function ConvertLeadDialog({ lead, onClose, onConverted }: { lead: CrmLea
       open
       onClose={onClose}
       title={`Convert ${lead.company}`}
-      widthClassName="max-w-2xl"
+      widthClassName="max-w-[720px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button disabled={busy || (existing && !form.customerId)} onClick={() => void convert()}>Convert</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
         </>
       }
     >
       <div className="space-y-5">
         {error ? <ErrorState title={error} /> : null}
-        <fieldset className="space-y-2 text-[14px]">
-          <legend className="eq-h2 mb-2">Customer</legend>
-          <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={!existing} onChange={() => setForm({ ...form, mode: 'new' })} /> New account (created as an inactive prospect; Administration activates it before quoting)</label>
-          <label className="flex items-start gap-2"><input type="radio" className="mt-1" checked={existing} onChange={() => setForm({ ...form, mode: 'existing' })} /> Existing account</label>
+        <FormGroup title="Customer">
+          <fieldset className="space-y-2 text-[14px]">
+            <legend className="eq-label mb-1">Account</legend>
+            <label className={`flex items-start gap-2 rounded-field border px-3 py-2 ${existing ? 'border-line' : 'border-brand-500 bg-tint'}`}><input type="radio" className="mt-1" checked={!existing} onChange={() => setForm({ ...form, mode: 'new' })} /> New account (created as an inactive prospect; Administration activates it before quoting)</label>
+            <label className={`flex items-start gap-2 rounded-field border px-3 py-2 ${existing ? 'border-brand-500 bg-tint' : 'border-line'}`}><input type="radio" className="mt-1" checked={existing} onChange={() => setForm({ ...form, mode: 'existing' })} /> Existing account</label>
+          </fieldset>
           {existing ? (
             <Field label="Choose account" htmlFor="convert-account">
               <Select id="convert-account" value={form.customerId} onChange={(e) => setForm({ ...form, customerId: e.target.value })}>
@@ -158,9 +163,8 @@ export function ConvertLeadDialog({ lead, onClose, onConverted }: { lead: CrmLea
               </Select>
             </Field>
           ) : null}
-        </fieldset>
-        <section aria-label="Opportunity" className="space-y-2.5">
-          <h3 className="eq-h2">Opportunity</h3>
+        </FormGroup>
+        <FormGroup title="Opportunity">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Opportunity name" htmlFor="convert-name" className="sm:col-span-2"><Input id="convert-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
             <Field label="Pipeline" htmlFor="convert-pipeline"><Select id="convert-pipeline" value={form.pipeline} onChange={(e) => setForm({ ...form, pipeline: e.target.value })}>{CRM_PIPELINES.map((p) => <option key={p} value={p}>{CRM_PIPELINE_LABELS[p]}</option>)}</Select></Field>
@@ -168,7 +172,7 @@ export function ConvertLeadDialog({ lead, onClose, onConverted }: { lead: CrmLea
             <Field label="Expected close" htmlFor="convert-close"><Input id="convert-close" type="date" value={form.close} onChange={(e) => setForm({ ...form, close: e.target.value })} /></Field>
             <Field label="Contact role" htmlFor="convert-role"><Select id="convert-role" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>{['Buyer', 'Decision maker', 'Technical approver', 'Payment approver', 'Influencer'].map((r) => <option key={r}>{r}</option>)}</Select></Field>
           </div>
-        </section>
+        </FormGroup>
       </div>
     </FormModal>
   );

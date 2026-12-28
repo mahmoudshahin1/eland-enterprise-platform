@@ -83,8 +83,8 @@ export const PalletSettingSection: React.FC<{
           onClose={() => show(false)}
           footer={
             <>
-              <Button variant="secondary" disabled={busy} onClick={() => show(false)}>Cancel</Button>
               <Button disabled={busy} onClick={() => void save()} data-testid="packing-pallet-save">Save pallet</Button>
+              <Button variant="secondary" disabled={busy} onClick={() => show(false)}>Cancel</Button>
             </>
           }
         >
@@ -98,13 +98,17 @@ export const PalletSettingSection: React.FC<{
             <TextInput label="Pallet empty weight (kg)" value={f.emptyWeightKg} onChange={set('emptyWeightKg')} inputMode="decimal" hint="Leave empty if not known" />
             <TextInput label="Pallet payload (kg)" value={f.maxPayloadKg} onChange={set('maxPayloadKg')} inputMode="decimal" hint="Leave empty if not known" />
           </FieldGroup>
-          {pallet.footprintStatus === 'APPROVED' ? (
-            <p className="eq-muted">The footprint is approved. Changing its length or width sends it back for approval.</p>
-          ) : canApproveFootprint ? (
-            <CheckInput label="Approve this footprint" checked={f.approve} onChange={(approve) => setF((s) => ({ ...s, approve }))} testId="packing-pallet-approve" />
-          ) : (
-            <p className="eq-muted">A Technical Office manager approves the footprint.</p>
-          )}
+          <FieldGroup title="Approval">
+            <div className="sm:col-span-2">
+              {pallet.footprintStatus === 'APPROVED' ? (
+                <p className="eq-muted">The footprint is approved. Changing its length or width sends it back for approval.</p>
+              ) : canApproveFootprint ? (
+                <CheckInput label="Approve this footprint" checked={f.approve} onChange={(approve) => setF((s) => ({ ...s, approve }))} testId="packing-pallet-approve" />
+              ) : (
+                <p className="eq-muted">A Technical Office manager approves the footprint.</p>
+              )}
+            </div>
+          </FieldGroup>
         </FormDialog>
       )}
     </>
