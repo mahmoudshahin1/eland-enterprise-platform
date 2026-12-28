@@ -156,7 +156,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
               <p>{new Date(view.issuedAt).toLocaleDateString()}</p>
             </div>
           )}
-          {view.validUntil && (
+          {issued && view.validUntil && (
             <div>
               <p className="text-[13px] text-muted">Valid until</p>
               <p>{new Date(view.validUntil).toLocaleDateString()}</p>

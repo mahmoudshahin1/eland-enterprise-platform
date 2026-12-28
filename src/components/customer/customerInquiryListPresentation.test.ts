@@ -196,3 +196,14 @@ describe('customer inquiry list presentation', () => {
     assert.equal(csv.split('\n').length, 2);
   });
 });
+
+describe('a quotation that is not issued, in the customer list', () => {
+  it('shows a dash for the issue date and for the validity', () => {
+    const row = sanitizeCustomerQuotationListItem({
+      id: 'q', inquiryId: 'i', quotationNumber: 'Draft', versionNo: 1, status: 'DRAFT', currency: 'USD', sellingPrice: 10,
+      createdAt: '2026-12-26T10:00:00Z', validUntil: '2027-02-24T00:00:00Z', issuedAt: null,
+    } as never);
+    assert.equal(row.issuedDate, '—');
+    assert.equal(row.validUntil, '—');
+  });
+});

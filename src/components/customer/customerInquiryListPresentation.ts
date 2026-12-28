@@ -348,8 +348,9 @@ export function sanitizeCustomerQuotationListItem(
       commercialMetadata: quotation.inquiry?.commercialMetadata,
     }) || '—',
     projectName: quotation.inquiry?.projectName || quotation.inquiry?.customerReference || '—',
-    issuedDate: formatCustomerListDate(quotation.issuedAt || quotation.createdAt),
-    validUntil: formatCustomerListDate(quotation.validUntil),
+    // A quotation that is not issued has no issue date and no validity yet: the day it was saved is neither.
+    issuedDate: formatCustomerListDate(quotation.issuedAt),
+    validUntil: formatCustomerListDate(quotation.issuedAt ? quotation.validUntil : null),
     statusLabel: quotationKpiBucketLabel(bucket),
     statusTone: quotationBucketTone(bucket),
     totalLabel:
