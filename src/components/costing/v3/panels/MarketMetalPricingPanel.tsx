@@ -4,7 +4,11 @@ import {
   CostingBadge,
   CostingBtn,
   CostingCard,
-  CostingDrawer,
+  CostingWindow,
+  CostingFormGroup,
+  CostingFormButtons,
+  CostingFacts,
+  CostingTimeline,
   CostingEmptyState,
   CostingField,
   CostingInput,
@@ -214,7 +218,6 @@ export const MarketMetalPricingPanel: React.FC<CostingPanelProps> = ({
     }
   };
 
-  const readOnly = mode === 'view';
 
   return (
     <>
@@ -342,14 +345,14 @@ export const MarketMetalPricingPanel: React.FC<CostingPanelProps> = ({
                         <button
                           type="button"
                           className="text-slate-600 p-1 rounded-btn hover:bg-slate-100"
-                          onClick={() => fillFromRow(row, 'view')}
+                          onClick={() => fillFromRow(row, 'view')} aria-label="View"
                         >
                           <Eye className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
                           className="text-blue-700 p-1 rounded-btn hover:bg-blue-50"
-                          onClick={() => fillFromRow(row, 'edit')}
+                          onClick={() => fillFromRow(row, 'edit')} aria-label="Edit"
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
@@ -400,101 +403,112 @@ export const MarketMetalPricingPanel: React.FC<CostingPanelProps> = ({
         </div>
       </details>
 
-      <CostingDrawer
+      <CostingWindow
         open={open}
         onClose={() => setOpen(false)}
-        title={mode === 'add' ? 'Add market metal default' : mode === 'edit' ? 'Edit default' : 'View default'}
-        footer={
+        title={
           mode === 'view' ? (
-            <CostingBtn onClick={() => setOpen(false)}>Close</CostingBtn>
+            'View default'
           ) : (
             <>
-              <CostingBtn onClick={() => setOpen(false)}>Cancel</CostingBtn>
-              <CostingBtn variant="primary" disabled={busy} onClick={() => void save()}>
-                {busy ? 'Saving…' : 'Save'}
-              </CostingBtn>
+              {mode === 'add' ? 'Add market metal default' : 'Edit default'}
+              <span className="block font-normal text-muted">New inquiries copy the active default. Existing inquiries keep their price.</span>
             </>
           )
         }
+        footer={
+          mode === 'view' ? (
+            <CostingBtn variant="primary" onClick={() => setOpen(false)}>Close</CostingBtn>
+          ) : (
+            <CostingFormButtons onSave={() => void save()} onCancel={() => setOpen(false)} busy={busy} label={busy ? 'Saving…' : 'Save'} />
+          )
+        }
       >
-        <div className="space-y-3">
-          <CostingField label="Metal">
-            <CostingSelect
-              disabled={readOnly || Boolean(editing)}
-              value={draft.metalType}
-              onChange={(e) => setDraft({ ...draft, metalType: e.target.value })}
-            >
-              {MARKET_METAL_TYPES.map((m) => (
-                <option key={m} value={m}>
-                  {metalLabel(m)}
-                </option>
-              ))}
-            </CostingSelect>
-          </CostingField>
-          <CostingField label={`Price (${MARKET_METAL_PRICE_UOM})`}>
-            <CostingInput
-              type="number"
-              min="0"
-              step="any"
-              disabled={readOnly}
-              value={draft.priceRate}
-              placeholder={draft.metalType === 'COPPER' ? '14600' : '3300'}
-              onChange={(e) => setDraft({ ...draft, priceRate: e.target.value })}
-            />
-          </CostingField>
-          <CostingField label="Price UOM">
-            <CostingInput value={MARKET_METAL_PRICE_UOM} disabled />
-          </CostingField>
-          <CostingField label="Effective From">
-            <CostingInput
-              type="date"
-              disabled={readOnly}
-              value={draft.effectiveFrom}
-              onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })}
-            />
-          </CostingField>
-          <CostingField label="Effective To">
-            <CostingInput
-              type="date"
-              disabled={readOnly}
-              value={draft.effectiveTo}
-              onChange={(e) => setDraft({ ...draft, effectiveTo: e.target.value })}
-            />
-          </CostingField>
-          {mode !== 'add' && (
-            <CostingField label="Status">
-              <CostingSelect
-                disabled={readOnly}
-                value={draft.status}
-                onChange={(e) => setDraft({ ...draft, status: e.target.value })}
-              >
-                <option value="DRAFT">Draft</option>
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </CostingSelect>
-            </CostingField>
-          )}
-          <CostingField label="Notes">
-            <CostingInput
-              disabled={readOnly}
-              value={draft.notes}
-              onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-            />
-          </CostingField>
-          {history.length > 0 && (
-            <div className="pt-2 border-t border-slate-200">
-              <p className="text-xs font-semibold text-slate-500 mb-2">Audit</p>
-              <ul className="space-y-1 text-xs text-slate-600 max-h-40 overflow-auto">
-                {history.map((ev) => (
-                  <li key={String(ev.id)}>
-                    {String(ev.action)} · {String(ev.at || '').slice(0, 19)} · {String(ev.actorName || '')}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      </CostingDrawer>
+        {mode === 'view' ? (
+          <CostingFacts
+            rows={[
+              ['Metal', metalLabel(draft.metalType)],
+              [`Price (${MARKET_METAL_PRICE_UOM})`, Number(draft.priceRate).toLocaleString('en-US')],
+              ['Price UOM', MARKET_METAL_PRICE_UOM],
+              ['Effective From', draft.effectiveFrom || '—'],
+              ['Effective To', draft.effectiveTo || '—'],
+              ['Status', <CostingBadge tone={statusToneLocal(draft.status)}>{draft.status}</CostingBadge>],
+              ['Notes', draft.notes || '—'],
+            ]}
+          />
+        ) : (
+          <>
+              <CostingFormGroup title="Price">
+                <CostingField label="Metal">
+                  <CostingSelect
+                    disabled={Boolean(editing)}
+                    value={draft.metalType}
+                    onChange={(e) => setDraft({ ...draft, metalType: e.target.value })}
+                  >
+                    {MARKET_METAL_TYPES.map((m) => (
+                      <option key={m} value={m}>
+                        {metalLabel(m)}
+                      </option>
+                    ))}
+                  </CostingSelect>
+                </CostingField>
+                <CostingField label={`Price (${MARKET_METAL_PRICE_UOM})`}>
+                  <CostingInput
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={draft.priceRate}
+                    placeholder={draft.metalType === 'COPPER' ? '14600' : '3300'}
+                    onChange={(e) => setDraft({ ...draft, priceRate: e.target.value })}
+                  />
+                </CostingField>
+                <CostingField label="Price UOM">
+                  <CostingInput value={MARKET_METAL_PRICE_UOM} disabled />
+                </CostingField>
+              </CostingFormGroup>
+              <CostingFormGroup title="When it applies">
+                <CostingField label="Effective From">
+                  <CostingInput
+                    type="date"
+                    value={draft.effectiveFrom}
+                    onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })}
+                  />
+                </CostingField>
+                <CostingField label="Effective To">
+                  <CostingInput
+                    type="date"
+                    value={draft.effectiveTo}
+                    onChange={(e) => setDraft({ ...draft, effectiveTo: e.target.value })}
+                  />
+                </CostingField>
+                {mode !== 'add' && (
+                  <CostingField label="Status">
+                    <CostingSelect
+                      value={draft.status}
+                      onChange={(e) => setDraft({ ...draft, status: e.target.value })}
+                    >
+                      <option value="DRAFT">Draft</option>
+                      <option value="ACTIVE">Active</option>
+                      <option value="INACTIVE">Inactive</option>
+                    </CostingSelect>
+                  </CostingField>
+                )}
+                <CostingField label="Notes">
+                  <CostingInput
+                    value={draft.notes}
+                    onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                  />
+                </CostingField>
+              </CostingFormGroup>
+          </>
+        )}
+        {history.length > 0 && (
+          <CostingTimeline
+            title="Audit"
+            events={history.map((ev) => ({ id: String(ev.id), what: String(ev.action), detail: `${String(ev.actorName || '')} · ${String(ev.at || '').slice(0, 19).replace('T', ' ')}` }))}
+          />
+        )}
+      </CostingWindow>
     </>
   );
 };

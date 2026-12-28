@@ -11,7 +11,9 @@ import {
   CostingPagination,
   CostingRowMenu,
   CostingSelect,
-  CostingSidePanel,
+  CostingWindow,
+  CostingFormGroup,
+  CostingFormButtons,
   CostingSplit,
   CostingTable,
   CostingTableSkeleton,
@@ -264,46 +266,43 @@ export const ExchangeRatesPanel: React.FC<CostingPanelProps> = ({
           </div>
         }
         panel={
-          <CostingSidePanel
+          <CostingWindow
             title="Add / Edit Exchange Rate"
             open={open}
             onClose={() => setOpen(false)}
-            footer={
-              <>
-                <CostingBtn onClick={() => setOpen(false)}>Cancel</CostingBtn>
-                <CostingBtn variant="primary" onClick={() => void save()} disabled={busy}>
-                  Save
-                </CostingBtn>
-              </>
-            }
+            footer={<CostingFormButtons onSave={() => void save()} onCancel={() => setOpen(false)} busy={busy} />}
           >
-            <CostingField label="From Currency" required>
-              <CostingSelect value={draft.fromCurrency} onChange={(e) => setDraft({ ...draft, fromCurrency: e.target.value })}>
-                {currencyCodes.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </CostingSelect>
-            </CostingField>
-            <CostingField label="To Currency" required>
-              <CostingSelect value={draft.toCurrency} onChange={(e) => setDraft({ ...draft, toCurrency: e.target.value })}>
-                {currencyCodes.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </CostingSelect>
-            </CostingField>
-            <CostingField label={`Rate to Base (${baseCode})`} required>
-              <CostingInput value={draft.rate} onChange={(e) => setDraft({ ...draft, rate: e.target.value })} />
-            </CostingField>
-            <CostingField label="Effective From">
-              <CostingInput type="date" value={draft.effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />
-            </CostingField>
-            <CostingField label="Effective To">
-              <CostingInput type="date" value={draft.effectiveTo} onChange={(e) => setDraft({ ...draft, effectiveTo: e.target.value })} />
-            </CostingField>
-            <CostingField label="Notes">
-              <CostingInput value={draft.sourceReference} onChange={(e) => setDraft({ ...draft, sourceReference: e.target.value })} />
-            </CostingField>
-          </CostingSidePanel>
+            <CostingFormGroup title="Rate">
+              <CostingField label="From Currency" required>
+                <CostingSelect value={draft.fromCurrency} onChange={(e) => setDraft({ ...draft, fromCurrency: e.target.value })}>
+                  {currencyCodes.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </CostingSelect>
+              </CostingField>
+              <CostingField label="To Currency" required>
+                <CostingSelect value={draft.toCurrency} onChange={(e) => setDraft({ ...draft, toCurrency: e.target.value })}>
+                  {currencyCodes.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </CostingSelect>
+              </CostingField>
+              <CostingField label={`Rate to Base (${baseCode})`} required>
+                <CostingInput value={draft.rate} onChange={(e) => setDraft({ ...draft, rate: e.target.value })} />
+              </CostingField>
+            </CostingFormGroup>
+            <CostingFormGroup title="When it applies">
+              <CostingField label="Effective From">
+                <CostingInput type="date" value={draft.effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />
+              </CostingField>
+              <CostingField label="Effective To">
+                <CostingInput type="date" value={draft.effectiveTo} onChange={(e) => setDraft({ ...draft, effectiveTo: e.target.value })} />
+              </CostingField>
+              <CostingField label="Notes">
+                <CostingInput value={draft.sourceReference} onChange={(e) => setDraft({ ...draft, sourceReference: e.target.value })} />
+              </CostingField>
+            </CostingFormGroup>
+          </CostingWindow>
         }
       />
     </>

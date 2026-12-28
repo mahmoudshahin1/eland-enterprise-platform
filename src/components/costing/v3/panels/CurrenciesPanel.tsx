@@ -3,7 +3,9 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   CostingBadge,
   CostingBtn,
-  CostingSidePanel,
+  CostingWindow,
+  CostingFormGroup,
+  CostingFormButtons,
   CostingSplit,
   CostingEmptyState,
   CostingField,
@@ -272,49 +274,44 @@ export const CurrenciesPanel: React.FC<CostingPanelProps> = ({
           </div>
         }
         panel={
-      <CostingSidePanel
+      <CostingWindow
         title={editing ? 'Edit Currency' : 'Add Currency'}
         open={open}
         onClose={() => setOpen(false)}
-        footer={
-          <>
-            <CostingBtn onClick={() => setOpen(false)}>Cancel</CostingBtn>
-            <CostingBtn variant="primary" onClick={() => void save()} disabled={busy}>
-              Save
-            </CostingBtn>
-          </>
-        }
+        footer={<CostingFormButtons onSave={() => void save()} onCancel={() => setOpen(false)} busy={busy} />}
       >
-        <CostingField label="Currency Code" required>
-          <CostingInput value={draft.code} disabled={Boolean(editing)} onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })} />
-        </CostingField>
-        <CostingField label="Currency Name" required>
-          <CostingInput value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-        </CostingField>
-        <CostingField label="Symbol">
-          <CostingInput value={draft.symbol} onChange={(e) => setDraft({ ...draft, symbol: e.target.value })} />
-        </CostingField>
-        <CostingField label="Base Currency">
-          <label className="flex items-center gap-2 text-sm">
+        <CostingFormGroup title="Currency">
+          <CostingField label="Currency Code" required>
+            <CostingInput value={draft.code} disabled={Boolean(editing)} onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })} />
+          </CostingField>
+          <CostingField label="Currency Name" required>
+            <CostingInput value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          </CostingField>
+          <CostingField label="Symbol">
+            <CostingInput value={draft.symbol} onChange={(e) => setDraft({ ...draft, symbol: e.target.value })} />
+          </CostingField>
+          <CostingField label="Decimal Places">
+            <CostingInput type="number" value={draft.decimalPlaces} onChange={(e) => setDraft({ ...draft, decimalPlaces: Number(e.target.value) })} />
+          </CostingField>
+        </CostingFormGroup>
+        <CostingFormGroup title="Base Currency">
+          <label className="flex items-center gap-2 text-[13px] font-semibold text-ink">
             <input type="checkbox" checked={draft.isBaseCurrency} onChange={(e) => setDraft({ ...draft, isBaseCurrency: e.target.checked })} />
             Set as base currency
           </label>
-        </CostingField>
-        <CostingField label="Decimal Places">
-          <CostingInput type="number" value={draft.decimalPlaces} onChange={(e) => setDraft({ ...draft, decimalPlaces: Number(e.target.value) })} />
-        </CostingField>
-        {editing && (
-          <CostingField label="Active">
-            <CostingSelect value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="INACTIVE">INACTIVE</option>
-            </CostingSelect>
+          {editing && (
+            <CostingField label="Active">
+              <CostingSelect value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="INACTIVE">INACTIVE</option>
+              </CostingSelect>
+            </CostingField>
+          )}
+          <CostingField label="Notes">
+            <CostingInput value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
           </CostingField>
-        )}
-        <CostingField label="Notes">
-          <CostingInput value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
-        </CostingField>
-      </CostingSidePanel>
+        </CostingFormGroup>
+      </CostingWindow>
         }
       />
     </>

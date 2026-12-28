@@ -11,7 +11,9 @@ import {
   CostingRowMenu,
   CostingSearchInput,
   CostingSelect,
-  CostingSidePanel,
+  CostingWindow,
+  CostingFormGroup,
+  CostingFormButtons,
   CostingTable,
   CostingTableSkeleton,
   CostingTd,
@@ -273,63 +275,61 @@ export const BomPanel: React.FC<CostingPanelProps> = ({
           )}
         </div>
 
-        <CostingSidePanel
+        <CostingWindow
           title="Add / Edit BOM Line"
           open={open}
           onClose={() => setOpen(false)}
-          footer={
-            <>
-              <CostingBtn onClick={() => setOpen(false)}>Cancel</CostingBtn>
-              <CostingBtn variant="primary" onClick={() => void saveLine()}>
-                Save
-              </CostingBtn>
-            </>
-          }
+          footer={<CostingFormButtons onSave={() => void saveLine()} onCancel={() => setOpen(false)} />}
         >
-          <CostingField label="Cable Material No." required>
-            <CostingInput
-              value={draft.cableMaterialNumber}
-              onChange={(e) => setDraft({ ...draft, cableMaterialNumber: e.target.value })}
-            />
-          </CostingField>
-          <CostingField label="Raw Material" required>
-            <CostingSelect value={draft.rawMaterial} onChange={(e) => setDraft({ ...draft, rawMaterial: e.target.value })}>
-              <option value="">Select raw material…</option>
-              {data.rawMaterials.map((r) => {
-                const code = String(r.rawMaterialCode || r.code);
-                return (
-                  <option key={code} value={code}>
-                    {code} - {String(r.description)}
-                  </option>
-                );
-              })}
-            </CostingSelect>
-          </CostingField>
-          <CostingField label="Consumption" required>
-            <CostingInput value={draft.consumption} onChange={(e) => setDraft({ ...draft, consumption: e.target.value })} />
-          </CostingField>
-          <CostingField label="UOM" required>
-            <CostingSelect value={draft.uom} onChange={(e) => setDraft({ ...draft, uom: e.target.value })}>
-              <option value="kg / km">kg / km</option>
-              <option value="kg">kg</option>
-              <option value="PCS">PCS</option>
-            </CostingSelect>
-          </CostingField>
-          <CostingField label="Scrap %">
-            <CostingInput value={draft.scrapPercent} onChange={(e) => setDraft({ ...draft, scrapPercent: e.target.value })} />
-          </CostingField>
-          <CostingField label="Effective From" required>
-            <CostingInput type="date" value={draft.effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />
-          </CostingField>
-          <CostingField label="Active">
-            <input
-              type="checkbox"
-              checked={draft.active}
-              onChange={(e) => setDraft({ ...draft, active: e.target.checked })}
-              className="h-4 w-4 rounded-field border-slate-300"
-            />
-          </CostingField>
-        </CostingSidePanel>
+          <CostingFormGroup title="Cable and material">
+            <CostingField label="Cable Material No." required>
+              <CostingInput
+                value={draft.cableMaterialNumber}
+                onChange={(e) => setDraft({ ...draft, cableMaterialNumber: e.target.value })}
+              />
+            </CostingField>
+            <CostingField label="Raw Material" required>
+              <CostingSelect value={draft.rawMaterial} onChange={(e) => setDraft({ ...draft, rawMaterial: e.target.value })}>
+                <option value="">Select raw material…</option>
+                {data.rawMaterials.map((r) => {
+                  const code = String(r.rawMaterialCode || r.code);
+                  return (
+                    <option key={code} value={code}>
+                      {code} - {String(r.description)}
+                    </option>
+                  );
+                })}
+              </CostingSelect>
+            </CostingField>
+          </CostingFormGroup>
+          <CostingFormGroup title="Consumption">
+            <CostingField label="Consumption" required>
+              <CostingInput value={draft.consumption} onChange={(e) => setDraft({ ...draft, consumption: e.target.value })} />
+            </CostingField>
+            <CostingField label="UOM" required>
+              <CostingSelect value={draft.uom} onChange={(e) => setDraft({ ...draft, uom: e.target.value })}>
+                <option value="kg / km">kg / km</option>
+                <option value="kg">kg</option>
+                <option value="PCS">PCS</option>
+              </CostingSelect>
+            </CostingField>
+            <CostingField label="Scrap %">
+              <CostingInput value={draft.scrapPercent} onChange={(e) => setDraft({ ...draft, scrapPercent: e.target.value })} />
+            </CostingField>
+            <CostingField label="Effective From" required>
+              <CostingInput type="date" value={draft.effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />
+            </CostingField>
+            <label className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+              <input
+                type="checkbox"
+                checked={draft.active}
+                onChange={(e) => setDraft({ ...draft, active: e.target.checked })}
+                className="h-4 w-4 rounded-field border-slate-300"
+              />
+              Active
+            </label>
+          </CostingFormGroup>
+        </CostingWindow>
       </div>
     </>
   );

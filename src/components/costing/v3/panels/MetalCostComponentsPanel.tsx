@@ -1,10 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Eye, History, Pencil, Plus, Upload } from 'lucide-react';
+import { Eye, Pencil, Plus, Upload } from 'lucide-react';
 import {
   CostingBadge,
   CostingBtn,
   CostingCard,
-  CostingDrawer,
+  CostingWindow,
+  CostingFormGroup,
+  CostingFormButtons,
+  CostingFacts,
+  CostingTimeline,
   CostingEmptyState,
   CostingField,
   CostingInput,
@@ -252,7 +256,6 @@ export const MetalCostComponentsPanel: React.FC<CostingPanelProps> = ({
     }
   };
 
-  const readOnly = mode === 'view';
 
   return (
     <>
@@ -471,148 +474,156 @@ export const MetalCostComponentsPanel: React.FC<CostingPanelProps> = ({
         </CostingCard>
       </div>
 
-      <CostingDrawer
+      <CostingWindow
+        wide
         title={mode === 'add' ? 'Add Cost Component' : mode === 'edit' ? 'Edit Cost Component' : 'View Cost Component'}
         open={open}
         onClose={() => setOpen(false)}
         footer={
-          <>
+          mode === 'view' ? (
             <CostingBtn onClick={() => setOpen(false)}>Cancel</CostingBtn>
-            {mode !== 'view' && (
-              <CostingBtn variant="primary" disabled={busy} onClick={() => void save()}>
-                Save
-              </CostingBtn>
-            )}
-          </>
+          ) : (
+            <CostingFormButtons onSave={() => void save()} onCancel={() => setOpen(false)} busy={busy} />
+          )
         }
       >
-        <CostingField label="Metal" required>
-          <CostingSelect
-            disabled={readOnly}
-            value={draft.metal}
-            onChange={(e) => setDraft({ ...draft, metal: e.target.value })}
-          >
-            {METAL_COST_METALS.map((m) => (
-              <option key={m} value={m}>
-                {metalLabel(m)}
-              </option>
-            ))}
-          </CostingSelect>
-        </CostingField>
-        <CostingField label="Component Type" required>
-          <CostingSelect
-            disabled={readOnly}
-            value={draft.componentType}
-            onChange={(e) => setDraft({ ...draft, componentType: e.target.value })}
-          >
-            {METAL_COST_COMPONENT_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {t.charAt(0) + t.slice(1).toLowerCase()}
-              </option>
-            ))}
-          </CostingSelect>
-        </CostingField>
-        <CostingField label="Value" required>
-          <CostingInput
-            type="number"
-            min={0}
-            step="0.01"
-            disabled={readOnly}
-            value={draft.value}
-            onChange={(e) => setDraft({ ...draft, value: e.target.value })}
+        {mode === 'view' ? (
+          <CostingFacts
+            rows={[
+              ['Metal', metalLabel(draft.metal)],
+              ['Component Type', draft.componentType.charAt(0) + draft.componentType.slice(1).toLowerCase()],
+              ['Value', draft.value],
+              ['Currency', draft.currencyCode],
+              ['Price Basis', basisLabel(draft.priceBasis)],
+              ['Effective From', draft.effectiveFrom || '—'],
+              ['Effective To', draft.effectiveTo || '—'],
+              ['Status', <CostingBadge tone={statusToneLocal(draft.status)}>{draft.status}</CostingBadge>],
+              ['Reference', draft.reference || '—'],
+              ['Notes', draft.notes || '—'],
+            ]}
           />
-        </CostingField>
-        <CostingField label="Currency" required>
-          <CostingSelect
-            disabled={readOnly}
-            value={draft.currencyCode}
-            onChange={(e) => setDraft({ ...draft, currencyCode: e.target.value })}
-          >
-            {currencies.map((c) => (
-              <option key={String(c.code)} value={String(c.code)}>
-                {String(c.code)}
-              </option>
-            ))}
-          </CostingSelect>
-        </CostingField>
-        <CostingField label="Price Basis" required>
-          <CostingSelect
-            disabled={readOnly}
-            value={draft.priceBasis}
-            onChange={(e) => setDraft({ ...draft, priceBasis: e.target.value })}
-          >
-            <option value="KG">KG (Per Kilogram)</option>
-            <option value="MT">MT (Per Metric Ton)</option>
-            <option value="FIXED_AMOUNT">Fixed Amount</option>
-            <option value="PERCENTAGE">Percentage</option>
-          </CostingSelect>
-        </CostingField>
-        <CostingField label="Effective From" required>
-          <CostingInput
-            type="date"
-            disabled={readOnly}
-            value={draft.effectiveFrom}
-            onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })}
-          />
-        </CostingField>
-        <CostingField label="Effective To">
-          <CostingInput
-            type="date"
-            disabled={readOnly}
-            value={draft.effectiveTo}
-            onChange={(e) => setDraft({ ...draft, effectiveTo: e.target.value })}
-          />
-        </CostingField>
-        <CostingField label="Status">
-          <CostingSelect
-            disabled={readOnly || mode === 'add'}
-            value={mode === 'add' ? 'DRAFT' : draft.status}
-            onChange={(e) => setDraft({ ...draft, status: e.target.value })}
-          >
-            {METAL_COST_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s.charAt(0) + s.slice(1).toLowerCase()}
-              </option>
-            ))}
-          </CostingSelect>
-        </CostingField>
-        <CostingField label="Reference">
-          <CostingInput
-            disabled={readOnly}
-            value={draft.reference}
-            onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
-          />
-        </CostingField>
-        <CostingField label="Notes">
-          <textarea
-            disabled={readOnly}
-            className="w-full border border-slate-200 rounded-field px-3 py-2 text-sm"
-            rows={3}
-            value={draft.notes}
-            onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-          />
-        </CostingField>
-        <div className="text-xs text-slate-500 space-y-1 pt-2 border-t border-slate-100">
-          <p>
-            <strong>Premium</strong> — metal premium over LME/base. <strong>Shipping</strong> — freight. <strong>Clearance</strong> — customs/clearance.
-          </p>
-          <p>Supported Price Basis: KG, MT, Fixed Amount, Percentage (stored as entered; no silent conversion).</p>
-        </div>
-        {history.length > 0 && (
-          <div className="pt-2">
-            <p className="text-xs font-semibold text-slate-700 mb-1 inline-flex items-center gap-1">
-              <History className="h-3.5 w-3.5" /> History
-            </p>
-            <ul className="text-xs text-slate-600 space-y-1">
-              {history.map((event) => (
-                <li key={String(event.id)}>
-                  {String(event.action)} · {event.at ? new Date(String(event.at)).toLocaleString() : ''} · {String(event.actorName || '')}
-                </li>
-              ))}
-            </ul>
-          </div>
+        ) : (
+          <>
+            <CostingFormGroup title="Component" wide>
+              <CostingField label="Metal" required>
+                <CostingSelect
+                  value={draft.metal}
+                  onChange={(e) => setDraft({ ...draft, metal: e.target.value })}
+                >
+                  {METAL_COST_METALS.map((m) => (
+                    <option key={m} value={m}>
+                      {metalLabel(m)}
+                    </option>
+                  ))}
+                </CostingSelect>
+              </CostingField>
+              <CostingField label="Component Type" required>
+                <CostingSelect
+                  value={draft.componentType}
+                  onChange={(e) => setDraft({ ...draft, componentType: e.target.value })}
+                >
+                  {METAL_COST_COMPONENT_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {t.charAt(0) + t.slice(1).toLowerCase()}
+                    </option>
+                  ))}
+                </CostingSelect>
+              </CostingField>
+              <CostingField label="Value" required>
+                <CostingInput
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={draft.value}
+                  onChange={(e) => setDraft({ ...draft, value: e.target.value })}
+                />
+              </CostingField>
+              <CostingField label="Currency" required>
+                <CostingSelect
+                  value={draft.currencyCode}
+                  onChange={(e) => setDraft({ ...draft, currencyCode: e.target.value })}
+                >
+                  {currencies.map((c) => (
+                    <option key={String(c.code)} value={String(c.code)}>
+                      {String(c.code)}
+                    </option>
+                  ))}
+                </CostingSelect>
+              </CostingField>
+              <CostingField label="Price Basis" required>
+                <CostingSelect
+                  value={draft.priceBasis}
+                  onChange={(e) => setDraft({ ...draft, priceBasis: e.target.value })}
+                >
+                  <option value="KG">KG (Per Kilogram)</option>
+                  <option value="MT">MT (Per Metric Ton)</option>
+                  <option value="FIXED_AMOUNT">Fixed Amount</option>
+                  <option value="PERCENTAGE">Percentage</option>
+                </CostingSelect>
+              </CostingField>
+            </CostingFormGroup>
+            <CostingFormGroup title="When it applies" wide>
+              <CostingField label="Effective From" required>
+                <CostingInput
+                  type="date"
+                  value={draft.effectiveFrom}
+                  onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })}
+                />
+              </CostingField>
+              <CostingField label="Effective To">
+                <CostingInput
+                  type="date"
+                  value={draft.effectiveTo}
+                  onChange={(e) => setDraft({ ...draft, effectiveTo: e.target.value })}
+                />
+              </CostingField>
+              <CostingField label="Status">
+                <CostingSelect
+                  disabled={mode === 'add'}
+                  value={mode === 'add' ? 'DRAFT' : draft.status}
+                  onChange={(e) => setDraft({ ...draft, status: e.target.value })}
+                >
+                  {METAL_COST_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s.charAt(0) + s.slice(1).toLowerCase()}
+                    </option>
+                  ))}
+                </CostingSelect>
+              </CostingField>
+              <div className="sm:col-span-2">
+                <CostingField label="Reference">
+                  <CostingInput
+                    value={draft.reference}
+                    onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
+                  />
+                </CostingField>
+              </div>
+              <div className="sm:col-span-2">
+                <CostingField label="Notes">
+                  <textarea
+                    className="w-full border border-slate-200 rounded-field px-3 py-2 text-sm"
+                    rows={3}
+                    value={draft.notes}
+                    onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                  />
+                </CostingField>
+              </div>
+            </CostingFormGroup>
+            <div className="text-xs text-slate-500 space-y-1 pt-2 border-t border-slate-100">
+              <p>
+                <strong>Premium</strong> — metal premium over LME/base. <strong>Shipping</strong> — freight. <strong>Clearance</strong> — customs/clearance.
+              </p>
+              <p>Supported Price Basis: KG, MT, Fixed Amount, Percentage (stored as entered; no silent conversion).</p>
+            </div>
+          </>
         )}
-      </CostingDrawer>
+        {history.length > 0 && (
+          <CostingTimeline
+            title="History"
+            events={history.map((event) => ({ id: String(event.id), what: String(event.action), detail: `${event.at ? new Date(String(event.at)).toLocaleString() : ''} · ${String(event.actorName || '')}` }))}
+          />
+        )}
+      </CostingWindow>
     </>
   );
 };

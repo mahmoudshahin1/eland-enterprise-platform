@@ -12,7 +12,9 @@ import {
   CostingRowMenu,
   CostingSearchInput,
   CostingSelect,
-  CostingSidePanel,
+  CostingWindow,
+  CostingFormGroup,
+  CostingFormButtons,
   CostingTable,
   CostingTableSkeleton,
   CostingTd,
@@ -303,57 +305,54 @@ export const RawMaterialPricesPanel: React.FC<CostingPanelProps> = ({
         </>
       )}
         </div>
-      <CostingSidePanel
+      <CostingWindow
         title="Add / Edit Raw Material Price"
         open={open}
         onClose={() => setOpen(false)}
-        footer={
-          <>
-            <CostingBtn onClick={() => setOpen(false)}>Cancel</CostingBtn>
-            <CostingBtn variant="primary" onClick={() => void save()} disabled={busy}>
-              Save
-            </CostingBtn>
-          </>
-        }
+        footer={<CostingFormButtons onSave={() => void save()} onCancel={() => setOpen(false)} busy={busy} />}
       >
-        <CostingField label="Raw Material Code" required>
-          <CostingInput
-            value={draft.rawMaterialCode}
-            onChange={(e) => setDraft({ ...draft, rawMaterialCode: e.target.value.toUpperCase() })}
-          />
-        </CostingField>
-        <CostingField label="Unit Price">
-          <CostingInput value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} />
-        </CostingField>
-        <CostingField label="Currency" required>
-          <CostingSelect value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value })}>
-            {['USD', 'EUR', 'LE', 'EGP'].map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </CostingSelect>
-        </CostingField>
-        <CostingField label="UOM" required>
-          <CostingSelect value={draft.uom} onChange={(e) => setDraft({ ...draft, uom: e.target.value })}>
-            <option value="kg">kg</option>
-            <option value="MT">MT</option>
-            <option value="PCS">PCS</option>
-            <option value="m">m</option>
-          </CostingSelect>
-        </CostingField>
-        {equivalent && (
-          <p className="text-sm text-slate-600">
-            Equivalent Cost <span className="font-semibold text-slate-900">{equivalent.label}</span>
-          </p>
-        )}
-        <CostingField label="Effective From">
-          <CostingInput type="date" value={draft.effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />
-        </CostingField>
-        <CostingField label="Effective To">
-          <CostingInput type="date" value={draft.effectiveTo} onChange={(e) => setDraft({ ...draft, effectiveTo: e.target.value })} />
-        </CostingField>
-      </CostingSidePanel>
+        <CostingFormGroup title="Price">
+          <CostingField label="Raw Material Code" required>
+            <CostingInput
+              value={draft.rawMaterialCode}
+              onChange={(e) => setDraft({ ...draft, rawMaterialCode: e.target.value.toUpperCase() })}
+            />
+          </CostingField>
+          <CostingField label="Unit Price">
+            <CostingInput value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} />
+          </CostingField>
+          <CostingField label="Currency" required>
+            <CostingSelect value={draft.currency} onChange={(e) => setDraft({ ...draft, currency: e.target.value })}>
+              {['USD', 'EUR', 'LE', 'EGP'].map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </CostingSelect>
+          </CostingField>
+          <CostingField label="UOM" required>
+            <CostingSelect value={draft.uom} onChange={(e) => setDraft({ ...draft, uom: e.target.value })}>
+              <option value="kg">kg</option>
+              <option value="MT">MT</option>
+              <option value="PCS">PCS</option>
+              <option value="m">m</option>
+            </CostingSelect>
+          </CostingField>
+          {equivalent && (
+            <p className="text-sm text-slate-600">
+              Equivalent Cost <span className="font-semibold text-slate-900">{equivalent.label}</span>
+            </p>
+          )}
+        </CostingFormGroup>
+        <CostingFormGroup title="When it applies">
+          <CostingField label="Effective From">
+            <CostingInput type="date" value={draft.effectiveFrom} onChange={(e) => setDraft({ ...draft, effectiveFrom: e.target.value })} />
+          </CostingField>
+          <CostingField label="Effective To">
+            <CostingInput type="date" value={draft.effectiveTo} onChange={(e) => setDraft({ ...draft, effectiveTo: e.target.value })} />
+          </CostingField>
+        </CostingFormGroup>
+      </CostingWindow>
       </div>
     </>
   );

@@ -11,7 +11,9 @@ import {
   CostingRowMenu,
   CostingSearchInput,
   CostingSelect,
-  CostingSidePanel,
+  CostingWindow,
+  CostingFormGroup,
+  CostingFormButtons,
   CostingSplit,
   CostingTable,
   CostingTableSkeleton,
@@ -243,7 +245,7 @@ export const RawMaterialsPanel: React.FC<CostingPanelProps> = ({
                         <CostingTd>{String(r.status) === 'ACTIVE' ? 'Yes' : 'No'}</CostingTd>
                         <CostingTd>
                           <div className="flex items-center gap-1">
-                            <button type="button" className="p-1 text-blue-700 rounded-btn hover:bg-blue-50" onClick={() => openEdit(r)}>
+                            <button type="button" className="p-1 text-blue-700 rounded-btn hover:bg-blue-50" onClick={() => openEdit(r)} aria-label="Edit">
                               <Pencil className="h-4 w-4" />
                             </button>
                             <CostingRowMenu
@@ -268,82 +270,82 @@ export const RawMaterialsPanel: React.FC<CostingPanelProps> = ({
         </div>
         }
         panel={
-        <CostingSidePanel
+        <CostingWindow
+          wide
           title="Add / Edit Raw Material"
           open={open}
           onClose={() => setOpen(false)}
-          footer={
-            <>
-              <CostingBtn onClick={() => { setDraft(editingCode ? draft : EMPTY_DRAFT); }}>Cancel</CostingBtn>
-              <CostingBtn variant="primary" onClick={() => void save()} disabled={busy}>
-                Save
-              </CostingBtn>
-            </>
-          }
+          footer={<CostingFormButtons onSave={() => void save()} onCancel={() => setOpen(false)} busy={busy} />}
         >
-          <CostingField label="Raw Material Code" required>
-            <CostingInput
-              value={draft.code}
-              disabled={Boolean(editingCode)}
-              onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })}
-            />
-          </CostingField>
-          <CostingField label="Description" required>
-            <CostingInput value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
-          </CostingField>
-          <CostingField label="Short Description">
-            <CostingInput value={draft.shortDescription} onChange={(e) => setDraft({ ...draft, shortDescription: e.target.value })} />
-          </CostingField>
-          <CostingField label="Material Type" required>
-            <CostingSelect value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>
-              {['METAL', 'COMPOUND', 'PACKING', 'OTHER'].map((v) => (
-                <option key={v} value={v}>{v}</option>
-              ))}
-            </CostingSelect>
-          </CostingField>
-          <CostingField label="UOM" required>
-            <CostingSelect value={draft.uom} onChange={(e) => setDraft({ ...draft, uom: e.target.value })}>
-              {['kg', 'MT', 'm', 'pcs'].map((v) => (
-                <option key={v} value={v}>{v}</option>
-              ))}
-            </CostingSelect>
-          </CostingField>
-          <CostingField label="Pricing Category" required>
-            <CostingSelect
-              value={draft.pricingCategory}
-              onChange={(e) => {
-                const pc = e.target.value;
-                const nextMetal = pc === 'MARKET_METAL_COPPER' ? 'COPPER' : pc === 'MARKET_METAL_ALUMINIUM' ? 'ALUMINIUM' : 'NONE';
-                setDraft({ ...draft, pricingCategory: pc, metalType: nextMetal });
-              }}
-            >
-              {['STANDARD_RAW_MATERIAL', 'MARKET_METAL_COPPER', 'MARKET_METAL_ALUMINIUM'].map((v) => (
-                <option key={v} value={v}>{v}</option>
-              ))}
-            </CostingSelect>
-            {pricingCategoryHint(draft.pricingCategory)}
-          </CostingField>
-          <CostingField label="Metal Type" required>
-            <CostingSelect value={draft.metalType} onChange={(e) => setDraft({ ...draft, metalType: e.target.value })}>
-              {['NONE', 'COPPER', 'ALUMINIUM'].map((v) => (
-                <option key={v} value={v}>{v}</option>
-              ))}
-            </CostingSelect>
-          </CostingField>
-          <CostingField label="Active">
-            <label className="flex items-center gap-2 text-sm text-slate-700">
+          <CostingFormGroup title="Material" wide>
+            <CostingField label="Raw Material Code" required>
+              <CostingInput
+                value={draft.code}
+                disabled={Boolean(editingCode)}
+                onChange={(e) => setDraft({ ...draft, code: e.target.value.toUpperCase() })}
+              />
+            </CostingField>
+            <CostingField label="Description" required>
+              <CostingInput value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+            </CostingField>
+            <CostingField label="Short Description">
+              <CostingInput value={draft.shortDescription} onChange={(e) => setDraft({ ...draft, shortDescription: e.target.value })} />
+            </CostingField>
+            <CostingField label="Material Type" required>
+              <CostingSelect value={draft.category} onChange={(e) => setDraft({ ...draft, category: e.target.value })}>
+                {['METAL', 'COMPOUND', 'PACKING', 'OTHER'].map((v) => (
+                  <option key={v} value={v}>{v}</option>
+                ))}
+              </CostingSelect>
+            </CostingField>
+            <CostingField label="UOM" required>
+              <CostingSelect value={draft.uom} onChange={(e) => setDraft({ ...draft, uom: e.target.value })}>
+                {['kg', 'MT', 'm', 'pcs'].map((v) => (
+                  <option key={v} value={v}>{v}</option>
+                ))}
+              </CostingSelect>
+            </CostingField>
+          </CostingFormGroup>
+          <CostingFormGroup title="How it is priced" wide>
+            <CostingField label="Pricing Category" required>
+              <CostingSelect
+                value={draft.pricingCategory}
+                onChange={(e) => {
+                  const pc = e.target.value;
+                  const nextMetal = pc === 'MARKET_METAL_COPPER' ? 'COPPER' : pc === 'MARKET_METAL_ALUMINIUM' ? 'ALUMINIUM' : 'NONE';
+                  setDraft({ ...draft, pricingCategory: pc, metalType: nextMetal });
+                }}
+              >
+                {['STANDARD_RAW_MATERIAL', 'MARKET_METAL_COPPER', 'MARKET_METAL_ALUMINIUM'].map((v) => (
+                  <option key={v} value={v}>{v}</option>
+                ))}
+              </CostingSelect>
+              {pricingCategoryHint(draft.pricingCategory)}
+            </CostingField>
+            <CostingField label="Metal Type" required>
+              <CostingSelect value={draft.metalType} onChange={(e) => setDraft({ ...draft, metalType: e.target.value })}>
+                {['NONE', 'COPPER', 'ALUMINIUM'].map((v) => (
+                  <option key={v} value={v}>{v}</option>
+                ))}
+              </CostingSelect>
+            </CostingField>
+          </CostingFormGroup>
+          <CostingFormGroup title="Status" wide>
+            <label className="flex items-center gap-2 text-[13px] font-semibold text-ink sm:col-span-2">
               <input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} />
               Active
             </label>
-          </CostingField>
-          <CostingField label="Notes">
-            <textarea
-              className="w-full border border-slate-200 rounded-field px-3 py-2 text-sm min-h-[72px]"
-              value={draft.notes}
-              onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-            />
-          </CostingField>
-        </CostingSidePanel>
+            <div className="sm:col-span-2">
+              <CostingField label="Notes">
+                <textarea
+                  className="w-full border border-slate-200 rounded-field px-3 py-2 text-sm min-h-[72px]"
+                  value={draft.notes}
+                  onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
+                />
+              </CostingField>
+            </div>
+          </CostingFormGroup>
+        </CostingWindow>
         }
       />
     </>

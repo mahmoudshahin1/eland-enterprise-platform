@@ -1,6 +1,6 @@
 import React from 'react';
-import { MoreHorizontal, Search, X } from 'lucide-react';
-import { Badge, Card, Drawer, type BadgeTone } from '../../ui';
+import { Check, MoreHorizontal, Search } from 'lucide-react';
+import { Badge, Card, FormModal, type BadgeTone } from '../../ui';
 
 /* The costing panels' names for the shared pieces (docs/design/SHAPE_A.md). */
 
@@ -142,51 +142,81 @@ export function CostingTd({ children, className = '', title, label }: { children
   return <td data-label={label} title={title} className={`text-ink ${className}`.trim()}>{children}</td>;
 }
 
-export function CostingSidePanel({
+/** A form of the Costing screens: a window in the middle of the page (final design), never a panel beside the table. */
+export function CostingWindow({
   title,
   open,
   onClose,
   children,
   footer,
+  wide,
 }: {
-  title: string;
+  title: React.ReactNode;
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** Its groups have two columns of fields. */
+  wide?: boolean;
 }) {
-  if (!open) return null;
   return (
-    <aside className="eq-card w-full lg:w-[340px] shrink-0 flex flex-col max-h-[calc(100vh-8rem)]">
-      <div className="px-4 py-3 border-b border-line flex items-center justify-between">
-        <h2 className="eq-h2">{title}</h2>
-        <button type="button" onClick={onClose} className="p-1 rounded-btn hover:bg-tint" aria-label="Close">
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-      <div className="flex-1 overflow-auto p-4 space-y-3">{children}</div>
-      {footer && <div className="px-4 py-3 border-t border-line flex justify-end gap-2">{footer}</div>}
-    </aside>
+    <FormModal title={title} open={open} onClose={onClose} footer={footer} widthClassName={wide ? 'max-w-3xl' : 'max-w-lg'}>
+      {children}
+    </FormModal>
   );
 }
 
-export function CostingDrawer({
-  title,
-  open,
-  onClose,
-  children,
-  footer,
-}: {
-  title: string;
-  open: boolean;
-  onClose: () => void;
-  children: React.ReactNode;
-  footer?: React.ReactNode;
-}) {
+/** One group of a Costing form: what it is about at the start, its fields beside it. */
+export function CostingFormGroup({ title, wide, children }: { title: string; wide?: boolean; children: React.ReactNode }) {
   return (
-    <Drawer title={title} open={open} onClose={onClose} footer={footer}>
-      {children}
-    </Drawer>
+    <section className="grid gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0 sm:grid-cols-[12rem_minmax(0,1fr)]">
+      <h3 className="text-[13px] font-bold text-ink">{title}</h3>
+      <div className={`grid content-start gap-3 ${wide ? 'sm:grid-cols-2' : ''}`}>{children}</div>
+    </section>
+  );
+}
+
+/** The two buttons at the foot of a form, in the design's order. */
+export function CostingFormButtons({ onSave, onCancel, busy, label = 'Save' }: { onSave: () => void; onCancel: () => void; busy?: boolean; label?: string }) {
+  return (
+    <>
+      <CostingBtn variant="primary" onClick={onSave} disabled={busy}>
+        <Check className="h-4 w-4" aria-hidden /> {label}
+      </CostingBtn>
+      <CostingBtn onClick={onCancel}>Cancel</CostingBtn>
+    </>
+  );
+}
+
+/** A record that is read, not edited: one line per field, its value at the end of the line. */
+export function CostingFacts({ rows }: { rows: Array<[string, React.ReactNode]> }) {
+  return (
+    <dl className="eq-panel eq-panel-pad space-y-2 text-[13px]">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex items-baseline justify-between gap-4">
+          <dt className="text-muted">{label}</dt>
+          <dd className="min-w-0 break-words text-end font-semibold text-ink">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** What was done to a record, as a line of dots. */
+export function CostingTimeline({ title, events }: { title: string; events: Array<{ id: string; what: string; detail: string }> }) {
+  return (
+    <section className="eq-panel eq-panel-pad">
+      <h3 className="mb-2 text-[13px] font-bold text-ink">{title}</h3>
+      <ol className="space-y-3 border-s border-line ps-4">
+        {events.map((event) => (
+          <li key={event.id} className="relative text-[12px]">
+            <span className="absolute -start-[21px] top-1 h-2.5 w-2.5 rounded-full bg-brand-500" aria-hidden />
+            <p className="font-bold text-ink">{event.what}</p>
+            <p className="text-muted">{event.detail}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -227,20 +257,20 @@ export function CostingSelect(props: React.SelectHTMLAttributes<HTMLSelectElemen
 export function pricingCategoryHint(category: string) {
   if (category === 'MARKET_METAL_COPPER') {
     return (
-      <p className="text-[13px] text-copper bg-copper-tint rounded-field px-3 py-2">
+      <p className="text-[12px] text-muted">
         ✓ Inquiry Header Copper Price — this material uses the copper price entered on the inquiry header.
       </p>
     );
   }
   if (category === 'MARKET_METAL_ALUMINIUM') {
     return (
-      <p className="text-[13px] text-ink bg-tint rounded-field px-3 py-2">
+      <p className="text-[12px] text-muted">
         ✓ Inquiry Header Aluminium Price — this material uses the aluminium price entered on the inquiry header.
       </p>
     );
   }
   return (
-    <p className="text-[13px] text-muted bg-brand-surface rounded-field px-3 py-2">
+    <p className="text-[12px] text-muted">
       ✓ Raw Material Master Price — approved price from Raw Material Price master.
     </p>
   );
@@ -248,10 +278,10 @@ export function pricingCategoryHint(category: string) {
 
 export function statusTone(status?: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
   const s = (status || '').toUpperCase();
+  // Looked for first: "INACTIVE" holds "ACTIVE" and "NOT_READY" holds "READY".
+  if (['BLOCKED', 'REJECTED', 'FAILED', 'EXPIRED', 'INACTIVE', 'NOT_READY'].some((x) => s.includes(x))) return 'danger';
   if (['ACTIVE', 'APPROVED', 'READY', 'PASS', 'COMPLETED'].some((x) => s.includes(x))) return 'success';
   if (['PENDING', 'DRAFT', 'UNDER_CREATION', 'UNDER_REVIEW', 'SUBMITTED'].some((x) => s.includes(x))) return 'warning';
-  if (['BLOCKED', 'REJECTED', 'FAILED', 'EXPIRED', 'INACTIVE'].some((x) => s.includes(x))) return 'danger';
-  if (['NOT_READY'].some((x) => s.includes(x))) return 'danger';
   return 'neutral';
 }
 

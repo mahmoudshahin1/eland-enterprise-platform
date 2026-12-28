@@ -5,6 +5,8 @@ import {
   CostingBtn,
   CostingEmptyState,
   CostingField,
+  CostingFormButtons,
+  CostingFormGroup,
   CostingInput,
   CostingPagination,
   CostingRowMenu,
@@ -17,6 +19,7 @@ import {
   CostingToolbar,
   statusTone,
 } from '../CostingUiPrimitives';
+import { FormModal } from '../../../ui';
 import { usePagedRows } from '../costingUiUtils';
 import { authHeaders, costingApi, downloadCostingFile } from '../costingV3Api';
 import { CostingPanelProps } from './types';
@@ -83,29 +86,38 @@ export type PricingRulesAdminViewProps = {
 
 function PricingRulesModal({
   title,
+  note,
+  badge,
   onClose,
   children,
   footer,
+  width = 'max-w-2xl',
 }: {
   title: string;
+  /** The line under the title. */
+  note?: React.ReactNode;
+  badge?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  width?: string;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <button type="button" className="absolute inset-0 bg-brand-900/40" onClick={onClose} aria-label="Close" />
-      <div className="relative w-full max-w-xl bg-white rounded-panel border border-slate-200 max-h-[90vh] flex flex-col">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-slate-900">{title}</h2>
-          <button type="button" onClick={onClose} className="text-xs font-semibold text-slate-500 hover:text-slate-800">
-            Close
-          </button>
-        </div>
-        <div className="flex-1 overflow-auto p-5 space-y-3">{children}</div>
-        {footer ? <div className="px-5 py-4 border-t border-slate-200 flex justify-end gap-2">{footer}</div> : null}
-      </div>
-    </div>
+    <FormModal
+      open
+      onClose={onClose}
+      footer={footer}
+      widthClassName={width}
+      title={
+        <>
+          {title}
+          {note ? <span className="block font-normal text-muted">{note}</span> : null}
+          {badge ? <span className="block">{badge}</span> : null}
+        </>
+      }
+    >
+      {children}
+    </FormModal>
   );
 }
 
@@ -479,40 +491,44 @@ export function PricingRulesAdminView({
       {dialog?.kind === 'create' && (
         <PricingRulesModal
           title="New Pricing Rule"
+          note="A new rule starts as a draft."
           onClose={onCloseDialog}
           footer={
             <>
-              <CostingBtn onClick={onCloseDialog}>Cancel</CostingBtn>
-              <CostingBtn variant="primary" disabled={submitting} onClick={onCreate}>
-                {submitting ? 'Creating…' : 'Create'}
-              </CostingBtn>
+              <CostingFormButtons onSave={onCreate} onCancel={onCloseDialog} busy={submitting} label={submitting ? 'Creating…' : 'Create'} />
             </>
           }
         >
-          <CostingField label="Scope" required>
-            <CostingSelect
-              aria-label="Scope"
-              value={form.scope}
-              onChange={(e) =>
-                onFormChange({
-                  ...emptyPricingRuleForm(form.effectiveFrom),
-                  scope: e.target.value,
-                  ruleType: form.ruleType,
-                  currency: form.currency,
-                  percentageValue: form.percentageValue,
-                })
-              }
-            >
-              <option value="">Select</option>
-              {PRICING_RULE_SCOPES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </CostingSelect>
-          </CostingField>
-          <ScopeFields form={form} options={options} cables={cables} onChange={onFormChange} />
-          {form.scope ? methodFields : null}
+          <CostingFormGroup title="Scope">
+            <CostingField label="Scope" required>
+              <CostingSelect
+                aria-label="Scope"
+                value={form.scope}
+                onChange={(e) =>
+                  onFormChange({
+                    ...emptyPricingRuleForm(form.effectiveFrom),
+                    scope: e.target.value,
+                    ruleType: form.ruleType,
+                    currency: form.currency,
+                    percentageValue: form.percentageValue,
+                  })
+                }
+              >
+                <option value="">Select</option>
+                {PRICING_RULE_SCOPES.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </CostingSelect>
+            </CostingField>
+            <ScopeFields form={form} options={options} cables={cables} onChange={onFormChange} />
+          </CostingFormGroup>
+          {form.scope ? (
+            <CostingFormGroup title="Method" wide>
+              {methodFields}
+            </CostingFormGroup>
+          ) : null}
           {formError ? <p className="text-xs font-semibold text-red-700">{formError}</p> : null}
         </PricingRulesModal>
       )}
@@ -520,13 +536,23 @@ export function PricingRulesAdminView({
       {dialog?.kind === 'view' && (
         <PricingRulesModal
           title={`View ${dialog.rule.ruleCode || 'Pricing Rule'}`}
+          note={dialog.rule.ruleName}
+          badge={<CostingBadge tone={statusTone(dialog.rule.workflowStatus)}>{dialog.rule.workflowStatus || '—'}</CostingBadge>}
           onClose={onCloseDialog}
-          footer={<CostingBtn onClick={onCloseDialog}>Close</CostingBtn>}
+          footer={<CostingBtn variant="primary" onClick={onCloseDialog}>Close</CostingBtn>}
         >
-          <p className="text-xs text-slate-500">{dialog.rule.ruleName}</p>
-          <ScopeFields form={form} options={options} cables={cables} readOnly />
-          {methodFields}
-          <div className="flex flex-wrap gap-2 pt-2">
+          <CostingFormGroup title="Scope">
+            {form.scope === 'GLOBAL' ? (
+              <CostingField label="Scope">
+                <CostingInput value="Global, all customers and cables" disabled />
+              </CostingField>
+            ) : null}
+            <ScopeFields form={form} options={options} cables={cables} readOnly />
+          </CostingFormGroup>
+          <CostingFormGroup title="Method" wide>
+            {methodFields}
+          </CostingFormGroup>
+          <div className="eq-panel eq-panel-pad flex flex-wrap gap-2">
             {canCreatePricingVersion(dialog.rule) ? (
               <CostingBtn onClick={() => onOpenVersion(dialog.rule)}>Create New Version</CostingBtn>
             ) : null}
@@ -543,19 +569,15 @@ export function PricingRulesAdminView({
       {dialog?.kind === 'version' && (
         <PricingRulesModal
           title="Create New Version"
+          note="Creates a successor revision. The current rule is not overwritten."
+          width="max-w-lg"
           onClose={onCloseDialog}
           footer={
             <>
-              <CostingBtn onClick={onCloseDialog}>Cancel</CostingBtn>
-              <CostingBtn variant="primary" disabled={submitting} onClick={onCreateVersion}>
-                {submitting ? 'Saving…' : 'Create New Version'}
-              </CostingBtn>
+              <CostingFormButtons onSave={onCreateVersion} onCancel={onCloseDialog} busy={submitting} label={submitting ? 'Saving…' : 'Create New Version'} />
             </>
           }
         >
-          <p className="text-xs text-slate-500">
-            Creates a successor revision. The current rule is not overwritten.
-          </p>
           <CostingField label="Method">
             <CostingInput value={pricingMethodLabel(dialog.rule.ruleType)} disabled />
           </CostingField>
@@ -582,7 +604,7 @@ export function PricingRulesAdminView({
       )}
 
       {dialog?.kind === 'history' && (
-        <PricingRulesModal title="Pricing History" onClose={onCloseDialog} footer={<CostingBtn onClick={onCloseDialog}>Close</CostingBtn>}>
+        <PricingRulesModal title="Pricing History" note={dialog.rule.ruleName} width="max-w-5xl" onClose={onCloseDialog} footer={<CostingBtn variant="primary" onClick={onCloseDialog}>Close</CostingBtn>}>
           <CostingTable>
             <thead>
               <tr>
