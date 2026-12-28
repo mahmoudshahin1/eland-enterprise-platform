@@ -124,7 +124,7 @@ describe('Increment 10 — Costing Engine Calculation Foundation', () => {
     await disconnectPrisma();
   });
 
-  // Test 1 & 2: Preview still reports Gate 1 for DRAFT; persist auto-approves then Gate 2 blocks.
+  // Test 1 & 2: Preview still reports Gate 1 for DRAFT; persist auto-approves, and the missing BOM is an alarm (owner decision, 24 Dec).
   it('Test 1 & 2: Persist costing auto-approves DRAFT mapping; preview still reports ENGINEERING_NOT_APPROVED', async () => {
     const prisma = getPrisma();
     const previewRequest = buildCostingRequestFromPreviewPayload({
@@ -138,17 +138,13 @@ describe('Increment 10 — Costing Engine Calculation Foundation', () => {
     const preview = await executeCostingPreview(previewRequest);
     assert.equal(preview.errorCode, 'ENGINEERING_NOT_APPROVED');
 
-    await assert.rejects(
-      () =>
-        executeCostingRun(
-          { materialNumber: testMat, costingDate: '2026-08-20', quantity: 1, lengthMeters: 1000, currency: 'USD' },
-          actorCosting
-        ),
-      (err: any) =>
-        err.code === 'BOM_CONFLICT_UNRESOLVED' &&
-        Array.isArray(err.blockingReasons) &&
-        err.blockingReasons.some((r: string) => r.includes('Gate 2'))
+    const run = await executeCostingRun(
+      { materialNumber: testMat, costingDate: '2026-08-20', quantity: 1, lengthMeters: 1000, currency: 'USD' },
+      actorCosting
     );
+    const saved = await prisma!.costingCalculation.findUniqueOrThrow({ where: { id: run.calculationId } });
+    assert.equal((saved.outputSnapshot as { costingStatus?: string }).costingStatus, 'CALCULATED_WITH_WARNINGS', 'saved as a costing with warnings');
+    assert.equal(Number(run.materialCost), 0, 'no made-up cost');
 
     const mapping = await prisma!.cableEngineeringMapping.findFirst({
       where: { materialNumber: testMat, isCurrent: true },
@@ -169,7 +165,7 @@ describe('Increment 10 — Costing Engine Calculation Foundation', () => {
   });
 
   // Test 3: Unresolved BOM blocks costing
-  it('Test 3: Unresolved BOM conflict blocks costing calculation (Gate 2)', async () => {
+  it('Test 3: Unresolved BOM conflict is an alarm, not a block (Gate 2)', async () => {
     const prisma = getPrisma();
 
     // 1. Approve engineering mapping
@@ -203,14 +199,13 @@ describe('Increment 10 — Costing Engine Calculation Foundation', () => {
       },
     });
 
-    await assert.rejects(
-      () =>
-        executeCostingRun(
-          { materialNumber: testMat, costingDate: '2026-08-20', quantity: 1, lengthMeters: 1000, currency: 'USD' },
-          actorCosting
-        ),
-      (err: any) => err.code === 'BOM_CONFLICT_UNRESOLVED'
+    const run = await executeCostingRun(
+      { materialNumber: testMat, costingDate: '2026-08-20', quantity: 1, lengthMeters: 1000, currency: 'USD' },
+      actorCosting
     );
+    const saved = await prisma!.costingCalculation.findUniqueOrThrow({ where: { id: run.calculationId } });
+    assert.equal((saved.outputSnapshot as { costingStatus?: string }).costingStatus, 'CALCULATED_WITH_WARNINGS', 'saved as a costing with warnings');
+    assert.equal(Number(run.materialCost), 0, 'neither of the two weights is chosen for them');
 
     // Resolve and approve conflict
     await processBomGovernanceWorkflowAction(
@@ -415,10 +410,11 @@ describe('Increment 10 — Costing Engine Calculation Foundation', () => {
     assert.equal(run.currency, 'USD');
 
     // Test 10 & 11: Multi-material lines calculation & aggregation
-    // The engine aggregates unrounded line products, then rounds the total:
-    // (135.23 * 9.50) + (11.92 * 2.40) = 1313.293 USD → 1313.29 USD.
+    // Each material is rounded to the cent, then added:
+    // 135.23 * 9.50 = 1284.69, 11.92 * 2.40 = 28.61, total 1313.30 USD.
     assert.equal(run.costingLines.length, 2);
-    assert.equal(run.materialCost, 1313.29);
+    assert.deepEqual(run.costingLines.map((l: { lineCost: number }) => l.lineCost).sort((a: number, b: number) => a - b), [28.61, 1284.69]);
+    assert.equal(run.materialCost, 1313.3);
 
     // Test 12, 13, 14, 15: Revisions & Dates captured
     assert.equal(run.engineeringRevision, 1);
