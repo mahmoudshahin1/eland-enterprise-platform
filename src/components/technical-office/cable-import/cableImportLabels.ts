@@ -31,7 +31,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function decidedSentence(decision: 'APPROVE' | 'REJECT', r: CableImportDecisionResult): string {
   const tds = r.tdsFiles ? ` ${r.tdsFiles} TDS file${r.tdsFiles === 1 ? '' : 's'} ${decision === 'APPROVE' ? 'approved' : 'rejected'} with them.` : '';
   if (decision === 'REJECT') return `Rejected ${plural(r.rejected + (r.rejectedDrumRows ?? 0) + (r.rejectedCableDrumLists ?? 0), 'row', 'rows')}.` + tds;
-  const versioned = (r.versioned ?? []).length;
+  // A version number of null: the file changed nothing on that cable.
+  const versioned = (r.versioned ?? []).filter((v) => v.versionNo != null).length;
+  const same = (r.versioned ?? []).length - versioned;
   const created = r.drumsCreated?.length ?? 0;
   const updated = r.drumsUpdated?.length ?? 0;
   const lists = r.cableDrumLists?.length ?? 0;
@@ -40,7 +42,7 @@ export function decidedSentence(decision: 'APPROVE' | 'REJECT', r: CableImportDe
     ...(lists ? [`Drum list approved for ${plural(lists, 'cable', 'cables')}.`] : []),
   ].join(' ');
   // A decision on drums alone says nothing about cables.
-  const cables = r.approved || !drums ? `Approved: ${plural(r.createdCables.length, 'new cable', 'new cables')} created${versioned ? `, ${plural(versioned, 'existing cable', 'existing cables')} got a new version` : ''}.` : 'Approved.';
+  const cables = r.approved || !drums ? `Approved: ${plural(r.createdCables.length, 'new cable', 'new cables')} created${versioned ? `, ${plural(versioned, 'existing cable', 'existing cables')} got a new version` : ''}${same ? `, ${plural(same, 'cable was', 'cables were')} already the same in the Cable Master and did not change` : ''}.` : 'Approved.';
   const materials = r.newMaterials?.length ? ` ${plural(r.newMaterials.length, 'new material', 'new materials')} added without a price: ${r.newMaterials.join(', ')}.` : '';
   const corrected = r.corrected?.length ? ` The corrected BOM is the next version of ${r.corrected.map((c) => `${c.materialNumber} (version ${c.versionNo})`).join(', ')}.` : '';
   return `${cables}${corrected}${drums ? ` ${drums}` : ''}${tds}${materials}`;
