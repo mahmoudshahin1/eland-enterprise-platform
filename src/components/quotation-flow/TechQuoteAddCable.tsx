@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { ArrowLeft, ArrowUp, Check, Filter, Plus, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowUp, Filter, Plus, Upload, X } from 'lucide-react';
 import { Modal } from '../ui/Modal';
 import { flowErrorMessage, type CableSearchResult, type TechnicalQuotation } from '../../services/quotationFlowApiService';
 import { cableLibraryApi, filesToUpload, type BulkCableInput, type UploadedCableFile } from '../../services/cableLibraryApiService';
@@ -12,6 +12,12 @@ import { QuotationCableUpload } from './cable-upload/QuotationCableUpload';
 import { specDraftFrom, type CableSpecDraft } from '../cable-build/CableSpecForm';
 
 type CableHit = CableSearchResult['cables'][number];
+interface PickedCable {
+  materialNumber: string;
+  description: string;
+  length: string;
+  tolerance: string;
+}
 /** The window opens on the cable list; uploading a file or building by specs is the other view. */
 export type AddCableView = 'all' | 'upload';
 
@@ -66,7 +72,11 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
     setTabState(next);
     onViewChange?.(next);
   };
-  const [picked, setPicked] = useState<{ materialNumber: string; description: string } | null>(null);
+  /** The chosen Cable Master cables; an empty length or tolerance takes the one at the top of the window. */
+  const [picked, setPicked] = useState<PickedCable[]>([]);
+  const choose = (materialNumber: string, desc: string) => setPicked((all) => (all.some((p) => p.materialNumber === materialNumber) ? all : [...all, { materialNumber, description: desc, length: '', tolerance: '' }]));
+  const unchoose = (materialNumber: string) => setPicked((all) => all.filter((p) => p.materialNumber !== materialNumber));
+  const changePicked = (materialNumber: string, patch: Partial<PickedCable>) => setPicked((all) => all.map((p) => (p.materialNumber === materialNumber ? { ...p, ...patch } : p)));
   const [draft, setDraft] = useState<CableSpecDraft>({});
   const [description, setDescription] = useState('');
   const [designFile, setDesignFile] = useState<File | null>(null);
@@ -89,34 +99,41 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
     try {
       const res = await cableLibraryApi.addInBulk(token, inquiryId, cables, files);
       onAdded(res.technical);
-      if (res.failed.length > 0) setError(res.failed.map((f) => `Cable ${f.position} (${f.description}): ${f.reason}`).join(' '));
-      else setNotice(`${res.added} cable${res.added === 1 ? '' : 's'} added.`);
-      return res.failed.length === 0;
+      if (res.failed.length > 0) {
+        const added = res.added > 0 ? `${res.added} cable${res.added === 1 ? '' : 's'} added. Not added: ` : '';
+        setError(added + res.failed.map((f) => `Cable ${f.position} (${f.description}): ${f.reason}`).join(' '));
+      } else setNotice(`${res.added} cable${res.added === 1 ? '' : 's'} added.`);
+      return res.failed.map((f) => f.position);
     } catch (e) {
       setError(flowErrorMessage(e, 'The cable was not added.'));
-      return false;
+      return null;
     } finally {
       setAdding(false);
     }
   };
 
+  const lengthOf = (p: PickedCable) => Number(p.length.trim() === '' ? length : p.length);
+  const pickedOk = picked.length > 0 && picked.every((p) => Number.isFinite(lengthOf(p)) && lengthOf(p) > 0);
+
   const addPicked = async () => {
-    if (!picked || !lengthOk) return;
-    const ok = await addCables(
-      [{ description: picked.description, lengthMeters: lengthNumber, tolerancePercent: toleranceValue, params: {}, use: { source: 'CABLE_MASTER', id: picked.materialNumber, materialNumber: picked.materialNumber } }],
+    if (!pickedOk) return;
+    const sent = picked;
+    const failed = await addCables(
+      sent.map((p) => ({ description: p.description, lengthMeters: lengthOf(p), tolerancePercent: p.tolerance.trim() === '' ? toleranceValue : Number(p.tolerance), params: {}, use: { source: 'CABLE_MASTER', id: p.materialNumber, materialNumber: p.materialNumber } })),
       []
     );
-    if (ok) setPicked(null);
+    // The cables that could not be added stay chosen.
+    if (failed) setPicked(sent.filter((_, i) => failed.includes(i + 1)));
   };
 
   const addNew = async (params: BulkCableInput['params'], matchedFrom?: BulkCableInput['use']) => {
     if (!lengthOk) return setError('Enter the required length.');
     const files = designFile ? await filesToUpload([designFile]) : [];
-    const ok = await addCables(
+    const failed = await addCables(
       [{ description: description.trim(), lengthMeters: lengthNumber, tolerancePercent: toleranceValue, params, fileIndex: files.length ? 0 : undefined, use: matchedFrom ?? null }],
       files
     );
-    if (ok) {
+    if (failed?.length === 0) {
       setDraft({});
       setDescription('');
       setDesignFile(null);
@@ -150,26 +167,23 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
       <div className="flex flex-wrap items-end gap-3 text-[13px]">
         <label>
           <span className="block font-semibold text-ink">Required length (m)<b className="text-late" aria-hidden> *</b></span>
-          <input type="number" min={1} aria-label="Required length" className="eq-input mt-1.5 w-64 tabular-nums" value={length} onChange={(e) => setLength(e.target.value)} />
+          <input type="number" min={1} aria-label="Required length" className="eq-input mt-1.5 w-40 tabular-nums" value={length} onChange={(e) => setLength(e.target.value)} />
         </label>
         <label>
           <span className="block font-semibold text-ink">Tolerance (%)</span>
-          <input type="number" min={0} max={100} aria-label="Length tolerance" className="eq-input mt-1.5 w-64 tabular-nums" value={tolerance} onChange={(e) => setTolerance(e.target.value)} />
+          <input type="number" min={0} max={100} aria-label="Length tolerance" className="eq-input mt-1.5 w-40 tabular-nums" value={tolerance} onChange={(e) => setTolerance(e.target.value)} />
         </label>
       </div>
 
       {tab === 'all' && (
-        <>
-          <div className="eq-panel p-4">
-            <CableMasterBrowser token={token} inquiryId={inquiryId} chosen={picked?.materialNumber ?? null} onChoose={(c) => setPicked(c ? { materialNumber: c.materialNumber, description: c.description } : null)} />
-          </div>
-          {picked && (
-            <p className="flex items-center gap-3 rounded-panel bg-success-50 px-5 py-4 text-[13px] text-ink" role="status">
-              <Check className="h-4 w-4 flex-none text-success-600" aria-hidden />
-              {picked.materialNumber} · {picked.description}
-            </p>
-          )}
-        </>
+        <div className="eq-panel p-3">
+          <CableMasterBrowser
+            token={token}
+            inquiryId={inquiryId}
+            chosen={picked.map((p) => p.materialNumber)}
+            onToggle={(c) => (picked.some((p) => p.materialNumber === c.materialNumber) ? unchoose(c.materialNumber) : choose(c.materialNumber, c.description))}
+          />
+        </div>
       )}
 
       {tab === 'upload' && (
@@ -194,7 +208,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
             onNew={(params) => void addNew(params)}
             onUse={(c, params) => {
               if (c.source === 'CABLE_MASTER' && c.materialNumber) {
-                setPicked({ materialNumber: c.materialNumber, description: c.description });
+                choose(c.materialNumber, c.description);
                 setTab('all');
                 setNotice(`${c.materialNumber} chosen from the rematch. Add it with the length above.`);
                 return;
@@ -206,7 +220,28 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
       )}
 
       {/* On a phone the window's buttons stay at its foot while the cable list scrolls under them. */}
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3 max-sm:contents" data-testid="techquote-not-in-master">
+      {/* In the window the chosen cables and the buttons stay in sight while the rest scrolls. */}
+      <div className={`flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3 max-sm:contents ${inWindow && tab === 'all' ? 'sm:sticky sm:-bottom-5 sm:z-10 sm:bg-white sm:pb-3' : ''}`} data-testid="techquote-not-in-master">
+        {tab === 'all' && picked.length > 0 && (
+          <div className="w-full max-sm:px-0" data-testid="techquote-chosen-cables">
+            <p className="text-[13px] font-semibold text-ink" role="status">
+              {picked.length} cable{picked.length === 1 ? '' : 's'} chosen
+              {picked.length > 1 && <span className="font-normal text-muted"> · an empty length or tolerance takes the one at the top</span>}
+            </p>
+            <ul className="mt-1 max-h-[18vh] divide-y divide-line overflow-auto">
+              {picked.map((p) => (
+                <li key={p.materialNumber} className="flex flex-wrap items-center gap-2 py-1 text-[13px]" data-testid="techquote-chosen-cable">
+                  <span className="min-w-[200px] flex-1 truncate text-ink" title={p.description}>{p.materialNumber} · {p.description}</span>
+                  <input type="number" min={1} className="eq-input !h-8 w-28 tabular-nums" aria-label={`Length of ${p.materialNumber}`} placeholder={`${length} m`} value={p.length} onChange={(e) => changePicked(p.materialNumber, { length: e.target.value })} />
+                  <input type="number" min={0} max={100} className="eq-input !h-8 w-20 tabular-nums" aria-label={`Tolerance of ${p.materialNumber}`} placeholder={`${tolerance || '0'} %`} value={p.tolerance} onChange={(e) => changePicked(p.materialNumber, { tolerance: e.target.value })} />
+                  <button type="button" className="grid h-8 w-8 place-items-center rounded-field text-muted hover:bg-tint" aria-label={`Remove ${p.materialNumber}`} onClick={() => unchoose(p.materialNumber)} disabled={adding}>
+                    <X className="h-4 w-4" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <p className="m-0 mr-auto max-w-[360px] text-[13px] text-muted">
           Not in the Cable Master? Build it via parameters or upload its cable and BOM file.
           {adverseNotConnected && <span data-testid="techquote-adverse-note"> Adverse cable source is not connected yet.</span>}
@@ -216,9 +251,9 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
             inWindow && tab === 'all' ? 'max-sm:sticky max-sm:-bottom-5 max-sm:z-10 max-sm:-mx-[22px] max-sm:bg-white max-sm:px-[22px] max-sm:py-3' : 'max-sm:pt-3'
           }`}
         >
-          {tab === 'all' && picked && (
-            <button type="button" className="eq-btn inline-flex items-center gap-1" disabled={!lengthOk || adding} onClick={() => void addPicked()} data-testid="techquote-add-cable-confirm">
-              <Plus className="h-4 w-4" aria-hidden /> {adding ? 'Adding…' : 'Add cable'}
+          {tab === 'all' && (
+            <button type="button" className="eq-btn inline-flex items-center gap-1" disabled={!pickedOk || adding} onClick={() => void addPicked()} data-testid="techquote-add-cable-confirm">
+              <Plus className="h-4 w-4" aria-hidden /> {adding ? 'Adding…' : picked.length > 1 ? `Add ${picked.length} cables` : 'Add cable'}
             </button>
           )}
           <button type="button" className="eq-btn2 inline-flex items-center gap-1" onClick={() => setBuilderOpen(true)} disabled={adding}>
@@ -246,7 +281,7 @@ export const TechQuoteAddCable: React.FC<TechQuoteAddCableProps> = ({ token, inq
               onCancel={() => setBuilderOpen(false)}
               onSelectResolvedCable={(cable) => {
                 const hit = hitFromConfigurator(cable);
-                setPicked({ materialNumber: hit.materialNumber, description: hit.description || hit.materialNumber });
+                choose(hit.materialNumber, hit.description || hit.materialNumber);
                 setTab('all');
                 setBuilderOpen(false);
               }}

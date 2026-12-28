@@ -12,12 +12,13 @@ export interface CableMasterBrowserProps {
   token: string;
   /** The quotation, so the customer's own cables are listed too. */
   inquiryId?: string;
-  chosen: string | null;
-  onChoose: (cable: BrowseCable | null) => void;
+  /** The material numbers chosen so far; they stay chosen while the person filters and changes page. */
+  chosen: readonly string[];
+  onToggle: (cable: BrowseCable) => void;
 }
 
 /** Every Cable Master cable, a page at a time, with an optional filter (not a short search list). */
-export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, inquiryId, chosen, onChoose }) => {
+export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, inquiryId, chosen, onToggle }) => {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ total: number; cables: BrowseCable[] } | null>(null);
@@ -60,8 +61,8 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
         />
       </label>
       {error && <p className="text-[12px] text-red-700" role="alert">{error}</p>}
-      <div className="overflow-auto max-sm:-mx-4 sm:max-h-[420px]">
-        <table className={`eq-table w-full text-[13px] ${WINDOW_PHONE_LIST}`}>
+      <div className="overflow-auto max-sm:-mx-4 sm:max-h-[min(420px,38vh)]">
+        <table className={`eq-table w-full text-[13px] sm:[&_td]:!h-auto sm:[&_td]:!py-1 ${WINDOW_PHONE_LIST}`}>
           <thead>
             <tr>
               <th className="text-left">Material</th>
@@ -73,12 +74,12 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
           </thead>
           <tbody>
             {(data?.cables ?? []).map((c) => {
-              const isChosen = chosen === c.materialNumber;
+              const isChosen = chosen.includes(c.materialNumber);
               return (
                 <tr key={c.materialNumber} className={isChosen ? 'bg-brand-surface' : undefined} data-testid="cable-master-row">
                   <td className="font-bold text-ink">
                     <span className="flex items-center gap-3">
-                      <TechQuoteCableSection line={{ description: c.description, cores: null, conductorMaterial: null, voltage: null }} />
+                      <TechQuoteCableSection size={30} line={{ description: c.description, cores: null, conductorMaterial: null, voltage: null }} />
                       {c.materialNumber}
                     </span>
                   </td>
@@ -86,7 +87,7 @@ export const CableMasterBrowser: React.FC<CableMasterBrowserProps> = ({ token, i
                   <td data-label="Description" className="min-w-[200px]">{c.description}</td>
                   <td data-label="Construction" className="text-slate-600">{paramPairs(c.params).slice(0, 6).map(([k, v]) => `${k} ${v}`).join(' · ')}</td>
                   <td className="text-right max-sm:[&>button]:w-full max-sm:[&>button]:justify-center">
-                    <button type="button" className={isChosen ? 'eq-btn inline-flex items-center gap-1' : 'eq-btn2 !border-transparent !bg-tint'} aria-pressed={isChosen} onClick={() => onChoose(isChosen ? null : c)}>
+                    <button type="button" className={isChosen ? 'eq-btn inline-flex items-center gap-1' : 'eq-btn2 !border-transparent !bg-tint'} aria-pressed={isChosen} onClick={() => onToggle(c)}>
                       {isChosen && <Check className="h-4 w-4" aria-hidden />}
                       {isChosen ? 'Chosen' : 'Choose'}
                     </button>

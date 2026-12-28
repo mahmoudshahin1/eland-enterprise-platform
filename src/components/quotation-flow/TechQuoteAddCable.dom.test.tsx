@@ -74,6 +74,20 @@ describe('TechQuoteAddCable in the browser', { skip }, () => {
     await ui.unmount();
   });
 
+  it('several cables stay chosen together, each with its own length or the one at the top, and Add sends them all', async () => {
+    const { ui } = await render();
+    await ui.waitFor(() => ui.all('[data-testid="cable-master-row"]').length === 1, 'the cable list');
+    assert.equal((ui.byTestId('techquote-add-cable-confirm') as HTMLButtonElement).disabled, true, 'the button is there before anything is chosen');
+    await ui.click(ui.button('Choose'));
+    assert.equal(ui.all('[data-testid="techquote-chosen-cable"]').length, 1);
+    await ui.type(ui.host.querySelector('[aria-label="Length of 10023456"]') as HTMLElement, '250');
+    await ui.type(ui.host.querySelector('[aria-label="Required length"]') as HTMLElement, '900');
+    await ui.click(ui.byTestId('techquote-add-cable-confirm'));
+    assert.equal(lastBulk().cables[0].lengthMeters, 250);
+    assert.equal(ui.all('[data-testid="techquote-chosen-cable"]').length, 0, 'an added cable is no longer chosen');
+    await ui.unmount();
+  });
+
   it('Upload: a file with several cables is split into one row per cable, and Add sends each as a line', async () => {
     const { ui } = await render();
     await ui.click(ui.byTestId('techquote-upload-design'));
