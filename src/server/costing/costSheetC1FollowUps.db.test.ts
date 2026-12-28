@@ -1,8 +1,6 @@
 /**
  * C1 follow-ups, against the database:
- *  - a quotation made from the inquiry (createQuotationFromInquiry copies the line total, with freight) is priced on
- *    the manufacturing cost of the CostSheet run of the line's own calculation, like the V2 Price, with the freight that
- *    costing included added on top at cost (OneFlow gp = tp + ship);
+ *  - the old way to make an offer (createQuotationFromInquiry) is refused on a quotation of the Technical Office path;
  *  - an Eland (VIP) quotation costed with freight: price(manufacturing cost) + shipping, and the financial offer carries
  *    that freight exactly once, with the group's container study pinned at a real cost (decided from the costing the
  *    price used); the V2 Price the same, with the insurance part on the final price;
@@ -173,45 +171,23 @@ describe('C1 follow-ups: cost base from the inquiry, kept drum tick, Costing don
     await disconnectPrisma();
   });
 
-  it('a quotation made from the inquiry is priced on the run manufacturing cost, not on the copied line total', async () => {
+  it('the old way to make an offer is refused on a quotation of the Technical Office path, and nothing is written', async () => {
     const m = masters!;
     const prisma = getPrisma()!;
-    const { inquiryId, lineIds } = await quotationWithCosting(
+    const { inquiryId } = await quotationWithCosting(
       stamp,
       'FROMINQ',
       [{ materialNumber: m.material, drums: [{ drumCode: m.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
       { sales: people.sales, engineer: people.engineer }
     );
     await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing);
-    const line = await prisma.commercialInquiryLine.findUniqueOrThrow({ where: { id: lineIds[0] } });
-    const run = await prisma.costingRun.findUniqueOrThrow({ where: { id: line.costingRunId! } });
-    const manufacturing = Number(run.manufacturingCost);
-    assert.ok(manufacturing > Number(run.materialCost));
-
-    await createQuotationFromInquiry({ inquiryId }, people.sales);
-    const quotation = await prisma.commercialQuotation.findFirstOrThrow({ where: { inquiryId, isCurrent: true } });
-    const qLine = await prisma.commercialQuotationLine.findFirstOrThrow({ where: { quotationId: quotation.id } });
-    assert.equal(qLine.costingCalculationId, line.costingCalculationId, 'the quotation line carries the line calculation');
-    assert.equal(Number(qLine.materialCost), Number(line.materialCost), 'the line total is copied');
-    // The line total with freight (grandCost) is above the run: the old "same material cost" guard missed this line.
-    await prisma.commercialQuotationLine.update({ where: { id: qLine.id }, data: { materialCost: manufacturing + 125 } });
-
-    await priceQuotation(quotation.id, {}, people.sales);
-    const priced = await prisma.commercialQuotationLine.findUniqueOrThrow({ where: { id: qLine.id }, include: { pricingSnapshot: true } });
-    // The fixture's approved rule: 20 % gross margin for this customer and cable. Freight the costing included (none
-    // here unless a container study was pinned) goes on top at cost: price(manufacturing cost) + shipping.
-    const calc = await prisma.costingCalculation.findUniqueOrThrow({ where: { id: line.costingCalculationId! } });
-    const out = calc.outputSnapshot as { freightIncluded?: boolean; costSheet?: { result?: { shipping?: number } } } | null;
-    const shipping = out?.freightIncluded ? Number(out.costSheet?.result?.shipping ?? 0) : 0;
-    const expected = Math.round((manufacturing / 0.8) * 100) / 100 + Math.round(shipping * 100) / 100;
-    assert.ok(
-      Math.abs(Number(priced.pricingSnapshot!.finalSellingPrice) - expected) <= 0.01,
-      `${priced.pricingSnapshot!.finalSellingPrice} vs ${expected}`
-    );
-    // What the price carries is what is recorded: the shipping when the costing included freight, else nothing.
-    const recorded = recordedFreightAtCost(priced);
-    if (shipping > 0) assert.ok(recorded != null && Math.abs(recorded - shipping) <= 0.01, `recorded ${recorded} vs ${shipping}`);
-    else assert.equal(recorded, null);
+    // Its offer is made by Create draft, priced on the manufacturing cost (costSheetC1.db.test.ts).
+    await assert.rejects(createQuotationFromInquiry({ inquiryId }, people.sales), (e: Error & { code?: string }) => {
+      assert.equal(e.code, 'CONFIGURATION_REQUIRED');
+      assert.match(e.message, /A legacy quotation cannot be created from commercial fields alone/);
+      return true;
+    });
+    assert.equal(await prisma.commercialQuotation.count({ where: { inquiryId } }), 0);
   });
 
   it('an Eland (VIP) quotation costed with freight: price(manufacturing cost) + shipping, and the offer carries the freight once', async () => {
