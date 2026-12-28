@@ -9,6 +9,7 @@ import express from 'express';
 import { Prisma } from '@prisma/client';
 import * as XLSX from 'xlsx';
 import { disconnectPrisma, getPrisma } from '../db';
+import { deleteTestCables } from '../../testSupport/deleteTestCables';
 import { ensureIdentitySeed } from '../identityService';
 import { signTestToken, type RequestActor } from '../auth';
 import { runQuotationFlowAction } from '../quotationFlowService';
@@ -111,17 +112,7 @@ describe('R13-10A cable versions', { skip: !hasDb && 'DATABASE_URL not set' }, (
     await prisma.commercialQuotationLine.deleteMany({ where: { quotation: { inquiryId: { in: inquiryIds } } } }).catch(() => undefined);
     await prisma.commercialInquiryLine.deleteMany({ where: { inquiryId: { in: inquiryIds } } });
     await prisma.commercialInquiry.deleteMany({ where: { id: { in: inquiryIds } } });
-    await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { in: materials } } });
-    await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { in: materials } } });
-    // The guard keeps the BOM link of a cable version for good; this test's own throw-away cables are let go of here (isolated test database only).
-    await prisma.$executeRawUnsafe('ALTER TABLE "CableVersion" DISABLE TRIGGER "CableVersion_r13_guard_upd"');
-    try {
-      await prisma.cableVersion.updateMany({ where: { cableMaterialNumber: { in: materials } }, data: { bomVersionId: null } });
-    } finally {
-      await prisma.$executeRawUnsafe('ALTER TABLE "CableVersion" ENABLE TRIGGER "CableVersion_r13_guard_upd"');
-    }
-    await prisma.bomVersion.deleteMany({ where: { cableMaterialNumber: { in: materials } } });
-    await prisma.cableMaster.deleteMany({ where: { materialNumber: { in: materials } } });
+    await deleteTestCables(prisma, { in: materials });
     await cleanupCostableMasters(stamp, masters);
     await prisma.userSession.deleteMany({ where: { userId: { in: ids } } });
     await prisma.userRole.deleteMany({ where: { userId: { in: ids } } });

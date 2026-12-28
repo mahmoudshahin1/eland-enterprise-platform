@@ -4,6 +4,7 @@ import http from 'node:http';
 import express from 'express';
 import dotenv from 'dotenv';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
+import { deleteTestCables } from '../testSupport/deleteTestCables';
 import { costingAdminRouter } from './costingAdminRoutes';
 import { signTestToken } from './auth';
 import { executeCostingPreview } from './costingOrchestrationService';
@@ -130,11 +131,8 @@ describe('Increment 13 — BOM scrap per line', () => {
   after(async () => {
     const prisma = getPrisma();
     if (prisma) {
-      await prisma.governedBomLine.deleteMany({ where: { cableMaterialNumber: { startsWith: 'I13BS-CABLE' } } });
-      await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { startsWith: 'I13BS-CABLE' } } });
-      await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { startsWith: 'I13BS-CABLE' } } });
+      await deleteTestCables(prisma, { startsWith: 'I13BS-CABLE' });
       await prisma.rawMaterialPrice.deleteMany({ where: { rawMaterialCode: testRm } });
-      await prisma.cableMaster.deleteMany({ where: { materialNumber: { startsWith: 'I13BS-CABLE' } } });
       await prisma.rawMaterial.deleteMany({ where: { code: testRm } });
     }
     await new Promise<void>((resolve) => server.close(() => resolve()));

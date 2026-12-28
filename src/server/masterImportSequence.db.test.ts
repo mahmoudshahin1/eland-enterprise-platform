@@ -5,6 +5,7 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
+import { deleteTestCables } from '../testSupport/deleteTestCables';
 import { runMasterImportSequence, type MasterImportSequenceResult } from './masterImportSequence';
 import { BOM_IMPORT_CHUNK_SIZE } from './bomImportLines';
 import { CABLE_DERIVED_ENTITY_TYPE } from './cableDerivedFields';
@@ -81,11 +82,8 @@ describe('import:masters sequence: BOM over several chunks, then drums, and a cl
       await prisma.importBatch.deleteMany({ where: { recordLinks: { some: { OR: linkedEntity } } } }); // links cascade
       if (numbers.length) await prisma.importBatch.deleteMany({ where: { batchNumber: { in: numbers } } });
       await prisma.auditEvent.deleteMany({ where: { entityId: { in: [...numbers, ...orphanNumbers] } } }).catch(() => undefined);
-      await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { startsWith: stamp } } });
-      await prisma.bomDuplicateObservation.deleteMany({ where: { cableMaterialNumber: { startsWith: stamp } } });
-      await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { startsWith: stamp } } }).catch(() => undefined);
       await prisma.masterSourceAttribute.deleteMany({ where: { entityType: CABLE_DERIVED_ENTITY_TYPE, entityKey: { startsWith: stamp } } });
-      await prisma.cableMaster.deleteMany({ where: { materialNumber: { startsWith: stamp } } });
+      await deleteTestCables(prisma, { startsWith: stamp });
       await prisma.rawMaterialPrice.deleteMany({ where: { rawMaterialCode: { startsWith: stamp } } });
       await prisma.rawMaterial.deleteMany({ where: { code: { startsWith: stamp } } });
       await prisma.drumMaster.deleteMany({ where: { drumCode: { startsWith: stamp } } });

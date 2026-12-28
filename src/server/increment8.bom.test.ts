@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it, before, after } from 'node:test';
 import dotenv from 'dotenv';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
+import { deleteTestCables } from '../testSupport/deleteTestCables';
 import { createCable, evaluatePersistedCable } from './masterDataRepository';
 import {
   listBomConflictRegister,
@@ -38,9 +39,7 @@ describe('Increment 8 — BOM Governance & Material Consumption Review', { timeo
       () => prisma.auditEvent.deleteMany({ where: { entity: 'BomDuplicateObservation', entityId: { in: conflictIds } } }),
       () => prisma.governedBomLine.deleteMany({ where: { OR: [{ conflictId: { in: conflictIds } }, { cableMaterialNumber: { in: cables } }] } }),
       () => prisma.bomDuplicateObservation.deleteMany({ where: { conflictId: { in: conflictIds } } }),
-      () => prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: { in: cables } } }),
-      () => prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: { in: cables } } }),
-      () => prisma.cableMaster.deleteMany({ where: { materialNumber: { in: cables } } }),
+      () => deleteTestCables(prisma, { in: cables }),
       () => prisma.rawMaterialPrice.deleteMany({ where: { rawMaterialCode: testRm } }),
       () => prisma.rawMaterial.deleteMany({ where: { code: { in: [fixtureRm, testRm] } } }),
     ];
