@@ -45,7 +45,8 @@ describe('C1 review: drum standard length, end caps, cost base on every price pa
     people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
     masters = await seedCostableMasters(stamp);
     const prisma = getPrisma()!;
-    // A cable whose BOM has a sheath written "KG / KM" and an end cap in pieces with no raw material record.
+    // A cable whose BOM has a sheath written "KG / KM" and an end cap in pieces, with no price (the database wants a record for every BOM code).
+    await prisma.rawMaterial.create({ data: { code: endCap, description: `End cap ${stamp}`, uom: 'pcs', sourceBatch: stamp } });
     const base = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: masters.material } });
     const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = base as typeof base & { createdAt: Date; updatedAt: Date };
     await prisma.cableMaster.create({ data: { ...(copy as object), materialNumber: capCable, itemCode: capCable, customerCode: `CC-${capCable}` } as never });
@@ -66,6 +67,7 @@ describe('C1 review: drum standard length, end caps, cost base on every price pa
     await prisma.cableEngineeringMapping.deleteMany({ where: { materialNumber: capCable } });
     await prisma.cableBomLine.deleteMany({ where: { cableMaterialNumber: capCable } });
     await prisma.cableMaster.deleteMany({ where: { materialNumber: capCable } });
+    await prisma.rawMaterial.deleteMany({ where: { code: endCap } });
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
     await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
@@ -164,7 +166,7 @@ describe('C1 review: drum standard length, end caps, cost base on every price pa
     );
   });
 
-  it('an end cap with no raw material record is left out (not blocked); a BOM unit "KG / KM" is costed as kg', async () => {
+  it('an end cap is left out without an alarm, although it has no price and no kg; a BOM unit "KG / KM" is costed as kg', async () => {
     const m = masters!;
     const { inquiryId } = await quotationWithCosting(
       stamp,
@@ -176,6 +178,7 @@ describe('C1 review: drum standard length, end caps, cost base on every price pa
     assert.equal(preview.lines[0].blocker, null, preview.lines[0].blocker ?? '');
     const codes = (preview.lines[0].bom ?? []).map((b) => b.materialCode).sort();
     assert.deepEqual(codes, [`RM-INS-${up}`, `RM-SH-${up}`]);
+    assert.ok(!(preview.lines[0].warnings ?? []).some((w) => w.includes(endCap)), JSON.stringify(preview.lines[0].warnings));
     assert.equal(preview.costingDoneWouldPass, true);
   });
 
