@@ -130,6 +130,13 @@ describe('Reading a workbook somebody sent', () => {
     assert.throws(() => readUploadedWorkbook(workbookBytes([['a', 'b'], [1, 2]]), { type: 'buffer' }, undefined, left), /too wide/);
   });
 
+  it('a column width with a fraction, as Excel and the own template write it, is read', () => {
+    const edited = (cols: string) => workbookBytes([['Cable', 'Km']], (path, text) => (/sheet1/.test(path) ? text.replace('<sheetData>', `<cols>${cols}</cols><sheetData>`) : text));
+    assert.equal(refusal(edited('<col min="1" max="1" width="9.140625" customWidth="1"/><col min="2" max="2" width="20.7109375" customWidth="1"/>')), null);
+    // A whole number that large is still refused.
+    assert.equal(refusal(edited('<col min="1" max="20000000" width="9.140625"/>')), 'UNSAFE_WORKBOOK');
+  });
+
   it('a sheet with a stray cell in the last column is refused with its place, not walked cell by cell', () => {
     const stray = (cell: string, ref: string) => workbookBytes([['Cable', 'Km'], ['NYY 4x70', 2]], (path, text) =>
       /sheet1/.test(path) ? text.replace(/<dimension[^>]*>/, `<dimension ref="${ref}"/>`).replace('</sheetData>', `<row r="${cell.replace(/\D/g, '')}"><c r="${cell}"><v>1</v></c></row></sheetData>`) : text);

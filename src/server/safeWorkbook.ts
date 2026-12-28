@@ -111,7 +111,7 @@ function refuseSlowText(part: Buffer): void {
   // How far something reaches: columns, repeats, spans. Larger than a sheet is never meant.
   for (const [mark, most] of [['<col ', MAX_COLUMNS], ['ss:Span=', MAX_ROWS], ['ss:Index=', MAX_ROWS], ['ss:Merge', MAX_ROWS], ['colspan=', MAX_COLUMNS], ['rowspan=', MAX_ROWS]] as const) {
     for (let at = part.indexOf(mark); at >= 0; at = part.indexOf(mark, at + mark.length)) {
-      const numbers = part.toString('latin1', at, Math.min(part.length, at + 200)).split('>')[0].match(/\d{5,}(?=["'\s])/g) ?? [];
+      const numbers = part.toString('latin1', at, Math.min(part.length, at + 200)).split('>')[0].match(/(?<![\d.])\d{5,}(?=["'\s])/g) ?? [];
       if (numbers.some((n) => Number(n) > most)) throw refuse();
     }
   }
