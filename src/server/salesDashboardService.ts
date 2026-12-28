@@ -65,10 +65,17 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
   const [perGroup, sentMonth, sends, completed, oldest, leaders, perRep] = await Promise.all([
     Promise.all(SALES_WHERE_NOW.map((w) => prisma.commercialInquiry.groupBy({ by: ['marketRegion'], where: listWhere({ whereNow: w }), _count: { _all: true } }))),
     prisma.commercialInquiry.count({ where: listWhere({ sentFrom: monthStartYmd }) }),
-    prisma.quotationFlowEvent.findMany({
-      where: { createdAt: { gte: trendStart }, action: 'send_to_technical_office', ...(team ? {} : { actorUserId: who.id }) },
-      select: { inquiryId: true, createdAt: true },
-    }),
+    prisma.quotationFlowEvent
+      .findMany({
+        where: { createdAt: { gte: trendStart }, action: 'send_to_technical_office', ...(team ? {} : { actorUserId: who.id }) },
+        select: { inquiryId: true, createdAt: true },
+      })
+      // A step carries no region: a regional manager's chart keeps the sends of the quotations in their regions.
+      .then(async (rows) => {
+        if (!team || isHeadOfSales) return rows;
+        const ours = new Set((await prisma.commercialInquiry.findMany({ where: { AND: [{ id: { in: rows.map((r) => r.inquiryId) } }, regionFilter] }, select: { id: true } })).map((r) => r.id));
+        return rows.filter((r) => ours.has(r.inquiryId));
+      }),
     prisma.quotationFlow.findMany({
       where: { ...flowOwner, lastAction: 'costing_complete', lastActionAt: { gte: new Date(now.getTime() - TURNAROUND_DAYS * 86_400_000) } },
       orderBy: { lastActionAt: 'desc' },
@@ -188,7 +195,8 @@ export async function getSalesDashboard(actor: RequestActor, now = new Date()) {
       drafts: byWhereNow.DRAFT,
       waitingOnSales: byWhereNow.RETURNED,
       /** R13-4: priced drafts with an approval-required pricing alarm that this manager may approve and has not (the "Waiting for my approval" chip; the list is counter=approval). */
-      waitingForMyApproval: team ? (await approvalWaitingInquiryIds(actor)).length : 0,
+      // The list applies the manager's regions, so the number does too (their own quotation of another region is not in it).
+      waitingForMyApproval: team ? await prisma.commercialInquiry.count({ where: { AND: [{ id: { in: await approvalWaitingInquiryIds(actor) } }, ...(isHeadOfSales ? [] : [regionFilter])] } }) : 0,
       priced: byWhereNow.PRICED,
       pricedLate,
       atTechnicalOffice: byWhereNow.TECHNICAL_OFFICE,

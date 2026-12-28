@@ -40,6 +40,7 @@ import {
   requireActor,
 } from './quotationFlowService';
 import { LATE_MIN_WALL_MS, technicalOfficeCounters } from './quotationLate/lateReader';
+import { officeRegionScope } from './technicalOfficeRegion';
 
 export type FollowUpScope = 'engineer' | 'team' | 'office';
 /** Most finishing steps read for one page (the office finishes about 120 a day). */
@@ -193,8 +194,11 @@ export async function getTechnicalOfficeFollowUp(request: FollowUpRequest, actor
   const scope = target.scope;
   const id = scope === 'office' ? '' : target.id;
   if (now) return buildFollowUp(scope, id, actor, now, team);
+  const region = await officeRegionScope(requireActor(actor));
   const at = Date.now();
-  const key = team ? `${followUpCacheKey(scope, id)}:of:${team.key}` : followUpCacheKey(scope, id);
+  // A page built for a regional reader is not the whole office's: it is kept under their own key.
+  const page = region.limited ? `${followUpCacheKey(scope, id)}:in:${region.key}` : followUpCacheKey(scope, id);
+  const key = team ? `${page}:of:${team.key}` : page;
   const hit = followUpCache.get(key);
   if (hit && at - hit.at < FOLLOW_UP_CACHE_MS) return hit.value;
   const value = buildFollowUp(scope, id, actor, new Date(at), team);
@@ -226,10 +230,12 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
   const windowStart = new Date(Math.min(monthStart.getTime(), startOfYmd(trendDays[0]).getTime()));
   const actorFilter = scope === 'office' ? {} : { actorUserId: { in: [...peopleIds] } };
 
+  const office = await officeRegionScope(requireActor(actor));
+
   // --- Now: work held by these people, the box (of the team's region), and VIP requests.
-  const [held, box, finishSteps, vipOpen, vipHeld] = await Promise.all([
+  const [held, box, allFinishSteps, vipOpen, vipHeld] = await Promise.all([
     prisma.quotationFlow.findMany({
-      where: { inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES }, holderUserId: scope === 'office' ? { not: null } : { in: [...peopleIds] } },
+      where: { AND: [office.flow], inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES }, holderUserId: scope === 'office' ? { not: null } : { in: [...peopleIds] } },
       select: {
         id: true,
         inquiryId: true,
@@ -243,7 +249,7 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
     }),
     scope === 'engineer'
       ? Promise.resolve(0)
-      : prisma.quotationFlow.count({ where: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: { ...LIVE_INQUIRY, ...(region ? { marketRegion: region } : {}) } } }),
+      : prisma.quotationFlow.count({ where: { AND: [office.flow], stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: { ...LIVE_INQUIRY, ...(region ? { marketRegion: region } : {}) } } }),
     prisma.quotationFlowEvent.findMany({
       where: { createdAt: { gte: windowStart }, action: { in: [...FINISH_ACTIONS] }, ...actorFilter },
       orderBy: { createdAt: 'desc' },
@@ -261,7 +267,8 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
       select: { id: true, inquiryId: true },
     }),
   ]);
-  const limited = finishSteps.length > FINISH_LIMIT;
+  const limited = allFinishSteps.length > FINISH_LIMIT;
+  const finishSteps = await office.keep(allFinishSteps);
   const counters = await technicalOfficeCounters(held, now);
   // R13 step 6L (LR11): on the office page a late quotation nobody has yet (still in the box) counts under Late, once, so
   // this page, the overview card and the Incoming "Late" list give one number. The box card stays the whole box.
@@ -269,6 +276,7 @@ async function buildFollowUp(scope: FollowUpScope, id: string, actor: RequestAct
     scope === 'office'
       ? await prisma.quotationFlow.findMany({
           where: {
+            AND: [office.flow],
             inquiry: LIVE_INQUIRY,
             stage: 'TECHNICAL_OFFICE',
             toStatus: 'IN_BOX',

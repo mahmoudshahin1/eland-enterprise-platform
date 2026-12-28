@@ -15,6 +15,13 @@ import { recipientsFor } from './quotationFlowNotifications';
 import { peopleOfOtherRegions } from './regionalMail';
 import { maySalesUseInquiry } from './salesRecordScope';
 import type { RequestActor } from './auth';
+import { getOfficeEngineerFigures, getOfficeManagerFigures, resetOfficeDashboardCache } from './dashboardStates/officeDashboardService';
+import { resetTechnicalOfficeDashboardCache } from './quotationFlowService';
+import { getSalesDashboard } from './salesDashboardService';
+import { getTechnicalOfficeAssignSummary } from './technicalOfficeAssignService';
+import { getTechnicalOfficeFollowUp } from './technicalOfficeFollowUpService';
+import { getTechnicalOfficeManagerInsights, resetTechnicalOfficeInsightsCache } from './technicalOfficeInsightsService';
+import { getTechnicalOfficeManagerOverview } from './technicalOfficeManagerOverviewService';
 
 dotenv.config();
 const hasDb = Boolean(process.env.DATABASE_URL);
@@ -111,6 +118,69 @@ describe('regions: who opens a quotation and who is mailed about it', { skip: !h
     assert.equal(await opens('salesRepLocal', 'none', 'write'), true);
     assert.equal(await opens('salesHeadEurope', 'europe', 'write'), true);
     assert.equal(await opens('salesHeadEurope', 'local'), false);
+  });
+
+  it("the home figures of a regional Technical Office manager, engineer and Sales manager count their own regions only", async () => {
+    const prisma = getPrisma()!;
+    const figures = async (who: string) => {
+      resetOfficeDashboardCache();
+      resetTechnicalOfficeDashboardCache();
+      resetTechnicalOfficeInsightsCache();
+      const actorOf = actor(who);
+      const now = new Date();
+      const own = await getOfficeManagerFigures({ period: 'week' }, actorOf, now);
+      const overview = await getTechnicalOfficeManagerOverview({ period: 'week' }, actorOf, now);
+      const insights = await getTechnicalOfficeManagerInsights(actorOf, now);
+      const assign = await getTechnicalOfficeAssignSummary(actorOf);
+      const follow = await getTechnicalOfficeFollowUp({ scope: 'office' }, actorOf, now);
+      return {
+        withTheOffice: own.withTheOffice,
+        atProcurement: own.left.atProcurement,
+        released: own.left.released,
+        cameToday: own.office.came,
+        overviewLocal: overview.regions.rows.find((r) => r.region === 'LOCAL')!.openNow,
+        overviewEurope: overview.regions.rows.find((r) => r.region === 'EXPORT_EUROPE')!.openNow,
+        waitingSinceYesterday: insights.attention.find((a) => a.key === 'waitingBox')?.count ?? 0,
+        bottleneck: insights.bottleneck.departments.find((d) => d.department === 'TECHNICAL_OFFICE')!.waitingNow,
+        releasedWeek: assign.cards.released_week.sales,
+        followBox: follow.now.inBox,
+      };
+    };
+    const engineerBox = async () => (await getOfficeEngineerFigures(actor('toEngineerEurope'), new Date())).inBox;
+    const salesFigures = async () => {
+      const d = await getSalesDashboard(actor('salesManagerLocal'));
+      return d.trend.reduce((n, x) => n + x.total, 0);
+    };
+    const before = { local: await figures('toManagerLocal'), all: await figures('toManagerAll'), box: await engineerBox(), sends: await salesFigures() };
+
+    const yesterday = new Date(Date.now() - 2 * 86_400_000);
+    const add = async (key: string, marketRegion: 'LOCAL' | 'EXPORT_EUROPE', stage: 'TECHNICAL_OFFICE' | 'PROCUREMENT' | 'COSTING', released = false) => {
+      const row = await prisma.commercialInquiry.create({ data: { inquiryNumber: `${stamp}-fig-${key}`, customerId: stamp, customerName: stamp, status: 'DRAFT', currency: 'USD', marketRegion, commercialMetadata: {} } as never });
+      const flow = await prisma.quotationFlow.create({ data: { inquiryId: row.id, stage, toStatus: released ? 'RELEASED' : stage === 'TECHNICAL_OFFICE' ? 'IN_BOX' : 'IN_PROGRESS', sentToTechnicalOfficeAt: yesterday, stageEnteredAt: yesterday } });
+      const step = (action: string) => prisma.quotationFlowEvent.create({ data: { flowId: flow.id, inquiryId: row.id, action, department: 'TECHNICAL_OFFICE', toStage: stage, toStatus: 'IN_BOX' } });
+      await step('send_to_technical_office');
+      if (released) await step('release');
+    };
+    for (const [prefix, region] of [['l', 'LOCAL'], ['e', 'EXPORT_EUROPE']] as const) {
+      await add(`${prefix}box`, region, 'TECHNICAL_OFFICE');
+      await add(`${prefix}proc`, region, 'PROCUREMENT');
+      await add(`${prefix}done`, region, 'COSTING', true);
+    }
+
+    const after = { local: await figures('toManagerLocal'), all: await figures('toManagerAll'), box: await engineerBox(), sends: await salesFigures() };
+    const added = (who: 'local' | 'all', key: keyof typeof before.local) => after[who][key] - before[who][key];
+    for (const key of ['withTheOffice', 'atProcurement', 'released', 'waitingSinceYesterday', 'bottleneck', 'releasedWeek', 'followBox'] as const) {
+      assert.equal(added('local', key), 1, `${key}: the Local one only`);
+      assert.equal(added('all', key), 2, `${key}: the whole office still counts both`);
+    }
+    assert.equal(added('local', 'cameToday'), 3, 'arrivals today: the three Local ones');
+    assert.equal(added('all', 'cameToday'), 6);
+    assert.ok(added('local', 'overviewLocal') > 0 && added('local', 'overviewLocal') === added('all', 'overviewLocal'));
+    assert.equal(added('local', 'overviewEurope'), 0, 'the overview shows a regional manager nothing of another region');
+    assert.ok(added('all', 'overviewEurope') > 0);
+    assert.equal(after.box - before.box, 1, 'the Europe engineer: the Europe box only');
+    assert.equal(after.sends - before.sends, 3, 'the Local Sales manager: the Local sends only');
+    await prisma.commercialInquiry.deleteMany({ where: { inquiryNumber: { startsWith: `${stamp}-fig-` } } });
   });
 
   it('a step for a manager is mailed to the section head too, and only inside the region', async () => {

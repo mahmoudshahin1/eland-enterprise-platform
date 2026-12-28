@@ -14,6 +14,7 @@ import {
 import { todayForecast, DAY_MS, cairoYmd } from '../domain/technicalOfficeMetrics';
 import type { AssignView } from '../domain/technicalOfficeAssign';
 import { LIVE_INQUIRY, QuotationFlowError, cairoStartOfToday, prismaOrThrow, getTechnicalOfficeManagerDashboard, requireActor } from './quotationFlowService';
+import { officeRegionScope, type OfficeRegionScope } from './technicalOfficeRegion';
 import { countCablesToDecide } from './cableLibrary/quotationCablesWaiting';
 import { readVipAssignRows } from './technicalOfficeAssignService';
 
@@ -36,10 +37,11 @@ export interface AttentionItem {
 const BOTTLENECK_DAYS = 30;
 const BOTTLENECK_LIMIT = 1500;
 const BOTTLENECK_CACHE_MS = 60_000;
-let bottleneckCache: { at: number; value: Awaited<ReturnType<typeof buildBottleneck>> } | null = null;
+// One answer per reader's regions.
+const bottleneckCache = new Map<string, { at: number; value: Awaited<ReturnType<typeof buildBottleneck>> }>();
 
 export function resetTechnicalOfficeInsightsCache() {
-  bottleneckCache = null;
+  bottleneckCache.clear();
 }
 
 const DEPARTMENTS: CounterDepartment[] = ['SALES', 'TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING'];
@@ -57,12 +59,13 @@ function departmentOfStage(stage: string, toStatus: string): CounterDepartment |
  * arrived), and over the quotations Costing finished in the last 30 days, the average working days each
  * spent in that department, from the step timestamps.
  */
-async function buildBottleneck(now: Date) {
+async function buildBottleneck(now: Date, region: OfficeRegionScope) {
   const prisma = prismaOrThrow();
   const since = new Date(now.getTime() - BOTTLENECK_DAYS * DAY_MS);
-  const [openRows, completed] = await Promise.all([
+  const [openRows, allCompleted] = await Promise.all([
     prisma.quotationFlow.findMany({
       where: {
+        AND: [region.flow],
         inquiry: LIVE_INQUIRY,
         OR: [{ stage: { in: ['TECHNICAL_OFFICE', 'PROCUREMENT', 'COSTING', 'COSTING_QUESTION'] } }, { stage: 'SALES', toStatus: 'RETURNED_TO_SALES' }],
       },
@@ -75,6 +78,7 @@ async function buildBottleneck(now: Date) {
       select: { inquiryId: true, inquiryGroupKey: true },
     }),
   ]);
+  const completed = await region.keep(allCompleted);
   const keys = [...new Set(completed.map((c) => c.inquiryGroupKey).filter((v): v is string => Boolean(v)))];
   const lone = [...new Set(completed.filter((c) => !c.inquiryGroupKey).map((c) => c.inquiryId))];
   const select = { inquiryId: true, inquiryGroupKey: true, action: true, toStage: true, toStatus: true, createdAt: true } as const;
@@ -136,10 +140,11 @@ export function slowestDepartment(rows: Array<{ department: CounterDepartment; a
   return top?.department ?? null;
 }
 
-async function bottleneck(now: Date) {
-  if (bottleneckCache && now.getTime() - bottleneckCache.at < BOTTLENECK_CACHE_MS) return bottleneckCache.value;
-  const value = await buildBottleneck(now);
-  bottleneckCache = { at: now.getTime(), value };
+async function bottleneck(now: Date, region: OfficeRegionScope) {
+  const hit = bottleneckCache.get(region.key);
+  if (hit && now.getTime() - hit.at < BOTTLENECK_CACHE_MS) return hit.value;
+  const value = await buildBottleneck(now, region);
+  bottleneckCache.set(region.key, { at: now.getTime(), value });
   return value;
 }
 
@@ -148,14 +153,15 @@ export async function getTechnicalOfficeManagerInsights(actor: RequestActor, now
   const who = requireActor(actor);
   if (!who.roles.technicalOfficeManager) throw new QuotationFlowError('Only the Technical Office manager sees this dashboard.', 'FORBIDDEN');
   const prisma = prismaOrThrow();
+  const region = await officeRegionScope(who);
   const [cablesWaiting, dashboard, vip, waitingSinceYesterday, neck] = await Promise.all([
     countCablesToDecide(actor),
     getTechnicalOfficeManagerDashboard(actor),
     readVipAssignRows(now),
     prisma.quotationFlow.count({
-      where: { stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: LIVE_INQUIRY, sentToTechnicalOfficeAt: { lt: cairoStartOfToday(now) } },
+      where: { AND: [region.flow], stage: 'TECHNICAL_OFFICE', toStatus: 'IN_BOX', inquiry: LIVE_INQUIRY, sentToTechnicalOfficeAt: { lt: cairoStartOfToday(now) } },
     }),
-    bottleneck(now),
+    bottleneck(now, region),
   ]);
   const vipOpen = vip.filter((r) => r.status !== 'done');
   const vipCounts = {

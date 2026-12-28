@@ -44,6 +44,7 @@ import {
   technicalOfficeListWindow,
   type FlowListFilter,
 } from './quotationFlowService';
+import { officeRegionScope, type OfficeRegionScope } from './technicalOfficeRegion';
 
 const DEFAULT_PAGE_SIZE = 25;
 const MAX_PAGE_SIZE = 100;
@@ -272,9 +273,9 @@ function vipFilterOf(filter: FlowListFilter): AssignListFilter {
 }
 
 /** Versions released since `since` (each version once), as the done_since list picks them. */
-async function releasedVersionsSince(since: Date): Promise<number> {
+async function releasedVersionsSince(since: Date, region: OfficeRegionScope): Promise<number> {
   const rows = await prismaOrThrow().quotationFlowEvent.findMany({ where: { createdAt: { gte: since }, action: 'release' }, distinct: ['inquiryId'], select: { inquiryId: true } });
-  return rows.length;
+  return (await region.keep(rows)).length;
 }
 
 /** The Assign screen list: one page of Sales quotations and VIP requests together. */
@@ -341,14 +342,15 @@ export async function getTechnicalOfficeAssignSummary(actor: RequestActor) {
   const now = new Date();
   const weekStart = doneSinceOf('released_week', now);
   const monthStart = doneSinceOf('released_month', now);
+  const region = await officeRegionScope(who);
   const [dashboard, vipOpen, vipToday, vipWeek, vipMonth, releasedWeek, releasedMonth, vipByEngineer] = await Promise.all([
     getTechnicalOfficeManagerDashboard(actor),
     readVipOpenRows(now),
     countVipDoneRows(cairoStartOfToday(now)),
     countVipDoneRows(weekStart),
     countVipDoneRows(monthStart),
-    releasedVersionsSince(weekStart),
-    releasedVersionsSince(monthStart),
+    releasedVersionsSince(weekStart, region),
+    releasedVersionsSince(monthStart, region),
     prisma.technicalOfficeRequest.groupBy({
       by: ['assignedToUserId'],
       where: { customCableState: { in: [...VIP_TO_STATES] }, cancelledAt: null, assignedToUserId: { not: null } },

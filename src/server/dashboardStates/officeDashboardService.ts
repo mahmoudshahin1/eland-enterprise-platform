@@ -20,6 +20,7 @@ import {
 } from '../../domain/dashboardStates';
 import { QuotationFlowError, cairoDayStart, listTechnicalOfficeEngineers, prismaOrThrow, requireActor, userNames } from '../quotationFlowService';
 import { finishedInquiryIds, officeScopeKey, periodStartYmd, readOfficeWork, returnRequestIds, type OfficeReader, type OfficeWork } from './officeWork';
+import { officeRegionScope } from '../technicalOfficeRegion';
 
 /** Quotations shown under each group and each day; the rest are behind "Show all". */
 const SHOWN = 4;
@@ -81,18 +82,21 @@ async function buildManager(who: OfficeReader, actor: RequestActor, period: Stat
   const today = sinceOf('today', now);
   const days = lastWorkingDays(now, MOVES_DAYS);
   const movesFrom = cairoDayStart(days[0]) ?? today;
-  const [work, engineers, returnIds, released, returned, atProcurement, moves] = await Promise.all([
+  const region = await officeRegionScope(who);
+  const [work, engineers, returnIds, released, returned, atProcurement, allMoves] = await Promise.all([
     readOfficeWork(who, now),
     listTechnicalOfficeEngineers(actor),
     returnRequestIds(who),
     finishedInquiryIds(who, 'released', sinceOf(period, now)),
     finishedInquiryIds(who, 'returned', sinceOf(period, now)),
-    prisma.quotationFlow.count({ where: { stage: 'PROCUREMENT', inquiry: { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } } } }),
+    prisma.quotationFlow.count({ where: { AND: [region.flow], stage: 'PROCUREMENT', inquiry: { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } } } }),
     prisma.quotationFlowEvent.findMany({
       where: { createdAt: { gte: movesFrom, lte: now } },
       select: { inquiryId: true, action: true, fromStage: true, toStage: true, actorUserId: true, targetUserId: true, createdAt: true },
     }) as Promise<OfficeMove[]>,
   ]);
+
+  const moves = await region.keep(allMoves);
 
   // Who holds, now, the quotations that came today (they may be at Procurement: still that engineer's).
   const todaysMoves = moves.filter((m) => m.createdAt >= today);
@@ -151,7 +155,7 @@ export async function getOfficeManagerFigures(request: { period?: unknown }, act
   const now = new Date();
   const newest = await prismaOrThrow().quotationFlow.aggregate({ _max: { updatedAt: true }, _count: { _all: true } });
   const signature = `${cairoYmd(now)}:${newest._max.updatedAt?.getTime() ?? 0}:${newest._count._all}`;
-  const key = `${officeScopeKey(who)}:${period}`;
+  const key = `${officeScopeKey(who)}:${(await officeRegionScope(who)).key}:${period}`;
   const hit = cache.get(key);
   if (hit && hit.signature === signature && now.getTime() - hit.at < CACHE_MS) return hit.value;
   const value = await buildManager(who, actor, period, now);

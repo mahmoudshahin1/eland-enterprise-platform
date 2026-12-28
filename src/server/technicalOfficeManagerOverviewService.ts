@@ -25,11 +25,12 @@ import {
 } from './quotationFlowService';
 import { technicalOfficeCounters } from './quotationLate/lateReader';
 import { stepsOfQuotations } from './technicalOfficeFollowUpService';
+import { officeRegionScope } from './technicalOfficeRegion';
 
 /** Most finishing steps read for one page (the office finishes about 120 a day). */
 const FINISH_LIMIT = 6000;
 const CACHE_MS = 30_000;
-const cache = new Map<OverviewPeriod, { at: number; value: Promise<ManagerOverview> }>();
+const cache = new Map<string, { at: number; value: Promise<ManagerOverview> }>();
 
 export type ManagerOverview = Awaited<ReturnType<typeof buildOverview>>;
 
@@ -43,12 +44,14 @@ export async function getTechnicalOfficeManagerOverview(request: { period?: unkn
   const period: OverviewPeriod = isOverviewPeriod(request.period) ? request.period : 'week';
   if (now) return buildOverview(period, actor, now);
   const at = Date.now();
-  const hit = cache.get(period);
+  // A regional manager and the manager of the whole office never share a kept answer.
+  const key = `${period}:${(await officeRegionScope(who)).key}`;
+  const hit = cache.get(key);
   if (hit && at - hit.at < CACHE_MS) return hit.value;
   const value = buildOverview(period, actor, new Date(at));
-  cache.set(period, { at, value });
+  cache.set(key, { at, value });
   value.catch(() => {
-    if (cache.get(period)?.value === value) cache.delete(period);
+    if (cache.get(key)?.value === value) cache.delete(key);
   });
   return value;
 }
@@ -63,11 +66,12 @@ async function buildOverview(period: OverviewPeriod, actor: RequestActor, now: D
   const since = startOf(startYmd);
   const inPeriod = { gte: since, lte: now };
 
-  const [engineers, sends, open, finishSteps, vipOpen] = await Promise.all([
+  const region = await officeRegionScope(requireActor(actor));
+  const [engineers, allSends, open, allFinishSteps, vipOpen] = await Promise.all([
     listTechnicalOfficeEngineers(actor),
     prisma.quotationFlowEvent.findMany({ where: { createdAt: inPeriod, action: 'send_to_technical_office' }, select: { inquiryId: true } }),
     prisma.quotationFlow.findMany({
-      where: { inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES } },
+      where: { AND: [region.flow], inquiry: LIVE_INQUIRY, stage: { in: OPEN_STAGES } },
       select: {
         ...ROUND_REF_SELECT,
         holderUserId: true,
@@ -89,6 +93,8 @@ async function buildOverview(period: OverviewPeriod, actor: RequestActor, now: D
       _count: { _all: true },
     }),
   ]);
+
+  const [sends, finishSteps] = await Promise.all([region.keep(allSends), region.keep(allFinishSteps)]);
 
   // Finished rounds of the period, from the whole history of those quotations (a round may start earlier).
   const steps = await stepsOfQuotations(finishSteps.slice(0, FINISH_LIMIT));
@@ -120,7 +126,7 @@ async function buildOverview(period: OverviewPeriod, actor: RequestActor, now: D
     generatedAt: now.toISOString(),
     period,
     periodStart: startYmd,
-    limited: finishSteps.length > FINISH_LIMIT,
+    limited: allFinishSteps.length > FINISH_LIMIT,
     regions: regionProgress({
       arrivals: sends.map((s) => ({ region: regionOf(s.inquiryId) })),
       open: open.map((r) => ({ region: (r.inquiry.marketRegion as QuotationMarketRegion | null) ?? null, inBox: r.stage === 'TECHNICAL_OFFICE' && r.toStatus === 'IN_BOX' })),

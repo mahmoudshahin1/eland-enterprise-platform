@@ -11,6 +11,7 @@ import { readLateStates } from '../quotationLate/lateReader';
 import { TECHNICAL_OFFICE_DUE_WORKING_DAYS, workingMsBetween, type FlowActorRoles } from '../../domain/quotationFlow';
 import { cairoMonthStartYmd, cairoWeekStartYmd, cairoYmd } from '../../domain/technicalOfficeMetrics';
 import { OFFICE_FINISHED_LISTS, inOfficeList, isOnHold, officeListKeyOf, statePeriodOf, type OfficeListKey, type OfficeWorkFacts, type StatePeriod } from '../../domain/dashboardStates';
+import { officeRegionScope } from '../technicalOfficeRegion';
 
 export interface OfficeReader {
   id: string;
@@ -59,7 +60,8 @@ async function holdStartedAt(inquiryIds: string[]): Promise<Map<string, Date>> {
 }
 
 export async function readOfficeWork(who: OfficeReader, now: Date): Promise<OfficeWork[]> {
-  const rows = await database().quotationFlow.findMany({ where: officeOpenWhere(who), orderBy: [{ stageEnteredAt: 'asc' }, { id: 'asc' }], select: WORK_SELECT });
+  const { flow: ours } = await officeRegionScope(who);
+  const rows = await database().quotationFlow.findMany({ where: { AND: [officeOpenWhere(who), ours] }, orderBy: [{ stageEnteredAt: 'asc' }, { id: 'asc' }], select: WORK_SELECT });
   const [states, holds] = await Promise.all([
     readLateStates(rows.map((r) => ({ inquiryId: r.inquiryId, inquiryGroupKey: r.inquiryGroupKey, createdAt: r.inquiry.createdAt, issued: r.inquiry.status === 'QUOTED' })), now),
     holdStartedAt(rows.filter(isOnHold).map((r) => r.inquiryId)),
@@ -97,15 +99,16 @@ export async function finishedInquiryIds(who: OfficeReader, list: OfficeListKey,
     distinct: ['inquiryId'],
     select: { inquiryId: true },
   });
-  return rows.map((r) => r.inquiryId);
+  return (await (await officeRegionScope(who)).keep(rows)).map((r) => r.inquiryId);
 }
 
 /** The quotations of the reader's scope with an open request to the office to send them back. */
 export async function returnRequestIds(who: OfficeReader): Promise<string[]> {
   const asked = await counterInquiryIds('returnRequests', 'TECHNICAL_OFFICE');
   if (!asked.length) return [];
+  const { flow: ours } = await officeRegionScope(who);
   const rows = await database().quotationFlow.findMany({
-    where: { inquiryId: { in: asked }, inquiry: { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } }, stage: { in: ['TECHNICAL_OFFICE', 'PROCUREMENT'] }, ...(who.roles.technicalOfficeManager ? {} : { holderUserId: who.id }) },
+    where: { AND: [ours], inquiryId: { in: asked }, inquiry: { isCurrent: true, status: { notIn: ['CANCELLED', 'CLOSED'] } }, stage: { in: ['TECHNICAL_OFFICE', 'PROCUREMENT'] }, ...(who.roles.technicalOfficeManager ? {} : { holderUserId: who.id }) },
     select: { inquiryId: true },
   });
   return rows.map((r) => r.inquiryId);

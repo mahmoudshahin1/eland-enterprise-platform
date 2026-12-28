@@ -27,6 +27,37 @@ export async function technicalOfficeRegionsOf(userId: string): Promise<Quotatio
   return [...new Set(rows.map((r) => r.team.marketRegion!))];
 }
 
+export interface OfficeRegionScope {
+  limited: boolean;
+  /** For a path-row query: the reader's regions, a quotation without one, and what they hold or held. `{}`: every region. */
+  flow: Prisma.QuotationFlowWhereInput;
+  /** Tells one reader's kept answer from another's: a limited reader's figures are their own. */
+  key: string;
+  /** The rows (steps, finished work) whose quotation is one of the reader's. */
+  keep<T extends { inquiryId: string }>(rows: T[]): Promise<T[]>;
+}
+
+/** What the Technical Office home figures of this reader count: the same rows their lists show (officeRegionWhere in the flow service). */
+export async function officeRegionScope(who: { id: string; roles: { admin?: boolean } }): Promise<OfficeRegionScope> {
+  const regions = who.roles.admin ? [] : await technicalOfficeRegionsOf(who.id);
+  if (!regions.length) return { limited: false, flow: {}, key: 'all', keep: async (rows) => rows };
+  const flow: Prisma.QuotationFlowWhereInput = { OR: [{ inquiry: { OR: [{ marketRegion: { in: regions } }, { marketRegion: null }] } }, { holderUserId: who.id }, { lastHolderUserId: who.id }] };
+  return {
+    limited: true,
+    flow,
+    key: `${[...regions].sort().join(',')}:${who.id}`,
+    async keep(rows) {
+      const ids = [...new Set(rows.map((r) => r.inquiryId))];
+      const ours = new Set<string>();
+      for (let i = 0; i < ids.length; i += 5000) {
+        const found = await getPrisma()!.quotationFlow.findMany({ where: { AND: [{ inquiryId: { in: ids.slice(i, i + 5000) } }, flow] }, select: { inquiryId: true } });
+        for (const f of found) ours.add(f.inquiryId);
+      }
+      return rows.filter((r) => ours.has(r.inquiryId));
+    },
+  };
+}
+
 /** The quotations this Technical Office user may open. Null: every quotation. */
 export async function technicalOfficeRecordWhere(actor: RequestActor): Promise<Prisma.CommercialInquiryWhereInput | null> {
   if (!isLimitedToTechnicalOffice(actor)) return null;
