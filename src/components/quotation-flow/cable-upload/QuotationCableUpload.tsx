@@ -164,7 +164,8 @@ export const QuotationCableUpload: React.FC<{ token: string; inquiryId: string; 
       )}
       {unused.length > 0 && (
         <div className="border border-line px-3 py-2" data-testid="quotation-cable-unused">
-          <p className="font-semibold text-ink">Not used ({unused.length})</p>
+          {/* A PDF may still be used: a combined TDS is split by its pages when the cables are added. */}
+          <p className="font-semibold text-ink">{unused.every((u) => pdfs.some((f) => f.name === u.fileName)) ? 'PDF not matched by its name' : 'Not used'} ({unused.length})</p>
           <ul className="m-0 list-disc pl-5">{unused.map((u) => <li key={u.fileName}><span className="font-semibold">{u.fileName}</span>: {u.reason}</li>)}</ul>
         </div>
       )}

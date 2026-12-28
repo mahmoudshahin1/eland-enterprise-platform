@@ -188,6 +188,7 @@ describe('C2 cables on a quotation', { skip }, () => {
     await open({ cables: [cable('10000001', { lengthMeters: 500 }), cable('10000002', { lengthMeters: 500 })], unusedFiles: [{ fileName: 'all.pdf', reason: 'No number.' }] }, undefined, (call) => ({ body: call.url.endsWith('/preview') ? plan : { lines: [] } }));
     await choose(['all.xlsx', 'all.pdf']);
     assert.match(ui!.byTestId('quotation-cable-unused').textContent!, /each cable takes the pages with its number/);
+    assert.doesNotMatch(ui!.byTestId('quotation-cable-unused').textContent!, /Not used/, 'a combined TDS is used when the cables are added');
     await ui!.click(ui!.byTestId('quotation-cable-add'));
     await ui!.waitFor(() => /TDS by page/.test(ui!.text()), 'the pages');
     const sent = bodyOf('/technical-offer/combined') as unknown as Array<{ lines: unknown }>;
