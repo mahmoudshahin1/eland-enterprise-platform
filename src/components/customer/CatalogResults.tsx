@@ -81,7 +81,7 @@ export function CatalogResults({
 
   if (view === 'table') {
     return (
-      <Table minWidth={1120}>
+      <Table minWidth={1040}>
         <THead>
           <tr>
             <Th className="w-10">
@@ -107,7 +107,7 @@ export function CatalogResults({
                 </button>
               </Td>
               <Td>
-                <span className="flex min-w-[16rem] items-center gap-2.5">
+                <span className="flex min-w-[12rem] items-center 2xl:min-w-[16rem] gap-2.5">
                   <CatalogThumb src={thumbSrc} alt={cable.description} />
                   <span className="min-w-0 break-words leading-snug">{cable.description}</span>
                 </span>
@@ -118,7 +118,8 @@ export function CatalogResults({
               <Td numeric className="whitespace-nowrap">{formatCatalogCores(cable.display.cores)}</Td>
               <Td className="whitespace-nowrap">{cable.display.standard || '—'}</Td>
               <Td className="whitespace-nowrap">
-                <span className="flex items-center justify-end gap-1">{actions(cable)}</span>
+                {/* Below 1536 the three actions take two lines, so Add to Cart is not cut off the side. */}
+                <span className="flex items-center justify-end gap-1 max-2xl:ms-auto max-2xl:w-[10.5rem] max-2xl:flex-wrap">{actions(cable)}</span>
               </Td>
             </tr>
           ))}
