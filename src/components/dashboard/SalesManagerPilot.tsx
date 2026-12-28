@@ -24,7 +24,7 @@ export const SalesKeyFigures: React.FC<{ d: SalesDashboardData; team: boolean; c
   const open = (key: ChipKey) => navigate(key === 'APPROVAL' ? salesListLink({ approval: true, team }) : salesListLink({ whereNow: key, team }));
   return (
     <Card data-testid="pilot-sales-chips">
-      <dl className="-my-2 divide-y divide-line text-[15px]">
+      <dl className="-my-2 text-[15px]">
         {CHIPS.filter((c) => team || !c.managerOnly).map((c) => (
           <div key={c.key} className="flex items-baseline justify-between gap-3 py-2.5" data-testid={`pilot-sales-chip-${c.key}`}>
             <dt className="min-w-0 break-words text-muted">

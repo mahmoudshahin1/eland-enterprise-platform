@@ -44,14 +44,14 @@ export const SalesCards: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
   const { team, navigate, go } = useSalesLinks(d);
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="sales-cards">
-      <DashboardStatCard size="compact" picture="folder" label="Open quotations" value={d.totals.open} subtitle="Not yet priced" onViewAll={() => go('OPEN')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" picture="cable" label="At the Technical Office" value={d.totals.atTechnicalOffice} onViewAll={() => go('TECHNICAL_OFFICE')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" picture="calc" label="At Costing" value={d.totals.atCosting} onViewAll={() => go('COSTING')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" picture="back" label="Waiting on Sales" value={d.totals.waitingOnSales} subtitle="Returned for changes" onViewAll={() => go('RETURNED')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" picture="send" label="Priced, offer to approve" value={d.totals.priced} subtitle={d.totals.pricedLate ? <span className="font-semibold text-late">{d.totals.pricedLate} late</span> : undefined} onViewAll={() => go('PRICED')} viewAllLabel="Show" />
-      <DashboardStatCard size="compact" picture="edit" label="Drafts not sent" value={d.totals.drafts} onViewAll={() => go('DRAFT')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" className="border border-line" picture="folder" label="Open quotations" value={d.totals.open} subtitle="Not yet priced" onViewAll={() => go('OPEN')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" className="border border-line" picture="cable" label="At the Technical Office" value={d.totals.atTechnicalOffice} onViewAll={() => go('TECHNICAL_OFFICE')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" className="border border-line" picture="calc" label="At Costing" value={d.totals.atCosting} onViewAll={() => go('COSTING')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" className="border border-line" picture="back" label="Waiting on Sales" value={d.totals.waitingOnSales} subtitle="Returned for changes" onViewAll={() => go('RETURNED')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" className="border border-line" picture="send" label="Priced, offer to approve" value={d.totals.priced} subtitle={d.totals.pricedLate ? <span className="font-semibold text-late">{d.totals.pricedLate} late</span> : undefined} onViewAll={() => go('PRICED')} viewAllLabel="Show" />
+      <DashboardStatCard size="compact" className="border border-line" picture="edit" label="Drafts not sent" value={d.totals.drafts} onViewAll={() => go('DRAFT')} viewAllLabel="Show" />
       <DashboardStatCard
-        size="compact"
+        size="compact" className="border border-line"
         picture="box"
         label="Sent this month"
         value={d.totals.sentMonth}
@@ -60,7 +60,7 @@ export const SalesCards: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
         viewAllLabel="Show"
       />
       <DashboardStatCard
-        size="compact"
+        size="compact" className="border border-line"
         picture="wait"
         label="Turnaround"
         value={d.totals.avgTurnaroundDays == null ? '—' : `${d.totals.avgTurnaroundDays} days`}

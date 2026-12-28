@@ -263,12 +263,13 @@ const MeterCount: React.FC<{ count: number; text: string; onPick?: () => void; s
 };
 
 /** One bar split into parts with a 2px gap, a legend under it; each part opens its list. */
-export const StackedBar: React.FC<{ parts: ChartDatum[]; testId?: string }> = ({ parts, testId }) => {
+/** `of`: the largest total among the bars beside this one, so their lengths compare; an empty bar then draws nothing. */
+export const StackedBar: React.FC<{ parts: ChartDatum[]; testId?: string; of?: number }> = ({ parts, testId, of }) => {
   const total = parts.reduce((n, p) => n + p.value, 0);
   return (
     <div className="space-y-2" data-testid={testId}>
       {/* The 2px gaps show the surface; an empty bar keeps its track. */}
-      <div className={`flex h-3 w-full gap-[2px] ${total > 0 ? '' : 'bg-line'}`}>
+      <div className={`flex h-3 gap-[2px] ${total > 0 || of != null ? '' : 'bg-line'}`} style={{ width: of ? `${(total / of) * 100}%` : '100%' }}>
         {total > 0 &&
           parts.map((p, i) =>
             p.value > 0 ? (
@@ -280,7 +281,7 @@ export const StackedBar: React.FC<{ parts: ChartDatum[]; testId?: string }> = ({
         {parts.map((p, i) => (
           <span key={p.key} className="inline-flex items-center gap-1.5 text-[13px] text-muted">
             <span className="inline-block h-2.5 w-2.5 rounded-[3px]" style={{ background: p.color ?? SERIES_COLORS[i] ?? OTHER_COLOR }} aria-hidden />
-            <span className="font-semibold tabular-nums text-ink">{p.value}</span> {p.label}
+            {p.label} <span className="font-semibold tabular-nums text-ink">{p.value}</span>
           </span>
         ))}
       </div>

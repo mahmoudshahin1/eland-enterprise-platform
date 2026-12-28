@@ -103,6 +103,7 @@ export const SalesWhereNowCard: React.FC<{ d: SalesDashboardData }> = ({ d }) =>
 export const SalesRegionsCard: React.FC<{ d: SalesDashboardData }> = ({ d }) => {
   const { go } = useSalesLinks(d);
   const regions = d.byRegion.filter((r) => r.region !== 'NONE' || r.open > 0);
+  const largest = Math.max(1, ...regions.map((r) => r.open));
   return (
     <ChartFrame
       title="Open per region"
@@ -114,7 +115,7 @@ export const SalesRegionsCard: React.FC<{ d: SalesDashboardData }> = ({ d }) => 
         {regions.map((r) => (
           <li key={r.region} className="py-3.5 first:pt-0 last:pb-0" data-testid={`pilot-sales-region-${r.region}`}>
             <p className="mb-2 flex items-baseline justify-between gap-3 text-[15px]">
-              <button type="button" className="eq-link min-w-0 break-words text-start text-[15px]" onClick={() => go('OPEN', r.region)}>
+              <button type="button" className="min-w-0 break-words text-start text-[15px] font-semibold text-ink hover:underline" onClick={() => go('OPEN', r.region)}>
                 {r.label}
               </button>{' '}
               <span className="shrink-0 text-muted">
@@ -122,7 +123,8 @@ export const SalesRegionsCard: React.FC<{ d: SalesDashboardData }> = ({ d }) => 
               </span>
             </p>
             <StackedBar
-              parts={OPEN_PARTS.map((p) => ({
+              of={largest}
+              parts={OPEN_PARTS.filter((p) => p.key !== 'DRAFT' || r.counts.DRAFT > 0).map((p) => ({
                 key: p.key,
                 label: p.label,
                 value: r.counts[p.key],

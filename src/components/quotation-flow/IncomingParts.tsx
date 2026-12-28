@@ -4,7 +4,7 @@
  * incomingRowActions (the server's own path rules); the server still has the final say.
  */
 import React from 'react';
-import { ExternalLink, Hand, Share2, UserPlus } from 'lucide-react';
+import { ExternalLink, Hand, Share2, User } from 'lucide-react';
 import { ROW_MENU_ITEM, RowMenu } from '../ui/RowMenu';
 import { PillSelect } from './ToFlowFilters';
 import type { AssignDue, AssignReceived, AssignRow, AssignSource, AssignView } from '../../services/technicalOfficeDashboardApiService';
@@ -107,7 +107,7 @@ export const IncomingRowActions: React.FC<{
   onDelegate: (row: AssignRow) => void;
 }> = ({ row, actions, canOpen, busy, onOpen, onTake, onAssign, onDelegate }) => {
   const choices = [
-    actions.includes('assign') && { key: 'assign', label: row.assigneeId ? 'Reassign' : 'Assign', name: `Assign ${row.number}`, Icon: UserPlus, run: onAssign, off: false },
+    actions.includes('assign') && { key: 'assign', label: row.assigneeId ? 'Reassign' : 'Assign', name: `Assign ${row.number}`, Icon: User, run: onAssign, off: false },
     actions.includes('take') && { key: 'take', label: busy ? 'Taking…' : 'Take', name: `Take ${row.number}`, Icon: Hand, run: onTake, off: busy },
     canOpen && { key: 'open', label: 'Open', name: `Open ${row.number}`, Icon: ExternalLink, run: onOpen, off: false },
     actions.includes('delegate') && { key: 'delegate', label: 'Delegate', name: `Delegate ${row.number}`, Icon: Share2, run: onDelegate, off: false },
@@ -116,8 +116,8 @@ export const IncomingRowActions: React.FC<{
   const [main, ...rest] = choices;
   if (!main) return null;
   return (
-    <div className="flex items-center justify-end gap-1.5">
-      <button type="button" className={`eq-btn2 whitespace-nowrap ${row.assigneeId ? '' : '!bg-tint'}`} onClick={() => main.run(row)} disabled={main.off} aria-label={main.name}>
+    <div className="flex items-center gap-1.5">
+      <button type="button" className={`eq-btn2 whitespace-nowrap ${row.assigneeId ? '' : '!border-transparent !bg-tint'}`} onClick={() => main.run(row)} disabled={main.off} aria-label={main.name}>
         <main.Icon className="h-3.5 w-3.5" aria-hidden /> {main.label}
       </button>
       {rest.length > 0 && (

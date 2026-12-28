@@ -51,7 +51,7 @@ export const AssignTable: React.FC<{
             <th className="text-left">Timer</th>
             <th className="text-left">Status</th>
             <th className="text-left">Engineer</th>
-            <th className="text-right">Actions</th>
+            <th className="text-left">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -117,7 +117,7 @@ export const AssignTable: React.FC<{
                 </td>
                 <td data-label="Status" className="whitespace-nowrap">
                   <span className="inline-flex items-center gap-1">
-                    <Badge tone={row.statusLabel === 'On hold' ? 'near' : 'info'}>{row.statusLabel}</Badge>
+                    <Badge tone={row.statusLabel === 'On hold' ? 'near' : row.statusLabel === 'Waiting for an engineer' ? 'neutral' : 'info'}>{row.statusLabel}</Badge>
                     <LateBadge late={row.late} lateDepartment={row.lateDepartment} />
                   </span>
                 </td>
@@ -133,7 +133,7 @@ export const AssignTable: React.FC<{
                     <span className="text-muted">Nobody yet</span>
                   )}
                 </td>
-                <td data-label="Actions" className="text-right" data-row-click="ignore">
+                <td data-label="Actions" data-row-click="ignore">
                   {renderActions(row)}
                 </td>
               </tr>
