@@ -333,7 +333,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
           </p>
         )}
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {CONTAINER_KEYS.map((type) => {
             const { spec, containersRequired, unitFreight } = getContainerDetails(type);
             const isSelected = activeType === type;
@@ -414,24 +414,22 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
         <p className="eq-h2">
           Shipping Plan: <span className="text-blue-700 tabular-nums">{currentDetails.spec.name}</span>
         </p>
-        <div className="flex flex-wrap items-center gap-3 text-[13px] text-slate-600">
+        {/* Name over figure, two to a row on a phone. */}
+        <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-[13px] text-slate-600 sm:flex sm:flex-wrap [&_strong]:block">
           <span>
             Container Count:{' '}
             <strong className="text-slate-900 tabular-nums">
               {currentDetails.containersRequired} {currentDetails.containersRequired === 1 ? 'Container' : 'Containers'}
             </strong>
           </span>
-          <span>•</span>
           <span>
             Weight Load (CWLE): <strong className="text-emerald-700 tabular-nums">{currentDetails.cwlePercent}%</strong>
           </span>
-          <span>•</span>
           <span>
             Length Load (CLLE): <strong className="text-brand-700 tabular-nums">{currentDetails.cllePercent}%</strong>
           </span>
           {!hideFreight && (
             <>
-              <span>•</span>
               <span>
                 Estimated Sea Freight:{' '}
                 <strong className="text-brand-800 tabular-nums font-semibold">${(pageFreight ? chipFreight.freightTotal : currentDetails.totalFreight).toLocaleString()} USD</strong>

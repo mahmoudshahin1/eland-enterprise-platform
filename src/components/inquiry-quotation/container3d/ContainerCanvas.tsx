@@ -78,7 +78,7 @@ export default function ContainerCanvas({
         </SceneLabelLayer>
       </Canvas>
       {labels.element}
-      <div className="pointer-events-none absolute left-3 top-3 z-10 flex flex-wrap items-center gap-1.5 text-[12px] font-semibold text-slate-300">
+      <div className="pointer-events-none absolute left-3 right-28 top-3 z-10 flex flex-wrap items-center gap-1.5 text-[12px] font-semibold text-slate-300">
         <span className="rounded-chip border border-white/10 bg-brand-900/70 px-2 py-1">Grid: 1 m sections</span>
         <span className="rounded-chip border border-white/10 bg-brand-900/70 px-2 py-1">
           <span className="mr-1 inline-block h-2 w-2 rounded-chip bg-emerald-400/80 align-middle" />
@@ -117,7 +117,8 @@ export default function ContainerCanvas({
             key={item.id}
             type="button"
             onClick={() => onPresetChange(item.id)}
-            className={`${hudButton} ${preset === item.id ? 'border-sky-400 text-sky-100' : ''}`}
+            // Outside full screen a phone has these views in the row above the drawing.
+            className={`${hudButton} ${preset === item.id ? 'border-sky-400 text-sky-100' : ''} ${fullscreen ? '' : 'max-sm:!hidden'}`}
           >
             {item.label}
           </button>
