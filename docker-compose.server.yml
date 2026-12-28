@@ -1,0 +1,74 @@
+# Energya Quotation on a new server: database, app and e-mail worker.
+# Settings and passwords come from .env; nothing secret is written here. No fixed container or volume names, so it
+# cannot take over another stack on the same machine. The database has no published port: reach it with
+#   docker compose -f docker-compose.server.yml exec db pg_dump -U energya energya_trial
+name: energya-server
+
+x-app-env: &app-env
+  NODE_ENV: production
+  ALLOW_DEMO_USERS: "false"
+  DEMO_SEED: "false"
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (32 characters or more)}
+  DATABASE_URL: postgresql://${POSTGRES_USER:-energya}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-energya_trial}?schema=public&sslmode=disable
+  DATABASE_URL_UNPOOLED: postgresql://${POSTGRES_USER:-energya}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-energya_trial}?schema=public&sslmode=disable
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-energya}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-energya_trial}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      # -h 127.0.0.1: the image starts a temporary local-only server while it creates the database.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  app:
+    build: .
+    image: energya-server:trial
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      <<: *app-env
+      PORT: "3860"
+    volumes:
+      - files:/app/.storage
+    command: ["sh", "docker/entrypoint.sh"]
+    ports:
+      - "${APP_PORT:-3860}:3860"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3860/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 180s
+
+  worker:
+    image: energya-server:trial
+    pull_policy: never
+    restart: unless-stopped
+    # After the app: it applies the migrations before it reports healthy.
+    depends_on:
+      app:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment: *app-env
+    volumes:
+      - files:/app/.storage
+    command: ["node", "dist/worker.cjs"]
+
+volumes:
+  database:
+  files:

@@ -2,7 +2,9 @@
 # Alpine base avoids apt-get (Debian repos may be unreachable in restricted networks).
 FROM node:20.20.2-alpine AS build
 
-RUN apk add --no-cache openssl ca-certificates python3 make g++
+RUN --mount=type=secret,id=corp_ca,required=false \
+  if [ -s /run/secrets/corp_ca ]; then cat /etc/ssl/certs/ca-certificates.crt /run/secrets/corp_ca > /tmp/ca.pem; export SSL_CERT_FILE=/tmp/ca.pem; fi; \
+  apk add --no-cache openssl ca-certificates python3 make g++
 
 WORKDIR /app
 ENV NODE_OPTIONS=--max-old-space-size=4096
@@ -31,7 +33,10 @@ FROM node:20.20.2-alpine AS runtime
 
 ARG NPM_CONFIG_REGISTRY
 
-RUN apk add --no-cache openssl ca-certificates \
+RUN --mount=type=secret,id=corp_ca,required=false \
+  if [ -s /run/secrets/corp_ca ]; then cat /etc/ssl/certs/ca-certificates.crt /run/secrets/corp_ca > /tmp/ca.pem; export SSL_CERT_FILE=/tmp/ca.pem; fi; \
+  apk add --no-cache openssl ca-certificates \
+  && rm -f /tmp/ca.pem \
   && addgroup -g 1001 -S eland \
   && adduser -D -u 1001 -G eland -h /app -s /sbin/nologin eland
 
@@ -54,9 +59,9 @@ COPY --chown=eland:eland data ./data
 COPY --chown=eland:eland public ./public
 COPY --chown=eland:eland src ./src
 COPY --chown=eland:eland database ./database
-COPY --chown=eland:eland docker/entrypoint.sh docker/dbcheck.cjs docker/applyCostingSeed.cjs ./docker/
+COPY --chown=eland:eland docker/entrypoint.sh docker/loadTrial.sh docker/dbcheck.cjs docker/applyCostingSeed.cjs ./docker/
 # Strip Windows line endings in case the package was unzipped or edited on Windows.
-RUN sed -i 's/\r$//' docker/entrypoint.sh && chmod +x docker/entrypoint.sh
+RUN sed -i 's/\r$//' docker/entrypoint.sh docker/loadTrial.sh && chmod +x docker/entrypoint.sh
 # Uploaded files (.storage). Made here, owned by the app user, so a named volume mounted on it (deploy/onprem: shared
 # by the app and the worker) starts writable. dist/ holds both dist/server.cjs and dist/worker.cjs (npm run build).
 RUN mkdir -p /app/.storage && chown eland:eland /app/.storage
