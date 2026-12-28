@@ -821,11 +821,14 @@ export async function attachSalesOrderTraceRefs<
   const runNumbers = new Map(runs.map((r) => [r.id, r.costingRunNumber]));
   const calcNumbers = new Map(calcs.map((c) => [c.id, c.calculationNumber]));
   // The document's totals are those of the order list: what is charged beside the lines, and the VAT of its own.
-  const [shown] = (await decorateSalesOrdersForDisplay([{ inquiryId: null, quotationId: null, customerReference: null, requestedDeliveryDate: null, ...so, lines: lines as Array<{ lineAmount: unknown }> }])) as unknown as Array<{
-    productsTotal: number | null;
-    grandTotal: number | null;
-    vat: { ratePercent: number; amount: number } | null;
-  }>;
+  // A client that reads only the references (no offers to read) has no totals to add.
+  type Shown = { productsTotal: number | null; grandTotal: number | null; vat: { ratePercent: number; amount: number } | null };
+  const [shown] = (prisma as { financialOfferSnapshot?: unknown }).financialOfferSnapshot
+    ? ((await decorateSalesOrdersForDisplay(
+        [{ customerReference: null, requestedDeliveryDate: null, ...so, inquiryId, quotationId: (so as { quotationId?: string | null }).quotationId ?? null, lines: lines as Array<{ lineAmount: unknown }> }],
+        prisma as ReturnType<typeof requirePrisma>
+      )) as unknown as Shown[])
+    : [{ productsTotal: null, grandTotal: null, vat: null } as Shown];
   const beside = shown.grandTotal != null && shown.productsTotal != null ? Math.round((shown.grandTotal - shown.productsTotal - (shown.vat?.amount ?? 0)) * 100) / 100 : 0;
   return {
     ...so,
@@ -908,9 +911,9 @@ async function decorateSalesOrdersForDisplay<
     requestedDeliveryDate: Date | null;
     lines: Array<{ lineAmount: unknown }>;
   },
->(orders: T[]) {
+>(orders: T[], client?: ReturnType<typeof requirePrisma>) {
   if (orders.length === 0) return orders;
-  const prisma = requirePrisma();
+  const prisma = client ?? requirePrisma();
   const quotationIds = [...new Set(orders.map((order) => order.quotationId).filter((id): id is string => Boolean(id)))];
   const quotations = quotationIds.length
     ? await prisma.commercialQuotation.findMany({
