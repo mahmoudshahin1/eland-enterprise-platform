@@ -258,8 +258,11 @@ describe('review pass 1 fixes', () => {
     const card = src.slice(src.indexOf('data-testid="inquiry-card"'));
     const lead = card.indexOf('data-testid="inquiry-card-lead"');
     assert.ok(lead > 0);
-    assert.ok(lead < card.indexOf('type="checkbox"'), 'the lead line comes before the number row');
-    assert.ok(lead < card.indexOf('<InquiryStatusBadge'), 'the lead line comes before the status');
+    // The final design's order (owner, 28 December): the first cable drawn, the number and status, then value, drums and length.
+    const drawing = card.indexOf('<CableFace');
+    assert.ok(drawing > 0 && drawing < card.indexOf('type="checkbox"'), 'the cable is drawn above the number row');
+    assert.ok(card.indexOf('<InquiryStatusBadge') < lead, 'the lead line comes after the number and status');
+    assert.ok(lead < card.indexOf('<dl'), 'the lead line comes before the other facts');
   });
 
   it('9.5: a status cell with no inquiry stage still shows a dot in its tone', () => {
