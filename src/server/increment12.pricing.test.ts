@@ -407,7 +407,7 @@ describe('Increment 12 — Commercial Pricing & Sales Margin Engine', () => {
     const prisma = getPrisma();
     const costRun = await prisma!.costingRun.findFirst({ where: { materialNumber: cableMat } });
     assert.ok(costRun);
-    assert.equal(Number(costRun.materialCost), 1284.68); // Frozen material cost after governed decimal rounding
+    assert.equal(Number(costRun.materialCost), 1284.69); // 135.23 kg x 9.50 = 1284.685, rounded to the cent
     // Inc 13 orchestrator may populate manufacturing cost from material layer when no process layer exists
     if (costRun.manufacturingCost != null) {
       assert.ok(Number(costRun.manufacturingCost) >= Number(costRun.materialCost));
