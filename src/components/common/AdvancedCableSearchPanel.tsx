@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, RotateCcw, ChevronLeft, ChevronRight, LifeBuoy } from 'lucide-react';
 import { Button } from '../ui/Button';
-import { Badge } from '../ui/Badge';
 import { Input, Select } from '../ui/Form';
 import type { V2CableSearchHit } from '../../domain/v2AdvancedCableSearch';
+import { formatCatalogSize } from '../../domain/customerCableCatalog';
 import {
   fetchAdvancedCableSearch,
   fetchCableSearchFacets,
@@ -147,86 +147,104 @@ export function AdvancedCableSearchPanel(props: {
     </div>
   );
 
+  const two = (first: React.ReactNode, second: React.ReactNode, strong = false) => (
+    <>
+      <span className={strong ? 'block font-semibold text-brand-600 tabular-nums' : 'block'}>{first || '—'}</span>
+      <span className="block text-[12px] text-muted">{second || '—'}</span>
+    </>
+  );
+  // The fields stand in named groups, the name at the left, as in the final design.
+  const group = (title: string, fields: React.ReactNode) => (
+    <fieldset className="grid gap-3 border-b border-line pb-4 sm:grid-cols-[12rem_minmax(0,1fr)]">
+      <legend className="sr-only">{title}</legend>
+      <p aria-hidden="true" className="text-[14px] font-semibold text-ink">
+        {title}
+      </p>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{fields}</div>
+    </fieldset>
+  );
+  const th = (first: string, second?: string) => (
+    <th className="p-2 align-bottom">
+      {first}
+      {second ? <span className="block">{second}</span> : null}
+    </th>
+  );
+
   return (
     <div className="space-y-4 text-[13px]">
-      <p className="text-[12px] text-muted">
-        Search existing Cable Master records. This is discovery only — not an engineering compatibility engine.
+      {group(
+        'Codes',
+        <>
+          {field('Match', 'matchMode', ['contains', 'exact', 'startsWith'])}
+          {field('Material Number', 'materialNumber', undefined, 'e.g. 10000088')}
+          {field('Item Code', 'itemCode', undefined, 'e.g. ICO171')}
+          {props.actorKind === 'internal' ? field('Customer / spec code', 'customerCode', undefined, 'e.g. N2XH') : null}
+        </>
+      )}
+      {group(
+        'Cable',
+        <>
+          {field('Cable Family', 'family', facetOptions(facets?.family))}
+          {field('Voltage class (catalog)', 'voltageClass', ['LV', 'MV', 'HV', 'Control'])}
+          {field('Voltage', 'voltage', facetOptions(facets?.voltage))}
+          {field('Standard', 'standard', facetOptions(facets?.standard))}
+          {field('Conductor', 'conductor', facetOptions(facets?.conductor))}
+          {field('Conductor size', 'conductorSize', undefined, 'e.g. 240')}
+          {field('Cores', 'cores', facetOptions(facets?.cores))}
+          {field('Insulation', 'insulation', facetOptions(facets?.insulation))}
+          {field('Screen', 'screen', facetOptions(facets?.screen))}
+          {field('Armour', 'armour', facetOptions(facets?.armour))}
+          {field('Sheath', 'sheath', facetOptions(facets?.sheath))}
+        </>
+      )}
+      {group(
+        'Order of the results',
+        <>
+          {field('Sort', 'sortBy', ['materialNumber', 'itemCode', 'family', 'voltage', 'standard', 'description'])}
+          {field('Order', 'sortDir', ['asc', 'desc'])}
+        </>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-xl text-muted">Search existing Cable Master records. This is discovery only — not an engineering compatibility engine.</p>
+        <div className="flex gap-2">
+          <Button variant="primary" size="sm" onClick={onSearch} leadingIcon={Search} disabled={loading}>
+            Search
+          </Button>
+          <Button variant="secondary" size="sm" onClick={onClear} leadingIcon={RotateCcw}>
+            Clear
+          </Button>
+        </div>
+      </div>
+      <p className="text-[15px] font-semibold text-ink" role="status">
+        {searched ? `${total} existing Cable Master record${total === 1 ? '' : 's'}` : 'Run a search to list existing cables'}
       </p>
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-        {field('Match', 'matchMode', ['contains', 'exact', 'startsWith'])}
-        {field('Material Number', 'materialNumber', undefined, 'e.g. 10000088')}
-        {field('Item Code', 'itemCode', undefined, 'e.g. ICO171')}
-        {props.actorKind === 'internal'
-          ? field('Customer / spec code', 'customerCode', undefined, 'e.g. N2XH')
-          : null}
-        {field('Cable Family', 'family', facetOptions(facets?.family))}
-        {field('Voltage class (catalog)', 'voltageClass', ['LV', 'MV', 'HV', 'Control'])}
-        {field('Voltage', 'voltage', facetOptions(facets?.voltage))}
-        {field('Standard', 'standard', facetOptions(facets?.standard))}
-        {field('Conductor', 'conductor', facetOptions(facets?.conductor))}
-        {field('Conductor size', 'conductorSize', undefined, 'e.g. 240')}
-        {field('Cores', 'cores', facetOptions(facets?.cores))}
-        {field('Insulation', 'insulation', facetOptions(facets?.insulation))}
-        {field('Screen', 'screen', facetOptions(facets?.screen))}
-        {field('Armour', 'armour', facetOptions(facets?.armour))}
-        {field('Sheath', 'sheath', facetOptions(facets?.sheath))}
-        {field('Sort', 'sortBy', ['materialNumber', 'itemCode', 'family', 'voltage', 'standard', 'description'])}
-        {field('Order', 'sortDir', ['asc', 'desc'])}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="sm" onClick={onSearch} leadingIcon={Search} disabled={loading}>
-          Search
-        </Button>
-        <Button variant="secondary" size="sm" onClick={onClear} leadingIcon={RotateCcw}>
-          Clear
-        </Button>
-        <span className="text-muted font-semibold">
-          {searched ? `${total} existing Cable Master record${total === 1 ? '' : 's'}` : 'Run a search to list existing cables'}
-        </span>
-      </div>
       {error && <p className="text-warning-700 font-semibold">{error}</p>}
       <div className="overflow-x-auto border border-slate-200 rounded-panel">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
-              <th className="p-2">Material Number</th>
-              <th className="p-2">Item Code</th>
-              <th className="p-2">Family</th>
-              <th className="p-2">Voltage</th>
-              <th className="p-2">Standard</th>
-              <th className="p-2">Conductor</th>
-              <th className="p-2">Cores</th>
-              <th className="p-2">Insulation</th>
-              <th className="p-2">Screen</th>
-              <th className="p-2">Armour</th>
-              <th className="p-2">Sheath</th>
-              <th className="p-2">Description</th>
-              <th className="p-2 w-24 text-center">Action</th>
+              {th('Material Number /', 'Item Code')}
+              {th('Family')}
+              {th('Voltage /', 'Standard')}
+              {th('Conductor /', 'Cores')}
+              {th('Insulation /', 'Screen')}
+              {th('Armour /', 'Sheath')}
+              {th('Description')}
+              <th className="p-2 text-end align-bottom">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
             {hits.map((hit) => (
               <tr key={hit.materialNumber} className="hover:bg-slate-50">
-                <td className="p-2 tabular-nums font-semibold text-brand-600">{hit.materialNumber}</td>
-                <td className="p-2 tabular-nums">{hit.itemCode}</td>
-                <td className="p-2">
-                  <Badge tone="neutral">{hit.family || '—'}</Badge>
-                </td>
-                <td className="p-2">{hit.voltage || '—'}</td>
-                <td className="p-2">{hit.standard || '—'}</td>
-                <td className="p-2">{hit.conductor || '—'}</td>
-                <td className="p-2">{hit.cores || '—'}</td>
-                <td className="p-2">{hit.insulation || '—'}</td>
-                <td className="p-2">{hit.screen || '—'}</td>
-                <td className="p-2">{hit.armour || '—'}</td>
-                <td className="p-2">{hit.sheath || '—'}</td>
-                <td className="p-2 text-slate-600 max-w-xs truncate">{hit.description}</td>
-                <td className="p-2 text-center">
-                  <button
-                    type="button"
-                    onClick={() => props.onSelect(hit)}
-                    className="eq-btn min-h-[34px] px-3 text-[13px]"
-                  >
+                <td className="p-2">{two(hit.materialNumber, hit.itemCode, true)}</td>
+                <td className="p-2">{hit.family || '—'}</td>
+                <td className="p-2">{two(hit.voltage, hit.standard)}</td>
+                <td className="p-2">{two([hit.conductor, hit.conductorSize ? formatCatalogSize(hit.conductorSize) : ''].filter(Boolean).join(' '), hit.cores)}</td>
+                <td className="p-2">{two(hit.insulation, hit.screen)}</td>
+                <td className="p-2">{two(hit.armour, hit.sheath)}</td>
+                <td className="p-2 min-w-[14rem] break-words">{hit.description}</td>
+                <td className="p-2 text-end">
+                  <button type="button" onClick={() => props.onSelect(hit)} className="eq-btn2 !bg-tint min-h-[34px] whitespace-nowrap px-3 text-[13px]">
                     Select Cable
                   </button>
                 </td>
@@ -234,7 +252,7 @@ export function AdvancedCableSearchPanel(props: {
             ))}
             {searched && hits.length === 0 && !loading && (
               <tr>
-                <td colSpan={13} className="p-8 text-center text-slate-600">
+                <td colSpan={8} className="p-8 text-center text-slate-600">
                   <p className="font-semibold">Required cable was not found in the existing Cable Master.</p>
                   <p className="mt-1 text-[12px] text-muted">
                     Do not create a Material Number here. Request Technical Office review if the construction is still needed.
@@ -257,7 +275,7 @@ export function AdvancedCableSearchPanel(props: {
           </tbody>
         </table>
       </div>
-      {total > pageSize && (
+      {searched && total > 0 && (
         <div className="flex items-center justify-end gap-2">
           <Button
             variant="secondary"

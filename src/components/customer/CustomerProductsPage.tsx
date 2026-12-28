@@ -533,8 +533,17 @@ export function CustomerProductsPage() {
         {filterFields(true)}
       </Drawer>
 
-      <Modal open={advancedOpen} onClose={() => setAdvancedOpen(false)} title="Advanced Search" widthClassName="max-w-6xl">
-        <p className="eq-muted">Search the released Energya cables by their parameters.</p>
+      <Modal
+        open={advancedOpen}
+        onClose={() => setAdvancedOpen(false)}
+        title={
+          <>
+            Advanced Search
+            <span className="block text-[13px] font-normal text-muted">Existing Cable Master search. Not a compatibility engine.</span>
+          </>
+        }
+        widthClassName="max-w-6xl"
+      >
         <AdvancedCableSearchPanel
           jwtToken={jwtToken}
           actorKind={currentUser?.userType === 'customer' ? 'customer' : 'internal'}
