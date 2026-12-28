@@ -1,4 +1,4 @@
-import React, { lazy } from 'react';
+import React, { lazy, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { orderReleaseStageForRoles } from '../../domain/internalNavPolicy';
@@ -16,10 +16,11 @@ export const OrderReleasePage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const roleStage = orderReleaseStageForRoles([...(currentUser?.roles || []), currentUser?.role || '']);
   const initialStage = searchParams.get('stage') ? undefined : roleStage ?? undefined;
+  const [orderOpen, setOrderOpen] = useState(false);
   return (
     <div className="space-y-5">
-      <OrderReleaseWorkspace initialStage={initialStage} />
-      {hasPermission('financeCollections') && (
+      <OrderReleaseWorkspace initialStage={initialStage} onOrderOpen={setOrderOpen} />
+      {hasPermission('financeCollections') && !orderOpen && (
         <section className="space-y-3" aria-label="Customer finance data">
           <header>
             <h2 className="eq-h2">Customer finance data (credit &amp; overdue)</h2>

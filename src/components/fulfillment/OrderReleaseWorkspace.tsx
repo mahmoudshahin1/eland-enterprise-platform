@@ -48,7 +48,7 @@ const ACTION_LABEL: Record<string, string> = {
 const money = (n: number | null, cur: string) => (n == null ? '—' : `${cur} ${n.toLocaleString('en-US', { maximumFractionDigits: 0 })}`);
 
 /** /internal/order-release — sales order release after the customer accepts: PO review → Finance → Production. */
-export default function OrderReleaseWorkspace({ initialStage }: { initialStage?: ReleaseStage }) {
+export default function OrderReleaseWorkspace({ initialStage, onOrderOpen }: { initialStage?: ReleaseStage; onOrderOpen?: (open: boolean) => void }) {
   const { jwtToken, currentUser } = useAuth();
   const token = jwtToken || '';
   const [searchParams] = useSearchParams();
@@ -59,6 +59,8 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
   const [queue, setQueue] = useState<ReleaseQueue | null>(null);
   // Deep link: ?order=<salesOrderId> opens that order's release panel directly (Sales drawer, Logistics, notifications).
   const [selected, setSelected] = useState<string | null>(searchParams.get('order'));
+  // The page keeps its queue-level tools off the screen while one order is open.
+  useEffect(() => onOrderOpen?.(Boolean(selected)), [selected, onOrderOpen]);
   const [detail, setDetail] = useState<ReleaseDetail | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -192,7 +194,7 @@ export default function OrderReleaseWorkspace({ initialStage }: { initialStage?:
       ) : (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" className="eq-btn3" onClick={() => setSelected(null)}>← Back to queue</button>
+            <button type="button" className="eq-btn2" onClick={() => setSelected(null)}>← Back to queue</button>
             <h2 className="eq-h2">{detail.salesOrder.salesOrderNumber} · {detail.salesOrder.customerName}</h2>
             {(detail.salesOrder as { inquiryId?: string | null }).inquiryId && (
               <a

@@ -60,7 +60,7 @@ const WORK: Record<RoleWork, { label: string; intro: string; overviewSection: Ho
   },
   finance: {
     label: 'Open Order Release',
-    intro: 'Orders at each release stage. Each card opens its stage.',
+    intro: 'Orders waiting for the financial release.',
     overviewSection: 'orders',
     boxDepartment: null,
   },
