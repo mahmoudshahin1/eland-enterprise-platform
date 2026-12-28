@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, FileText, ShoppingCart } from 'lucide-react';
+import { Check, Eye, FileText, ShoppingCart } from 'lucide-react';
 import {
   CUSTOMER_CATALOG_PAGE_SIZES,
   formatCatalogCores,
@@ -39,6 +39,11 @@ export function CatalogResults({
   if (cables.length === 0) return <EmptyState title="No cables match these filters." />;
 
   const allSelected = cables.every((row) => selected.has(row.materialNumber));
+  const addButton = (cable: CustomerCatalogProduct) => (
+    <Button variant="secondary" size="sm" leadingIcon={justAddedId === cable.materialNumber ? Check : ShoppingCart} data-tour="products-add-cart" onClick={() => onAddToCart(cable)}>
+      {justAddedId === cable.materialNumber ? 'Added' : 'Add to Cart'}
+    </Button>
+  );
   const actions = (cable: CustomerCatalogProduct) => (
     <>
       <Button variant="tertiary" size="sm" aria-label={`View ${cable.materialNumber}`} title="View" onClick={() => onView(cable)}>
@@ -53,9 +58,7 @@ export function CatalogResults({
       >
         <FileText className="h-4 w-4" aria-hidden />
       </Button>
-      <Button variant="secondary" size="sm" leadingIcon={ShoppingCart} data-tour="products-add-cart" onClick={() => onAddToCart(cable)}>
-        {justAddedId === cable.materialNumber ? 'Added' : 'Add to Cart'}
-      </Button>
+      {addButton(cable)}
     </>
   );
   const checkbox = (cable: CustomerCatalogProduct) => (
@@ -124,17 +127,17 @@ export function CatalogResults({
     <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
       {cables.map((cable) => (
         <article key={cable.materialNumber} className="eq-panel eq-panel-pad flex min-w-0 flex-col gap-3">
-          <div className="flex items-start gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <CableFace description={cable.description} size={56} />
             {checkbox(cable)}
-            <CableFace description={cable.description} />
-            <div className="min-w-0">
-              <button type="button" className="eq-link" onClick={() => onView(cable)}>
-                {cable.materialNumber}
-              </button>
-              <p className="mt-0.5 break-words text-[13px] leading-snug text-ink">{cable.description}</p>
-            </div>
           </div>
-          <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px]">
+          <div className="min-w-0">
+            <button type="button" className="eq-link" onClick={() => onView(cable)}>
+              {cable.materialNumber}
+            </button>
+            <p className="mt-0.5 break-words text-[13px] leading-snug text-ink">{cable.description}</p>
+          </div>
+          <dl className="space-y-1.5 text-[13px]">
             {(
               [
                 ['Voltage', cable.voltage || '—'],
@@ -144,13 +147,21 @@ export function CatalogResults({
                 ['Standard', cable.display.standard || '—'],
               ] as const
             ).map(([label, value]) => (
-              <div key={label} className={label === 'Standard' ? 'col-span-2' : ''}>
+              <div key={label} className="flex items-baseline justify-between gap-3">
                 <dt className="text-muted">{label}</dt>
-                <dd className="break-words font-semibold text-ink">{value}</dd>
+                <dd className="min-w-0 break-words text-end font-semibold text-ink">{value}</dd>
               </div>
             ))}
           </dl>
-          <div className="mt-auto flex flex-wrap items-center gap-1">{actions(cable)}</div>
+          <div className="mt-auto flex flex-wrap items-center gap-2">
+            {addButton(cable)}
+            <Button variant="tertiary" size="sm" leadingIcon={Eye} aria-label={`View ${cable.materialNumber}`} onClick={() => onView(cable)}>
+              View
+            </Button>
+            <Button variant="tertiary" size="sm" leadingIcon={FileText} aria-label={`Technical Data Sheet for ${cable.materialNumber}`} onClick={() => onTds(cable.materialNumber)}>
+              TDS
+            </Button>
+          </div>
         </article>
       ))}
     </div>

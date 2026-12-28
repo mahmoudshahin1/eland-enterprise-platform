@@ -26,7 +26,7 @@ import { portalLifecycleFromInquiry } from '../../domain/inquiryPortalLifecycle'
 import { CUSTOMER_HOME_PATH, CUSTOMER_PRODUCTS_PATH, customerInquiryDetailPath } from '../../app/shellRoutes';
 import { CustomerPageHero } from './CustomerPageHero';
 import { AdvancedCableSearchPanel } from '../common/AdvancedCableSearchPanel';
-import { Button, Drawer, Input, KeyFacts, Modal } from '../ui';
+import { Button, Drawer, Input, Modal } from '../ui';
 import { CatalogCart } from './CatalogCart';
 import { CatalogCategoryBar } from './CatalogCategoryBar';
 import { CatalogFilterFields, EMPTY_FILTERS, type CatalogFilters } from './CatalogFilterFields';
@@ -547,50 +547,63 @@ export function CustomerProductsPage() {
       <Modal
         open={Boolean(viewing)}
         onClose={() => setViewing(null)}
-        title={viewing ? viewing.materialNumber : 'Cable'}
-        widthClassName="max-w-2xl"
+        title={
+          viewing ? (
+            <>
+              {viewing.materialNumber}
+              <span className="block break-words font-normal text-muted">{viewing.description}</span>
+            </>
+          ) : (
+            'Cable'
+          )
+        }
+        widthClassName="max-w-3xl"
         footer={
           viewing ? (
             <>
-              <Button variant="secondary" onClick={() => setViewing(null)}>
-                Close
-              </Button>
               <Button
                 variant="primary"
                 data-tour="products-add-inquiry"
+                leadingIcon={Plus}
                 disabled={addingId === viewing.materialNumber}
                 onClick={() => viewing && void addToInquiry(viewing)}
               >
                 {addingId === viewing.materialNumber ? 'Adding…' : 'Add to Inquiry'}
+              </Button>
+              <Button variant="secondary" onClick={() => setViewing(null)}>
+                Close
               </Button>
             </>
           ) : null
         }
       >
         {viewing ? (
-          <div className="space-y-4">
-            <div className="flex items-start gap-3">
-              <CableFace description={viewing.description} size={64} />
-              <p className="min-w-0 break-words text-[15px] text-ink">{viewing.description}</p>
+          // The cable drawn large beside its facts, as in the final design.
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="eq-panel flex items-center justify-center p-6">
+              <CableFace description={viewing.description} size={220} />
             </div>
-            <KeyFacts
-              label="Cable details"
-              className="[&_dl]:!grid-cols-2 sm:[&_dl]:!grid-cols-3"
-              facts={[
-                { label: 'Item Code', value: viewing.itemCode || '—' },
-                { label: 'Customer Code', value: viewing.customerCode || '—' },
-                { label: 'Family', value: viewing.family || '—' },
-                { label: 'Voltage', value: viewing.voltage || '—' },
-                { label: 'Conductor', value: viewing.display.conductor || '—' },
-                { label: 'Size', value: formatCatalogSize(viewing.display.conductorSize) },
-                { label: 'Cores', value: formatCatalogCores(viewing.display.cores) },
-                { label: 'Insulation', value: viewing.display.insulation || '—' },
-                { label: 'Screen', value: viewing.display.screen || '—' },
-                { label: 'Armour', value: viewing.display.armour || '—' },
-                { label: 'Sheath', value: viewing.display.sheath || '—' },
-                { label: 'Standard', value: viewing.display.standard || '—' },
-              ]}
-            />
+            <dl aria-label="Cable details" className="eq-panel eq-panel-pad space-y-2 text-[13px]">
+              {[
+                ['Item Code', viewing.itemCode || '—'],
+                ['Customer Code', viewing.customerCode || '—'],
+                ['Family', viewing.family || '—'],
+                ['Voltage', viewing.voltage || '—'],
+                ['Conductor', viewing.display.conductor || '—'],
+                ['Size', formatCatalogSize(viewing.display.conductorSize)],
+                ['Cores', formatCatalogCores(viewing.display.cores)],
+                ['Insulation', viewing.display.insulation || '—'],
+                ['Screen', viewing.display.screen || '—'],
+                ['Armour', viewing.display.armour || '—'],
+                ['Sheath', viewing.display.sheath || '—'],
+                ['Standard', viewing.display.standard || '—'],
+              ].map(([label, value]) => (
+                <div key={label} className="flex items-baseline justify-between gap-4">
+                  <dt className="text-muted">{label}</dt>
+                  <dd className="min-w-0 break-words text-end font-semibold text-ink">{value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
         ) : null}
       </Modal>
