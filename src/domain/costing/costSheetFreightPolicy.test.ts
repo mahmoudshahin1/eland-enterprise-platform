@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { costingIncludesFreight, groupFreightAlreadyCosted } from './costSheetFreightPolicy';
 import { buildCostSheetGates } from './costSheetGates';
+import { approvalRequiredAlarms, pricingAlarmsFromCostGates } from '../pricingAlarms';
 
 test('only CostSheet snapshots that carried freight count as freight-included', () => {
   assert.equal(costingIncludesFreight({ costingEngine: 'COSTSHEET', freightIncluded: true }), true);
@@ -19,7 +20,7 @@ test('a group is skipped by the financial offer only when every covered line is 
   assert.equal(groupFreightAlreadyCosted(single, all, new Set(['b'])), true);
 });
 
-test('gates map legacy readiness and engine outcomes and expose bom / fx status', () => {
+test('gates map legacy readiness and engine outcomes to alarms: a missing BOM or rate warns, never blocks', () => {
   const g = buildCostSheetGates({
     legacyBlockingReasons: ['Gate 2 Failed: Cable has no approved BOM lines.'],
     engineErrors: [{ code: 'FX_NOT_CONFIGURED', message: 'Missing exchange rate for EUR.' }],
@@ -28,10 +29,15 @@ test('gates map legacy readiness and engine outcomes and expose bom / fx status'
     drumPriceMissing: false,
   });
   assert.deepEqual(g.gates.map((x) => `${x.gate}:${x.status}`), [
-    'engineering:PASS', 'bom:BLOCKED', 'rawMaterials:PASS', 'prices:PASS', 'fx:BLOCKED', 'drums:WARN',
+    'engineering:PASS', 'bom:WARN', 'rawMaterials:PASS', 'prices:PASS', 'fx:WARN', 'drums:WARN',
   ]);
-  assert.equal(g.bomStatus, 'BLOCKED');
-  assert.equal(g.fxStatus, 'BLOCKED');
+  assert.equal(g.bomStatus, 'READY');
+  assert.equal(g.fxStatus, 'READY');
+  const said = (gate: string) => g.gates.find((x) => x.gate === gate)!.message;
+  assert.equal(said('bom'), 'ALARM: Gate 2 Failed: Cable has no approved BOM lines.');
+  assert.equal(said('fx'), 'ALARM: Missing exchange rate for EUR.');
+  // The missing rate still needs a Sales manager's approval before Issue.
+  assert.ok(approvalRequiredAlarms(pricingAlarmsFromCostGates(g.gates)).includes('FX_NOT_CONFIGURED'));
   const ok = buildCostSheetGates({ legacyBlockingReasons: [], engineErrors: [], loadErrors: [], assumedDrumPlan: false, drumPriceMissing: false });
   assert.ok(ok.gates.every((x) => x.status === 'PASS'));
   assert.equal(ok.bomStatus, 'READY');

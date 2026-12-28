@@ -84,7 +84,7 @@ test('an assumed plan with cut = len adds no drum scrap and feeds the estimate e
   if (out.ok) assert.equal(out.result.lines[0].scrapFraction, 0);
 });
 
-test('engine returns typed gate errors instead of throwing', () => {
+test('a missing rate or price is a named alarm on a cost worked out without it; a wrong margin is still refused', () => {
   const input = {
     orderMeters: 1000,
     cutMeters: 1000,
@@ -107,14 +107,22 @@ test('engine returns typed gate errors instead of throwing', () => {
     insuranceMap: {},
   };
   const noFx = computeCostSheetEstimate(input);
-  assert.equal(noFx.ok, false);
-  if (noFx.ok === false) assert.equal(noFx.errors[0].code, 'FX_NOT_CONFIGURED');
+  // Owner decision, 24 Dec: the costing goes on and says what is missing; Issue then needs a Sales manager's approval.
+  assert.equal(noFx.ok, true);
+  if (noFx.ok) {
+    assert.deepEqual(noFx.result.priceAlarms?.map((a) => a.code), ['FX_NOT_CONFIGURED']);
+    assert.equal(noFx.result.materialPerKmBase, 0, 'the material without a rate is not in the cost, never converted at 1');
+  }
   const noPrice = computeCostSheetEstimate({ ...input, fx: { USD: { sell: 50, buy: 50 } }, materials: [{ ...input.materials[0], price: null }] });
-  if (noPrice.ok === false) assert.equal(noPrice.errors[0].code, 'MISSING_PRICE');
-  else assert.fail('expected MISSING_PRICE');
-  const noDrums = computeCostSheetEstimate({ ...input, drums: [] });
-  if (noDrums.ok === false) assert.equal(noDrums.errors[0].code, 'NO_DRUMS');
-  else assert.fail('expected NO_DRUMS');
+  assert.equal(noPrice.ok, true);
+  if (noPrice.ok) {
+    assert.deepEqual(noPrice.result.priceAlarms?.map((a) => a.code), ['MISSING_PRICE']);
+    assert.equal(noPrice.result.materialPerKmBase, 0);
+  }
+  // No drums: no drum cost here. Costing done itself refuses a cable whose drums were not saved (costingPreview.db.test.ts).
+  const noDrums = computeCostSheetEstimate({ ...input, fx: { USD: { sell: 50, buy: 50 } }, drums: [] });
+  assert.equal(noDrums.ok, true);
+  if (noDrums.ok) assert.equal(noDrums.result.drumCostPerKm, 0);
   const badMargin = computeCostSheetEstimate({ ...input, fx: { USD: { sell: 50, buy: 50 } }, margin: 1.2 });
   if (badMargin.ok === false) assert.equal(badMargin.errors[0].code, 'MARGIN_INVALID');
   else assert.fail('expected MARGIN_INVALID');

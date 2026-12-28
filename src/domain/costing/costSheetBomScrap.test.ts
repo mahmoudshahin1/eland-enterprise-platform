@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computeCostSheetEstimate } from './costSheetEstimate';
 import { buildCostSheetGates } from './costSheetGates';
+import { approvalRequiredAlarms, pricingAlarmsFromCostGates } from '../pricingAlarms';
 import { costPreviewBomLines, costingDoneFix, scrapRuleNames } from './costPreview';
 import { csAutoRule } from './costSheetScrap';
 import {
@@ -138,7 +139,7 @@ test('an m2 line is its m2 times the weight of one m2; without the weight it is 
   assert.match(costingDoneFix(`costing is not ready: BOM_UNIT_NOT_KG: ${err.message}`), /weight of one m2/);
 });
 
-test('a BOM line not in kg is out of the cost, blocks the BOM gate, and says what to fix', () => {
+test('a BOM line not in kg is out of the cost, raises an alarm on the BOM gate (never a block), and says what to fix', () => {
   const err = bomUnitNotKgError('TP7', 'Copper tape', 'pcs');
   assert.equal(err.code, 'BOM_UNIT_NOT_KG');
   assert.equal(err.message, 'BOM line TP7 (Copper tape) is in pcs, not kg: it is left out of the cost. Change it to kg per km in the BOM.');
@@ -151,8 +152,10 @@ test('a BOM line not in kg is out of the cost, blocks the BOM gate, and says wha
     drumPriceMissing: false,
   });
   const bomGate = gates.find((g) => g.gate === 'bom')!;
-  assert.deepEqual([bomGate.status, bomGate.codes, bomGate.message], ['BLOCKED', ['BOM_UNIT_NOT_KG'], err.message]);
-  assert.equal(bomStatus, 'BLOCKED');
+  assert.deepEqual([bomGate.status, bomGate.codes, bomGate.message], ['WARN', ['BOM_UNIT_NOT_KG'], `ALARM: ${err.message}`]);
+  assert.equal(bomStatus, 'READY');
+  // The alarm is what stops the offer: Issue needs a Sales manager's approval with a reason (pricingAlarms.ts).
+  assert.deepEqual(approvalRequiredAlarms(pricingAlarmsFromCostGates(gates)), ['BOM_UNIT_NOT_KG']);
   assert.equal(gates.find((g) => g.gate === 'prices')!.status, 'PASS', 'not a price problem');
   assert.equal(
     costingDoneFix(`costing is not ready: BOM_UNIT_NOT_KG: ${err.message}`),

@@ -112,7 +112,7 @@ test('stale data turns a passing prices / fx gate into a warning (never a block)
   assert.equal(fxStatus, 'READY', 'a warning does not block');
   assert.deepEqual(costPreviewWarnings([], gates), [stale[0].message, stale[1].message]);
 
-  const blocked = buildCostSheetGates({
+  const noRate = buildCostSheetGates({
     legacyBlockingReasons: [],
     engineErrors: [{ code: 'FX_NOT_CONFIGURED', message: 'Missing exchange rate for EUR.' }],
     loadErrors: [],
@@ -120,5 +120,7 @@ test('stale data turns a passing prices / fx gate into a warning (never a block)
     drumPriceMissing: false,
     staleWarnings: stale,
   });
-  assert.equal(blocked.gates.find((g) => g.gate === 'fx')!.status, 'BLOCKED', 'a block stays a block');
+  // A missing rate keeps its own alarm; the age of another rate never replaces it.
+  const missing = noRate.gates.find((g) => g.gate === 'fx')!;
+  assert.deepEqual([missing.status, missing.codes, missing.message], ['WARN', ['FX_NOT_CONFIGURED'], 'ALARM: Missing exchange rate for EUR.']);
 });
