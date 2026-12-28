@@ -52,7 +52,8 @@ Start-up sequence (`docker/entrypoint.sh`), visible in the log:
    materials) in one transaction, so VIP **Calculate** works on the imported cables without `SETTINGS_MISSING`.
 6. Delivery masters (`LOAD_DELIVERY_MASTERS=1`, rc8): loads the approved Eland delivery combinations (UK DAP Doncaster,
    NL CIF Rotterdam, PT CIF Sines, PT CIF Lisbon) for customer C-ELAND; idempotent, skipped when the customer is missing.
-7. Test accounts (`SEED_TEST_ACCOUNTS=1`): see section 4. rc6 creates the demo Technical Office team `DEMO-TO`
+7. Test accounts (`SEED_TEST_ACCOUNTS=1`): the department accounts (`scripts/seedQuotationFlowAccounts.ts`: manager,
+   section head and two staff, Sales and the Technical Office by region) and the role accounts; see section 4. rc6 creates the demo Technical Office team `DEMO-TO`
    when it is missing, so `to.manager` can assign `to.engineer`.
 8. Customer portal permissions backfill (`scripts/backfillCustomerPortalPermissions.ts`): idempotent, grants default
    portal permissions only to `ACTIVE` `CustomerUser` links that currently have zero permission rows (never touches

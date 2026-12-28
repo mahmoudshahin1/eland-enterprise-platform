@@ -47,6 +47,10 @@ if [ "${APPLY_COSTING_SEED:-1}" = "1" ]; then
 fi
 
 if [ "${SEED_TEST_ACCOUNTS:-0}" = "1" ]; then
+  # The accounts of each department first (manager, section head, two staff; Sales and the Technical Office by
+  # region), since they create the departments and teams; then one account for every other role.
+  echo "[entrypoint] test accounts of every department"
+  SEED_QUOTATION_FLOW_ACCOUNTS=1 npx tsx scripts/seedQuotationFlowAccounts.ts
   echo "[entrypoint] test accounts for every role"
   npx tsx scripts/seedTestAccounts.ts
 fi
