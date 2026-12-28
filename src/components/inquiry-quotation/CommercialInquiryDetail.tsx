@@ -58,6 +58,7 @@ import { useDrumMasterList } from '../common/DrumMasterSelect';
 import { InquiryHeaderForm } from './InquiryHeaderForm';
 import { InquiryFieldVisibilityPanel } from './InquiryFieldVisibilityPanel';
 import { InquirySummaryBar } from './InquirySummaryBar';
+import { CableFace } from '../ui/art3d/CableFace';
 import { WorkflowStatusIndicator } from './WorkflowStatusIndicator';
 import { WorkflowStatusWorkspaceTab } from './WorkflowStatusWorkspaceTab';
 import { InquiryColumnVisibilityModal } from './InquiryColumnVisibilityModal';
@@ -2236,9 +2237,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
     inquiry.commercialMetadata?.submittedToSales !== true;
   // The same list Submit checks (Missing Information), shown while there is still something to submit.
   const submitNeedsShown = isEditable && !salesPage && !salesQuotationStaff && canShowInquirySubmit(inquiry.status);
-  // The cable table, the drums and the container drawings need the whole width, so the side cards stand under them; an offer
-  // for the customer keeps its price card beside every tab.
-  const sideCardsBeside = customerOfferDecisionPending || !['lines', 'cutting', 'drum_plan', 'container_study'].includes(tab);
+  // The tabs and their tables need the whole width (beside a column the last tabs were cut off), so the side cards stand
+  // under them; an offer waiting for the customer keeps its price card beside every tab.
+  const sideCardsBeside = customerOfferDecisionPending;
 
   return (
     <div className="space-y-4">
@@ -3329,45 +3330,51 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                                 data-label={col.id === 'cableDescription' ? undefined : col.label}
                                 className={
                                   col.id === 'cableDescription'
-                                    ? 'min-w-[180px] max-w-[360px] whitespace-normal break-words max-sm:!min-w-0 max-sm:!text-left'
+                                    ? `${isCustomer ? 'min-w-[200px]' : 'min-w-[180px]'} max-w-[360px] whitespace-normal break-words max-sm:!min-w-0 max-sm:!text-left`
                                     : `whitespace-nowrap ${col.dataType === 'number' ? 'eq-num' : ''}`
                                 }
                               >
-                                {col.id === 'drumType' && line.id ? (
-                                  // The cutting lengths open from this button, in their own window.
-                                  <button
-                                    type="button"
-                                    title="Cutting lengths"
-                                    data-testid="line-cutting-lengths"
-                                    onClick={() => setScheduleLineId(line.id)}
-                                    className="eq-btn2 min-h-[34px] whitespace-nowrap px-3 text-[13px]"
-                                  >
-                                    <Scissors className="h-3.5 w-3.5" aria-hidden />
-                                    <span>Cutting lengths</span>
-                                  </button>
-                                ) : null}
-                                <div className={col.id === 'drumType' ? 'mt-1 text-[12px]' : undefined}>{lineCell(line, col.id)}</div>
-                                {col.id === 'cableDescription' && visibleLineColumns.some((c) => c.id === 'attachments') && (
-                                  <div className="mt-1">
-                                    <InquiryLineAttachmentsCell
-                                      inquiryId={inquiry.id}
-                                      line={line}
-                                      jwtToken={jwtToken}
-                                      canEdit={canEditLineAttachments && isEditable}
-                                      onChanged={() => void load()}
-                                    />
+                                {/* The customer sees the cable drawn beside its description, as in the final design. */}
+                                <div className={col.id === 'cableDescription' && isCustomer ? 'flex items-center gap-2.5' : 'contents'}>
+                                  {col.id === 'cableDescription' && isCustomer ? <CableFace description={line.cableDescription} size={36} /> : null}
+                                  <div className={col.id === 'cableDescription' && isCustomer ? 'min-w-0 flex-1' : 'contents'}>
+                                    {col.id === 'drumType' && line.id ? (
+                                      // The cutting lengths open from this button, in their own window.
+                                      <button
+                                        type="button"
+                                        title="Cutting lengths"
+                                        data-testid="line-cutting-lengths"
+                                        onClick={() => setScheduleLineId(line.id)}
+                                        className="eq-btn2 min-h-[34px] whitespace-nowrap px-3 text-[13px]"
+                                      >
+                                        <Scissors className="h-3.5 w-3.5" aria-hidden />
+                                        <span>Cutting lengths</span>
+                                      </button>
+                                    ) : null}
+                                    <div className={col.id === 'drumType' ? 'mt-1 text-[12px]' : undefined}>{lineCell(line, col.id)}</div>
+                                    {col.id === 'cableDescription' && visibleLineColumns.some((c) => c.id === 'attachments') && (
+                                      <div className="mt-1">
+                                        <InquiryLineAttachmentsCell
+                                          inquiryId={inquiry.id}
+                                          line={line}
+                                          jwtToken={jwtToken}
+                                          canEdit={canEditLineAttachments && isEditable}
+                                          onChanged={() => void load()}
+                                        />
+                                      </div>
+                                    )}
+                                    {tucked(col.id).length > 0 && (
+                                      <div className="text-[12px] font-normal text-muted">
+                                        {tucked(col.id).map((extra, index) => (
+                                          <React.Fragment key={extra.id}>
+                                            {index > 0 ? ' · ' : null}
+                                            {extra.label} {lineCell(line, extra.id)}
+                                          </React.Fragment>
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
-                                )}
-                                {tucked(col.id).length > 0 && (
-                                  <div className="text-[12px] font-normal text-muted">
-                                    {tucked(col.id).map((extra, index) => (
-                                      <React.Fragment key={extra.id}>
-                                        {index > 0 ? ' · ' : null}
-                                        {extra.label} {lineCell(line, extra.id)}
-                                      </React.Fragment>
-                                    ))}
-                                  </div>
-                                )}
+                                </div>
                               </td>
                             ))}
                           {!salesReadsLines && <td className="eq-num whitespace-nowrap sticky right-0 z-[1] bg-white border-l border-line">
