@@ -79,14 +79,15 @@ describe('Cost preview panel (drawn)', () => {
     assert.match(text(b), /Costing done builds the cutting and drum plans/);
   });
 
-  it('a refused preview: each problem with what to fix; Costing done is off with the reason', () => {
+  it('a refused preview: each problem with what to fix; the note says Costing done will be refused, and why', () => {
     const t = text(panel({ preview: REFUSED }));
     assert.match(t, /Costing done will refuse this quotation until this is fixed: Line 2 \(RM-X\): no approved raw material price for RM-9 What to fix: Approve a price for these raw materials in Raw material prices\./);
     assert.match(t, /Cannot be costed: no approved raw material price for RM-9/);
     assert.match(t, /Total of the lines that can be costed \(1 of 2\)/);
     const b = bar(REFUSED);
-    assert.match(b, /<button[^>]*disabled=""[^>]*>Costing done<\/button>/);
-    assert.match(text(b), /Costing done is off: the preview found problems that stop it/);
+    // The button stays on: the server checks again when it is pressed, and refuses.
+    assert.doesNotMatch(b, /disabled/);
+    assert.match(text(b), /Costing done will be refused until this is fixed\. Line 2 \(RM-X\): no approved raw material price for RM-9\./);
   });
 
   it('an error: the server message, no table; Costing done stays on (the server checks when it is pressed)', () => {
@@ -118,11 +119,11 @@ describe('Cost preview model', () => {
     assert.deepEqual(warningItems(PASS), [{ where: 'Line 1 (CU-4X70)', text: 'Scrap rule R1 has no rate for PVC.' }]);
   });
 
-  it('Costing done is off only when the server said it would be refused', () => {
-    assert.equal(costingDoneState(null).disabled, false);
-    assert.equal(costingDoneState(PASS).disabled, false);
-    assert.equal(costingDoneState(REFUSED).disabled, true);
-    // The server decision wins over the line view: a complete-looking preview the server refused stays off.
-    assert.equal(costingDoneState({ ...PASS, costingDoneWouldPass: false }).disabled, true);
+  it('the note says Costing done will be refused only when the server said so', () => {
+    assert.ok(!costingDoneState(null).refused);
+    assert.ok(!costingDoneState(PASS).refused);
+    assert.equal(costingDoneState(REFUSED).refused, true);
+    // The server decision wins over the line view: a complete-looking preview the server refused says so.
+    assert.equal(costingDoneState({ ...PASS, costingDoneWouldPass: false }).refused, true);
   });
 });
