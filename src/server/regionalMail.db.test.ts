@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { getPrisma } from './db';
 import { peopleOfOtherRegions } from './regionalMail';
+import { notifyWorkflowTransition } from './workflowNotificationService';
 
 const stamp = `rm${Date.now()}`;
 
@@ -24,10 +25,25 @@ describe('people of other regions', { skip: !process.env.DATABASE_URL }, () => {
     await prisma.orgTeam.deleteMany({ where: { id: { in: [id.LOCAL, id.EXPORT_AFRICA] } } });
   });
 
-  it('only a person whose teams are all elsewhere is left out; never a manager, never everybody', async () => {
+  it('only a person whose teams are all elsewhere is left out, a regional manager too; never everybody', async () => {
     const all = ['local', 'africa', 'both', 'none', 'boss'].map((w) => id[w]);
-    assert.deepEqual([...(await peopleOfOtherRegions(all, 'LOCAL'))], [id.africa]);
+    assert.deepEqual([...(await peopleOfOtherRegions(all, 'LOCAL'))], [id.africa, id.boss]);
     assert.equal((await peopleOfOtherRegions(all, null)).size, 0);
     assert.equal((await peopleOfOtherRegions([id.africa], 'LOCAL')).size, 0);
+  });
+
+  it("a sales order's mail to the Technical Office stays in the quotation's region; the bell stays", async () => {
+    const prisma = getPrisma()!;
+    const inquiry = await prisma.commercialInquiry.create({ data: { inquiryNumber: `${stamp}-INQ`, customerId: stamp, customerName: stamp, status: 'QUOTED', currency: 'USD', marketRegion: 'LOCAL' } as never });
+    const mailed: string[] = [];
+    const bells: string[] = [];
+    await notifyWorkflowTransition('SALES_ORDER_CREATED_TO_TECHNICAL_OFFICE', { inquiryId: inquiry.id, salesOrderNumber: 'SO-1' }, {
+      teamEmails: (extra) => extra,
+      enqueueEmail: (async (mail: { toAddress: string }) => { mailed.push(mail.toAddress); }) as never,
+      createUserNotification: (async (bell: { userAccountId?: string }) => { bells.push(String(bell.userAccountId)); return {}; }) as never,
+    });
+    assert.ok(bells.includes(id.boss), 'the other region keeps its bell');
+    assert.ok(!mailed.includes(`${stamp}boss@energya.local`), 'and gets no mail');
+    await prisma.commercialInquiry.delete({ where: { id: inquiry.id } });
   });
 });
