@@ -1,6 +1,7 @@
 import React from 'react';
 import type { PriceTermsDraft } from '../../../../domain/salesPriceTerms';
 import { Card } from '../../../ui/Card';
+import { TechQuoteCableSection } from '../../../quotation-flow/TechQuoteCableSection';
 import { moneyLabel, priceAgainOffered } from './quotationSectionSteps';
 import type { V2QuotationOffer } from './useV2QuotationOffer';
 
@@ -69,7 +70,12 @@ export const SalesPriceTermsPanel: React.FC<{ offer: V2QuotationOffer; blockedRe
             {lines.map((line) => (
               <tr key={line.id} data-testid={`terms-line-${line.lineNumber}`}>
                 <td className="font-semibold text-ink">
-                  {line.lineNumber}. {line.itemDescription}
+                  <span className="flex items-center gap-3">
+                    <TechQuoteCableSection line={{ description: line.itemDescription ?? '', cores: null, conductorMaterial: null, voltage: null }} />
+                    <span className="min-w-0">
+                      {line.lineNumber}. {line.itemDescription}
+                    </span>
+                  </span>
                 </td>
                 <td className="eq-num">
                   <PercentBox label={`Margin % of line ${line.lineNumber}`} testId={`terms-margin-${line.lineNumber}`} value={draft.lines[line.id]?.margin ?? ''} placeholder={draft.margin || 'By rule'} disabled={readOnly} onChange={(margin) => setLine(line.id, { margin })} />

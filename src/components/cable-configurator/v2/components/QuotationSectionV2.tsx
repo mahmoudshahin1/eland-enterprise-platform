@@ -197,7 +197,7 @@ const QuotationSectionV2View: React.FC<{ offer: V2QuotationOffer; hideNextStep?:
                   {technical ? ` · ${technical}` : ''}
                   {returned ? ' · Returned' : ''}
                 </Fact>
-                {quotation.validUntil && <Fact label="Valid until">{new Date(quotation.validUntil).toLocaleDateString()}</Fact>}
+                {quotation.validUntil && <Fact label="Valid until">{new Date(quotation.validUntil).toLocaleDateString('en-GB')}</Fact>}
                 {quotation.quotationReturnReason ? (
                   <div className="min-w-0 break-words sm:col-span-2">
                     <dt className="text-[13px] text-muted">Return reason</dt>

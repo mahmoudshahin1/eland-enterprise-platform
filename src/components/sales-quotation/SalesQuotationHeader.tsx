@@ -73,6 +73,8 @@ export const SalesQuotationHeader: React.FC<{
                 onFailed={take.onFailed}
               />
             )}
+            {/* The main step first, the others after it, as the final design orders every row of buttons. */}
+            {steps.primary && <StepButton step={steps.primary} primary busy={busy} onStep={onStep} />}
             {steps.others.map((step) => (
               <StepButton key={salesStepKey(step)} step={step} primary={false} busy={busy} onStep={onStep} />
             ))}
@@ -81,7 +83,6 @@ export const SalesQuotationHeader: React.FC<{
                 {OTHER_REPLY_LABEL}
               </button>
             )}
-            {steps.primary && <StepButton step={steps.primary} primary busy={busy} onStep={onStep} />}
           </div>
         }
       />
