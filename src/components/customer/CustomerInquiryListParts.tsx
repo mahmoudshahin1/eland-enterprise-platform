@@ -46,7 +46,10 @@ export function RowActions({
   onView,
   onToggleMenu,
   onAction,
+  hideView = false,
 }: {
+  /** A card already has its View button. */
+  hideView?: boolean;
   actions: CustomerInquiryRowAction[];
   open: boolean;
   menuRef?: React.Ref<HTMLDivElement>;
@@ -57,9 +60,11 @@ export function RowActions({
   const extra: CustomerInquiryRowAction[] = actions.filter((action) => action !== 'view' && action !== 'download_pdf');
   return (
     <div className="relative flex justify-end gap-0.5" ref={menuRef}>
-      <IconButton label="View inquiry" onClick={onView}>
-        <Eye className="h-4 w-4" />
-      </IconButton>
+      {!hideView && (
+        <IconButton label="View inquiry" onClick={onView}>
+          <Eye className="h-4 w-4" />
+        </IconButton>
+      )}
       {extra.length > 0 && (
         <>
           <IconButton label="More actions" onClick={onToggleMenu} menuOpen={open}>

@@ -11,7 +11,7 @@ import {
 import type { CustomerInquiryListState } from './useCustomerInquiryList';
 
 /** The register's filter fields (shown in the filter panel on desktop and in the Filters drawer). */
-export function CustomerInquiryListFilters({ list }: { list: CustomerInquiryListState }) {
+export function CustomerInquiryListFilters({ list, stacked = false }: { list: CustomerInquiryListState; stacked?: boolean }) {
   const {
     tab,
     searchInput,
@@ -26,9 +26,10 @@ export function CustomerInquiryListFilters({ list }: { list: CustomerInquiryList
     setDateTo,
     setPage,
   } = list;
+  // In the Filters window the fields stand one under the other, as in the final design.
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))]">
-      <FilterField label="Search" className="sm:col-span-2 lg:col-span-1">
+    <div className={stacked ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))]'}>
+      <FilterField label="Search" className={stacked ? '' : 'sm:col-span-2 lg:col-span-1'}>
         <span className="relative block">
           <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
           <Input

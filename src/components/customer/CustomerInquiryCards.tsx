@@ -1,6 +1,7 @@
 import React from 'react';
 import { Eye } from 'lucide-react';
 import { inquiryCardLead } from '../inquiry-quotation/inquiryCardLead';
+import { CableFace } from '../ui/art3d/CableFace';
 import { Button, Card, VersionLabel } from '../ui';
 import { shouldOpenOnRowClick } from '../ui/rowClick';
 import { InquiryStatusBadge, RowActions } from './CustomerInquiryListParts';
@@ -25,11 +26,10 @@ export function CustomerInquiryCards({ list }: { list: CustomerInquiryListState 
             }}
             data-testid="inquiry-card"
             data-tone={customerRowTone(row.statusTone)}
-            className="eq-row h-full min-w-0 cursor-pointer !p-0 [&>div]:flex [&>div]:h-full [&>div]:flex-col [&>div]:gap-3"
+            className="eq-row h-full min-w-0 cursor-pointer !border-s-[3px] !border-s-[var(--row-colour)] !p-0 [&>div]:flex [&>div]:h-full [&>div]:flex-col [&>div]:gap-3"
           >
-            <p className="text-[17px] font-semibold tabular-nums text-ink" data-testid="inquiry-card-lead">
-              {lead?.leadLine || row.quantityLabel}
-            </p>
+            {/* As the final design: the first cable drawn, the number, then value, drums and length. */}
+            <CableFace description={inquiry?.lines?.[0]?.cableDescription || ''} size={52} />
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="flex min-w-0 items-center gap-2">
                 <input
@@ -45,6 +45,9 @@ export function CustomerInquiryCards({ list }: { list: CustomerInquiryListState 
               </div>
               <InquiryStatusBadge label={row.statusLabel} tone={row.statusTone} detail={row.statusDetail} />
             </div>
+            <p className="text-[17px] font-semibold tabular-nums text-ink" data-testid="inquiry-card-lead">
+              {lead?.leadLine || row.quantityLabel}
+            </p>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[13px]">
               <dt className="text-muted">Project</dt>
               <dd className="break-words font-semibold text-ink">{row.projectName}</dd>
@@ -80,6 +83,7 @@ export function CustomerInquiryCards({ list }: { list: CustomerInquiryListState 
               </div>
               <RowActions
                 actions={row.actions}
+                hideView
                 open={menuId === row.id}
                 menuRef={menuId === row.id ? menuRef : undefined}
                 onView={() => openInquiry(row.id)}

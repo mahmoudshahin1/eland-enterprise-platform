@@ -194,7 +194,7 @@ export const CustomerInquiryList: React.FC<CustomerInquiryListProps> = (props) =
           </div>
         }
       >
-        {filterControls}
+        <CustomerInquiryListFilters list={list} stacked />
       </Drawer>
     </div>
   );
