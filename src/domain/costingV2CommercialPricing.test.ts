@@ -1,3 +1,4 @@
+import { approvalRequiredAlarms } from './pricingAlarms';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Prisma } from '@prisma/client';
@@ -240,7 +241,7 @@ describe('Costing V2 commercial pricing — markup/margin Decimal resolver', () 
     assert.equal(conflict.code, 'PRICING_RULE_CONFLICT');
   });
 
-  it('7. Valid Costing V2 cost, no applicable rule → Costing valid conceptually, Pricing NOT_CONFIGURED, no fake selling price', () => {
+  it('7. Valid Costing V2 cost, no applicable rule → the price is the cost with no margin, and an alarm a Sales manager must approve', () => {
     const result = calculateCommercialSellingPrice(
       {
         materialCost: new Prisma.Decimal(100),
@@ -253,12 +254,11 @@ describe('Costing V2 commercial pricing — markup/margin Decimal resolver', () 
       },
       { approvedPricingRules: [] }
     );
-    assert.equal(result.success, false);
-    assert.equal(result.pricingStatus, 'PRICING_NOT_CONFIGURED');
-    assert.equal(result.errorCode, 'PRICING_NOT_CONFIGURED');
-    assert.equal(result.finalSellingPrice, null);
-    assert.equal(result.baseSellingPrice, null);
-    assert.equal(result.finalSellingPriceExact, null);
+    // Owner decision, 24 December (docs/handoff/HANDOFF-2026-12-24.md, 3B): keep calculating, and say it in words.
+    assert.equal(result.success, true);
+    assert.equal(result.finalSellingPriceExact, '100');
     assert.equal(result.materialCostExact, '100');
+    assert.ok(result.alarms.includes('FALLBACK_0PCT_MARGIN'), JSON.stringify(result.alarms));
+    assert.deepEqual(approvalRequiredAlarms(result.alarms), ['FALLBACK_0PCT_MARGIN'], 'Issue waits for a Sales manager');
   });
 });
