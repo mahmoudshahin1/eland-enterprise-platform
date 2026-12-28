@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import type { RequestActor } from '../auth';
 import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from '../costingDoneTestFixture';
 import { disconnectPrisma, getPrisma } from '../db';
+import { startPackingRulesNow } from '../../testSupport/masterFixtures';
 import { ensureIdentitySeed } from '../identityService';
 import { addContainerSafetyVersion, listContainerSafety, retireContainerSafetyVersion, verifyContainerSafetyVersion } from '../packing/containerSafetyService';
 import { addDrumSafetyVersion, retireDrumSafetyVersion, verifyDrumSafetyVersion } from '../packing/drumSafetyService';
@@ -44,6 +45,7 @@ describe('R13-8A the container study (database)', { skip: !hasDb && 'DATABASE_UR
 
   before(async () => {
     await ensureIdentitySeed();
+    await startPackingRulesNow(getPrisma()!);
     people.sales = await testPerson(stamp, 'sales', 'SALES_REPRESENTATIVE');
     people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
     people.engineer2 = await testPerson(stamp, 'eng2', 'TECHNICAL_OFFICE_ENGINEER');

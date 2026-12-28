@@ -6,6 +6,7 @@ import { PACKING_ALARM } from '../../domain/packing/packingAlarms';
 import type { RequestActor } from '../auth';
 import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from '../costingDoneTestFixture';
 import { disconnectPrisma, getPrisma } from '../db';
+import { startPackingRulesNow } from '../../testSupport/masterFixtures';
 import { ensureIdentitySeed } from '../identityService';
 import { getTechnicalOfficeQuotation, suggestTechnicalOfficeDrums } from '../quotationFlowTechnicalRepository';
 import { listLinePackingChoices, setTechnicalLinePacking } from './linePackingService';
@@ -36,6 +37,7 @@ describe('R13-7A the Packing button of a cable (database)', { skip: !hasDb && 'D
 
   before(async () => {
     await ensureIdentitySeed();
+    await startPackingRulesNow(getPrisma()!);
     people.sales = await testPerson(stamp, 'sales', 'SALES_REPRESENTATIVE');
     people.engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
     people.engineer2 = await testPerson(stamp, 'eng2', 'TECHNICAL_OFFICE_ENGINEER');

@@ -17,6 +17,7 @@ import {
   saveCableBoms,
 } from '../services/cableBomService';
 import { checkDatabase, disconnectPrisma, getPrisma } from '../server/db';
+import { seedBomConflictRegister } from '../server/governanceRepository';
 import { listBoms, persistCableBomExcelCommit } from '../server/masterDataRepository';
 
 dotenv.config();
@@ -124,6 +125,8 @@ describe('Task 04B-9 Cable BOM PG write + audit evidence', () => {
   before(async () => {
     const health = await checkDatabase();
     assert.equal(health.ok, true, health.error || 'PostgreSQL required');
+    // The import counts the 81 conflicts; their official numbers come from this register step.
+    await seedBomConflictRegister();
   });
 
   after(async () => {

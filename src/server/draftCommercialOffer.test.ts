@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import dotenv from 'dotenv';
 import {
   buildIssuedCommercialOfferDocument,
@@ -10,6 +10,10 @@ import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import type { RequestActor } from './auth';
 import { disconnectPrisma, getPrisma } from './db';
 import { generateV2QuotationPdf } from './v2QuotationPdfService';
+import { cleanupCostableMasters, deleteTestInquiries, quotationWithCosting, seedCostableMasters, testPerson, type CostableMasters } from './costingDoneTestFixture';
+import { ensureIdentitySeed } from './identityService';
+import { runQuotationFlowAction } from './quotationFlowService';
+import { createV2QuotationDraft, persistV2QuotationPricing } from './v2QuotationRepository';
 
 dotenv.config();
 
@@ -48,7 +52,34 @@ function snapshotState(row: {
 }
 
 describe('draft commercial offer', () => {
+  const stamp = `DCO${Date.now().toString(36)}`;
+  let masters: CostableMasters | null = null;
+
+  // The suite's own priced, unissued quotation, so it needs none in the database.
+  before(async () => {
+    await ensureIdentitySeed();
+    const sales = await testPerson(stamp, 'sales', 'SALES_REPRESENTATIVE');
+    const engineer = await testPerson(stamp, 'eng', 'TECHNICAL_OFFICE_ENGINEER');
+    const costing = await testPerson(stamp, 'cost', 'COSTING_USER');
+    masters = await seedCostableMasters(stamp);
+    const { inquiryId } = await quotationWithCosting(
+      stamp,
+      'DRAFT',
+      [{ materialNumber: masters.material, drums: [{ drumCode: masters.drums.large, noOfDrums: 1, cuttingLengthM: 1000 }] }],
+      { sales, engineer }
+    );
+    await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, costing);
+    await createV2QuotationDraft(inquiryId, sales, {});
+    await persistV2QuotationPricing(inquiryId, sales, {});
+  });
+
   after(async () => {
+    const prisma = getPrisma()!;
+    await deleteTestInquiries(`INQ-${stamp}`);
+    const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
+    await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });
+    await prisma.userAccount.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
+    await cleanupCostableMasters(stamp, masters);
     await disconnectPrisma();
   });
 

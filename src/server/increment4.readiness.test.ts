@@ -6,6 +6,7 @@ import { findConflictingBomWeightGroups } from '../services/bomDuplicateForensic
 import { commitCables, commitRawMaterials, memoryImportStores, previewKind } from '../services/importPipelineService';
 import { I4_FIXTURE_AUTHORITY, I4_FIXTURE_CABLE_ROW, I4_FIXTURE_EXISTING_MATERIAL } from '../fixtures/increment4/cableMasterFixtures';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
+import { seedBomConflictRegister } from './governanceRepository';
 import {
   appendRawMaterialPrice,
   createRawMaterial,
@@ -103,6 +104,8 @@ describe('Increment 4 PostgreSQL readiness (fixture data only)', () => {
   before(async () => {
     const health = await checkDatabase();
     assert.equal(health.ok, true, health.error || 'PostgreSQL required');
+    // The import counts the 81 conflicts; their official numbers come from this register step.
+    await seedBomConflictRegister();
   });
 
   after(async () => {

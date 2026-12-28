@@ -15,7 +15,7 @@ import {
   summarizeGovernanceRegister,
   validateBomImportConflictPreservation,
 } from '../server/bomConflictGovernanceService';
-import { listBomConflictRegister } from '../server/governanceRepository';
+import { listBomConflictRegister, seedBomConflictRegister } from '../server/governanceRepository';
 import {
   allCutoverGatesPassed,
   canPromoteToPostgresqlSot,
@@ -33,6 +33,8 @@ describe('Task 04B-13 Cable BOM conflict governance', () => {
   before(async () => {
     const health = await checkDatabase();
     assert.equal(health.ok, true, health.error);
+    // The import counts the 81 conflicts; their official numbers come from this register step.
+    await seedBomConflictRegister();
   });
 
   after(async () => {
