@@ -183,6 +183,8 @@ describe('R13-7A the Packing button of a cable (database)', { skip: !hasDb && 'D
   it('a drum rule restricts the drum suggestion to its reels while Packing is on, and not when it is off', async () => {
     const unrestricted = await suggestTechnicalOfficeDrums(inquiryId, lineId, { totalLengthM: 5000 }, people.engineer);
     await createPackingOption({ packingKind: 'DRUM', drumCode: masters!.drums.small, sizeLabel: '1x2.5' }, people.manager);
+    // The rule starts at the database client's clock, which can be a millisecond ahead of this process.
+    await new Promise((resolve) => setTimeout(resolve, 10));
     const on = await suggestTechnicalOfficeDrums(inquiryId, lineId, { totalLengthM: 5000 }, people.engineer).then((r) => r, (e: Error) => e);
     if (on instanceof Error) {
       assert.match(on.message, /drum|length|fit/i, 'with only the small drum allowed the plan may not fit; the refusal is the optimizer\'s own words');
