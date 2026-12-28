@@ -317,6 +317,8 @@ export const ToFlowTable: React.FC<{
   onOpen: (row: FlowListRow) => void;
   selectedId?: string | null;
   renderActions?: (row: FlowListRow) => React.ReactNode;
+  /** The row actions stand at the start of their column, as some final designs draw them. */
+  actionsStart?: boolean;
   page?: { page: number; pageSize: number; total: number; onPage: (p: number) => void };
   testId?: string;
   /** Needed when the columns include 'take'. */
@@ -325,7 +327,7 @@ export const ToFlowTable: React.FC<{
   showLate?: boolean;
   /** The engineer box's shape: files under the number, region under Sales, the date under the status, Take beside the actions. */
   merged?: boolean;
-}> = ({ caption, columns: wanted, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take, showLate = true, merged = false }) => {
+}> = ({ caption, columns: wanted, rows, loading, emptyText, onOpen, selectedId, renderActions, page, testId, take, showLate = true, merged = false, actionsStart = false }) => {
   const takeBeside = merged && wanted.includes('take');
   const columns = merged ? wanted.filter((c) => c !== 'take' && c !== 'files' && c !== 'statusDate' && c !== 'region') : wanted;
   const head = (c: ToFlowColumn) =>
@@ -346,7 +348,7 @@ export const ToFlowTable: React.FC<{
             {columns.map((c) => (
               <th key={c} className="text-left">{head(c)}</th>
             ))}
-            {renderActions && <th className="text-right">{takeBeside ? 'Take · Actions' : 'Actions'}</th>}
+            {renderActions && <th className={actionsStart ? 'text-left' : 'text-right'}>{takeBeside ? 'Take · Actions' : 'Actions'}</th>}
           </tr>
         </thead>
         <tbody>
@@ -382,7 +384,7 @@ export const ToFlowTable: React.FC<{
                   </td>
                 ))}
                 {renderActions && (
-                  <td className="text-right max-sm:!text-left max-sm:!h-auto" data-row-click="ignore">
+                  <td className={`${actionsStart ? 'text-left' : 'text-right'} max-sm:!text-left max-sm:!h-auto`} data-row-click="ignore">
                     <span className="inline-flex items-center justify-end gap-1.5">
                     {takeBeside && takeCell(row, take)}
                     {renderActions(row)}

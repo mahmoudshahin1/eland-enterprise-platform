@@ -275,47 +275,46 @@ export const DepartmentQuotationBox: React.FC<{
       {department === 'procurement' && <PriceRequestsPanel token={token} />}
       {/* The list takes the whole width: beside a panel its columns were cut off. The open quotation follows under it. */}
       <div className="grid grid-cols-1 gap-4">
-        <section className="eq-panel space-y-3 px-4 py-3" aria-label={`${text.title} filters`} data-testid="dept-filters" hidden={ownPage}>
-              {department === 'costing' && (
-                <div role="group" aria-label="Which quotations" className="inline-flex overflow-hidden rounded-btn border border-line">
-                  {(['released', 'questions', 'all'] as CostingScope[]).map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      aria-pressed={scope === s}
-                      onClick={() => setScope(s)}
-                      className={`px-3 py-1.5 text-[12px] font-semibold ${scope === s ? 'bg-brand-500 text-white' : 'bg-white text-brand-500'}`}
-                    >
-                      {s === 'released' ? 'Released' : s === 'questions' ? 'Questions from Sales' : 'All'}
-                    </button>
-                  ))}
-                </div>
-              )}
-            {department === 'planning' && <PlanningFilters value={planning} onChange={setPlanning} />}
-            <ToFlowFilters
-              value={filter}
-              onChange={setFilter}
-              showPriority={false}
-              trailing={
-                <>
-                  {department !== 'planning' && (
-                    <label className="flex items-center gap-1.5 self-end pb-1.5 text-[13px] text-slate-800">
-                      <input type="checkbox" checked={lateOnly} onChange={(e) => setLateOnly(e.target.checked)} data-testid="dept-late-only" /> Late only
-                    </label>
-                  )}
-                  <button
-                    type="button"
-                    className="eq-btn2"
-                    onClick={() => {
-                      setReloadKey((k) => k + 1);
-                      void Promise.all([list.reload(), loadDetail(selectedId)]);
-                    }}
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
+        <section className={`eq-panel px-4 py-3 ${department === 'costing' ? 'flex flex-wrap items-end gap-3' : 'space-y-3'}`} aria-label={`${text.title} filters`} data-testid="dept-filters" hidden={ownPage}>
+          {department === 'costing' && (
+            <div>
+              <span className="mb-1 block text-[12px] font-semibold text-muted">Quotations</span>
+              <div role="group" aria-label="Which quotations" className="eq-seg flex-wrap">
+                {(['released', 'questions', 'all'] as CostingScope[]).map((s) => (
+                  <button key={s} type="button" aria-pressed={scope === s} onClick={() => setScope(s)}>
+                    {s === 'released' ? 'Released' : s === 'questions' ? 'Questions from Sales' : 'All'}
                   </button>
-                </>
-              }
-            />
+                ))}
+              </div>
+            </div>
+          )}
+            {department === 'planning' && <PlanningFilters value={planning} onChange={setPlanning} />}
+            <div className={department === 'costing' ? 'min-w-0 flex-1' : undefined}>
+              <ToFlowFilters
+                value={filter}
+                onChange={setFilter}
+                showPriority={false}
+                trailing={
+                  <>
+                    {department !== 'planning' && (
+                      <label className="flex items-center gap-1.5 self-end pb-1.5 text-[13px] text-slate-800">
+                        <input type="checkbox" checked={lateOnly} onChange={(e) => setLateOnly(e.target.checked)} data-testid="dept-late-only" /> Late only
+                      </label>
+                    )}
+                    <button
+                      type="button"
+                      className="eq-btn2"
+                      onClick={() => {
+                        setReloadKey((k) => k + 1);
+                        void Promise.all([list.reload(), loadDetail(selectedId)]);
+                      }}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Refresh
+                    </button>
+                  </>
+                }
+              />
+            </div>
         </section>
 
         <section className="eq-panel p-0" aria-label={text.title} hidden={ownPage}>
@@ -333,8 +332,9 @@ export const DepartmentQuotationBox: React.FC<{
             loading={list.loading}
             emptyText={text.empty}
             selectedId={selectedId}
+            actionsStart={department === 'costing'}
             renderActions={(row) => (
-              <div className="flex items-center justify-end gap-1.5">
+              <div className={`flex items-center gap-1.5 ${department === 'costing' ? 'justify-start' : 'justify-end'}`}>
                 <button
                   type="button"
                   className="eq-btn2 whitespace-nowrap !bg-tint"
@@ -344,7 +344,7 @@ export const DepartmentQuotationBox: React.FC<{
                   }}
                   aria-label={`Open ${row.inquiryNumber} V${row.versionNo}`}
                 >
-                  Open <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden /> Open
                 </button>
                 <WorkflowButton inquiryId={row.inquiryId} compact />
               </div>
@@ -359,7 +359,8 @@ export const DepartmentQuotationBox: React.FC<{
 
         {!(ownPage && detail) && <aside ref={selectedPanelRef} className="space-y-3 scroll-mt-4" aria-label="Selected quotation">
           {!selectedId ? (
-            <p className="eq-muted px-1">{text.pick}</p>
+            // Costing's list says what to do by itself (final design: no line under it).
+            department === 'costing' ? null : <p className="eq-muted px-1">{text.pick}</p>
           ) : detailError ? (
             <ErrorState title="This quotation could not be opened" message={detailError} next="Pick it again or press Refresh." />
           ) : !detail ? (
