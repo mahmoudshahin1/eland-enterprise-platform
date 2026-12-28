@@ -36,9 +36,9 @@ const DrumRow: React.FC<{ row: CostPreviewDrumRow; index: number; saving: boolea
   return (
     <tr className="border-t border-line" data-testid={`cost-preview-drum-row-${index}`}>
       <td className="px-2 py-1 font-semibold text-ink">{row.drumCode}</td>
-      <td className="px-2 py-1 text-right tabular-nums">{row.numberOfDrums}</td>
-      <td className="px-2 py-1 text-right tabular-nums">{metres(row.cuttingLengthM)}</td>
-      <td className="px-2 py-1">
+      <td data-label="Drums" className="px-2 py-1 text-right tabular-nums">{row.numberOfDrums}</td>
+      <td data-label="Drum length" className="px-2 py-1 text-right tabular-nums">{metres(row.cuttingLengthM)}</td>
+      <td data-label="Standard production length (m)" className="px-2 py-1">
         <div className="flex items-center gap-1">
           <input
             type="number"
@@ -61,7 +61,7 @@ const DrumRow: React.FC<{ row: CostPreviewDrumRow; index: number; saving: boolea
           </div>
         )}
       </td>
-      <td className="px-2 py-1 text-right tabular-nums">{scrap == null ? '—' : metres(scrap)}</td>
+      <td data-label="Scrap per drum" className="px-2 py-1 text-right tabular-nums">{scrap == null ? '—' : metres(scrap)}</td>
     </tr>
   );
 };
@@ -75,7 +75,7 @@ export const CostPreviewDrums: React.FC<CostPreviewDrumsProps> = ({ lineNumber, 
     <p className="text-[12px] text-slate-600">
       Standard production length per drum (at least the drum length). Leave it empty for none: that drum then adds no scrap.
     </p>
-    <table className="w-full text-[12px]">
+    <table className="w-full text-[12px] max-sm:!block">
       <thead>
         <tr className="text-left text-[11px] text-slate-500">
           <th className="px-2 py-1">Drum</th>

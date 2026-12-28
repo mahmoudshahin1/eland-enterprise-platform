@@ -15,9 +15,9 @@ export interface CostPreviewScrapEditing {
   onDrumLength?: (lineId: string, input: DrumStandardLengthInput) => void;
 }
 
-const LineRow: React.FC<{ line: CostPreviewLine; bomOpen?: boolean; onToggleBom?: () => void }> = ({ line, bomOpen, onToggleBom }) => (
+const LineRow: React.FC<{ line: CostPreviewLine; bomOpen?: boolean; onToggleBom?: () => void; unit: string }> = ({ line, bomOpen, onToggleBom, unit }) => (
   <tr className="border-t border-line align-top" data-testid={`cost-preview-line-${line.lineNumber}`}>
-    <td className="px-2 py-1.5 tabular-nums">{line.lineNumber}</td>
+    <td data-label="Line" className="px-2 py-1.5 tabular-nums">{line.lineNumber}</td>
     <td className="px-2 py-1.5">
       <div className="font-semibold text-ink">{line.materialNumber ?? 'No cable chosen'}</div>
       {line.description && <div className="max-w-[16rem] truncate text-[12px] text-slate-500" title={line.description}>{line.description}</div>}
@@ -33,17 +33,17 @@ const LineRow: React.FC<{ line: CostPreviewLine; bomOpen?: boolean; onToggleBom?
         </button>
       )}
     </td>
-    <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">
+    <td data-label="Quantity" className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">
       {metres(line.metres)}
       <div className="text-[12px] text-slate-500">{line.drums === 1 ? '1 drum' : `${line.drums} drums`}</div>
     </td>
     {line.parts ? (
       <>
         {COST_PART_COLUMNS.map((c) => (
-          <td key={c.key} className="px-2 py-1.5 text-right tabular-nums">{money(line.parts![c.key])}</td>
+          <td key={c.key} data-label={c.title} className="px-2 py-1.5 text-right tabular-nums">{money(line.parts![c.key])}</td>
         ))}
-        <td className="px-2 py-1.5 text-right tabular-nums">{money(line.costPerKm)}</td>
-        <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-ink">{money(line.lineTotal)}</td>
+        <td data-label={`Cost per km${unit}`} className="px-2 py-1.5 text-right tabular-nums">{money(line.costPerKm)}</td>
+        <td data-label={`Line total${unit}`} className="px-2 py-1.5 text-right font-semibold tabular-nums text-ink">{money(line.lineTotal)}</td>
       </>
     ) : (
       <td colSpan={COST_PART_COLUMNS.length + 2} className="px-2 py-1.5 text-[13px] text-accent-700" data-testid="cost-preview-line-blocker">
@@ -73,8 +73,9 @@ export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPrev
           {allOpen ? 'Close all BOMs' : 'Open all BOMs'}
         </button>
       )}
-      <div className="overflow-x-auto">
-      <table className="w-full min-w-[60rem] text-[13px]" data-testid="cost-preview-table">
+      {/* On a phone each cable, BOM material and drum is a list of "name: value" lines: no figure is off the screen. */}
+      <div className="eq-stack-phone eq-stack-plain overflow-x-auto">
+      <table className="w-full min-w-[60rem] text-[13px] max-sm:!block max-sm:!min-w-0 max-sm:[&_td]:!px-0" data-testid="cost-preview-table">
         <caption className="sr-only">Cost of each cable{preview.currency ? ` in ${preview.currency}` : ''}</caption>
         <thead>
           <tr className="text-left text-[11px] text-slate-500">
@@ -95,7 +96,7 @@ export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPrev
             const editable = Boolean(scrap && line.lineId && line.bomCosted !== false);
             return (
               <React.Fragment key={line.lineNumber}>
-                <LineRow line={line} bomOpen={open} onToggleBom={hasBom ? () => setByHand((prev) => ({ ...prev, [line.lineNumber]: !open })) : undefined} />
+                <LineRow unit={unit} line={line} bomOpen={open} onToggleBom={hasBom ? () => setByHand((prev) => ({ ...prev, [line.lineNumber]: !open })) : undefined} />
                 {open && (
                   <tr>
                     <td colSpan={COLUMN_COUNT}>
@@ -114,7 +115,7 @@ export const CostPreviewTable: React.FC<{ preview: CostPreview; scrap?: CostPrev
             );
           })}
         </tbody>
-        <tfoot>
+        <tfoot className="max-sm:!block">
           <tr className="border-t-2 border-brand-500" data-testid="cost-preview-total">
             <td colSpan={COLUMN_COUNT - 1} className="px-2 py-2 text-right font-semibold text-ink">{totalCaption(preview)}</td>
             <td className="px-2 py-2 text-right text-[15px] font-bold tabular-nums text-ink">

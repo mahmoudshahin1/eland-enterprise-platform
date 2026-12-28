@@ -61,10 +61,10 @@ const PriceCells: React.FC<{ b: CostPreviewBomLine; pricing?: CostPreviewPricing
   const alert = priceIsMissing(b.price);
   return (
     <>
-      <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums">{price ?? <span className="text-slate-500">No price</span>}</td>
-      <td className="px-2 py-1 text-slate-600">{b.price?.source ?? '—'}</td>
-      <td className="whitespace-nowrap px-2 py-1 text-slate-600">{bomPriceDate(b.price)}</td>
-      <td className="px-2 py-1" data-testid={`cost-preview-price-state-${b.materialCode}`}>
+      <td data-label="Price" className="whitespace-nowrap px-2 py-1 text-right tabular-nums">{price ?? <span className="text-slate-500">No price</span>}</td>
+      <td data-label="Source" className="px-2 py-1 text-slate-600">{b.price?.source ?? '—'}</td>
+      <td data-label="Date" className="whitespace-nowrap px-2 py-1 text-slate-600">{bomPriceDate(b.price)}</td>
+      <td data-label="State" className="px-2 py-1" data-testid={`cost-preview-price-state-${b.materialCode}`}>
         <span className={alert || b.price?.state === 'NOT_APPROVED' ? 'font-semibold text-accent-700' : 'text-slate-700'}>{b.price ? BOM_PRICE_STATE_LABEL[b.price.state] : '—'}</span>
         {b.price?.waiting?.typedBy && <div className="text-[11px] text-slate-600">Typed by {b.price.waiting.typedBy}.</div>}
         {b.price?.note && <div className="text-[11px] text-slate-600">{b.price.note}</div>}
@@ -84,7 +84,7 @@ const ScrapCells: React.FC<{ line: CostPreviewLine; b: CostPreviewBomLine; rules
 }) =>
   onChange ? (
     <>
-      <td className="px-2 py-1">
+      <td data-label="Scrap rule" className="px-2 py-1">
         <select
           className="eq-input h-7 py-0 text-[12px]"
           aria-label={`Scrap rule for ${b.materialCode}`}
@@ -99,14 +99,14 @@ const ScrapCells: React.FC<{ line: CostPreviewLine; b: CostPreviewBomLine; rules
           ))}
         </select>
       </td>
-      <td className="px-2 py-1">
+      <td data-label="Scrap from drums" className="px-2 py-1">
         <DrumTick line={line} materialCode={b.materialCode} drum={b.drum} saving={saving} onToggle={(drum) => onChange(bomScrapInput(b, { drum }))} />
       </td>
     </>
   ) : (
     <>
-      <td className="px-2 py-1 text-slate-500">{b.rule || '—'}</td>
-      <td className="px-2 py-1 text-slate-500">{b.drum ? 'Yes' : '—'}</td>
+      <td data-label="Scrap rule" className="px-2 py-1 text-slate-500">{b.rule || '—'}</td>
+      <td data-label="Scrap from drums" className="px-2 py-1 text-slate-500">{b.drum ? 'Yes' : '—'}</td>
     </>
   );
 
@@ -124,7 +124,7 @@ export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, sav
         ? "Scrap per BOM line: your choice is kept for this cable line, also when its BOM is loaded again. Scrap from drums replaces the scrap rule with each drum's standard production length minus its length (drums below)."
         : 'The BOM of the cable version on this line. The scrap can be chosen once the cable can be costed.'}
     </p>
-    <table className="w-full text-[12px]">
+    <table className="w-full text-[12px] max-sm:!block">
       <thead>
         <tr className="text-left text-[11px] text-slate-500">
           <th className="px-2 py-1">Material</th>
@@ -148,11 +148,11 @@ export const CostPreviewBom: React.FC<CostPreviewBomProps> = ({ line, rules, sav
               {b.description && <span className="ml-1 text-slate-500">{b.description}</span>}
               {b.chosen && <span className="ml-1 text-[11px] font-semibold text-brand-500">(set by Costing)</span>}
             </td>
-            <td className="px-2 py-1 text-right tabular-nums">{b.kgPerKm.toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
+            <td data-label="kg per km" className="px-2 py-1 text-right tabular-nums">{b.kgPerKm.toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
             <PriceCells b={b} pricing={pricing} onOpen={(form) => setOpen({ code: b.materialCode, form })} />
             <ScrapCells line={line} b={b} rules={rules} saving={saving} onChange={onChange} />
-            <td className="px-2 py-1 text-right tabular-nums">{scrapPercentText(b.scrapPercent)}</td>
-            <td className="px-2 py-1 text-right tabular-nums">{b.costPerKg == null ? '—' : b.costPerKg === 0 && priceIsMissing(b.price) ? <span className="text-accent-700">Counted as 0</span> : rateNumber(b.costPerKg)}</td>
+            <td data-label="Scrap" className="px-2 py-1 text-right tabular-nums">{scrapPercentText(b.scrapPercent)}</td>
+            <td data-label="Cost used per kg (LE)" className="px-2 py-1 text-right tabular-nums">{b.costPerKg == null ? '—' : b.costPerKg === 0 && priceIsMissing(b.price) ? <span className="text-accent-700">Counted as 0</span> : rateNumber(b.costPerKg)}</td>
           </tr>
           {pricing && open?.code === b.materialCode && (
             <tr>

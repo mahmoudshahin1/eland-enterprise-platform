@@ -274,7 +274,7 @@ const MissingMaterials: React.FC<{ materials: Array<{ materialCode: string; desc
                 onChange={() => setUnticked((was) => { const next = new Set(was); if (!next.delete(m.materialCode)) next.add(m.materialCode); return next; })}
               />
             )}
-            <span className="min-w-[14rem]">
+            <span className="min-w-[14rem] max-sm:min-w-0 max-sm:basis-[85%]">
               <span className="font-semibold text-ink">{m.materialCode}</span>
               {m.description && <span className="ml-1 text-slate-500">{m.description}</span>}
             </span>
@@ -309,7 +309,7 @@ const MissingDrum: React.FC<{ drum: PriceEntry['drums'][number]; pricing: CostPr
   };
   return (
     <li className="flex flex-wrap items-center gap-2 text-[12px]" data-testid={`missing-drum-${drum.drumCode}`}>
-      <span className="min-w-[14rem]">
+      <span className="min-w-[14rem] max-sm:min-w-0 max-sm:basis-[85%]">
         <span className="font-semibold text-ink">Drum {drum.drumCode} has no price.</span>
         <span className="ml-1 text-slate-500">{drum.lineNumbers.length === 1 ? `Line ${drum.lineNumbers[0]}` : `Lines ${drum.lineNumbers.join(', ')}`}</span>
       </span>
