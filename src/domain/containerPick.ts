@@ -34,9 +34,21 @@ export function physicalDrum(master: PickDrumRecord[], code: string, cuttingLeng
   return { flangeMm: Number(d.flange), widthMm: Number(d.outerWidth) || fallback.widthMm, tareWeightKg: tare, grossWeightKg: cableKg + tare };
 }
 
+const mm = (n: number) => Math.round(n).toLocaleString('en-US');
+
+/** Why this type cannot take one of the drums; null when each of them goes in. The screen and the server ask this. */
+export function containerRefusal(type: PickContainerType, drums: CertifiedDrumInput[]): string | null {
+  for (const d of drums) {
+    if (d.flangeMm >= FLANGE_BELOW_MM[type]) return `A drum of this load is ${mm(d.flangeMm)} mm high and does not pass the door.`;
+    if (d.widthMm > INSIDE_WIDTH_MM) return `A drum of this load is ${mm(d.widthMm)} mm wide, more than the inside of the box.`;
+    if (d.grossWeightKg > MAX_PAYLOAD_KG) return `A drum of this load weighs ${mm(d.grossWeightKg)} kg, more than the box may carry.`;
+  }
+  return null;
+}
+
 /** Containers of this type for these drums; null when a drum does not go into this type at all. */
 export function containersNeeded(type: PickContainerType, drums: CertifiedDrumInput[]): number | null {
-  if (drums.some((d) => d.flangeMm >= FLANGE_BELOW_MM[type] || d.widthMm > INSIDE_WIDTH_MM || d.grossWeightKg > MAX_PAYLOAD_KG)) return null;
+  if (containerRefusal(type, drums)) return null;
   const study = calculateCertifiedContainerStudy(drums, 'Rolling', MAX_PAYLOAD_KG, type);
   const placed = study.containers.reduce((n, c) => n + c.placedDrums.length, 0);
   const asked = drums.reduce((n, d) => n + Math.max(0, Math.floor(d.quantity || 0)), 0);
@@ -87,6 +99,12 @@ export function drumsOfLines(lines: PickLine[], master: PickDrumRecord[], weight
     }
   }
   return { drums };
+}
+
+/** The same refusal judged from the lines of a request; a load with an unknown drum or weight is not judged. */
+export function containerRefusalForLines(type: PickContainerType, lines: PickLine[], master: PickDrumRecord[], weightByMaterial: Record<string, number>): string | null {
+  const load = drumsOfLines(lines, master, weightByMaterial);
+  return 'missingLine' in load ? null : containerRefusal(type, load.drums);
 }
 
 export interface ContainerChoice {

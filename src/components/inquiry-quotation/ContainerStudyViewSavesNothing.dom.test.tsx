@@ -131,4 +131,24 @@ describe('Container study of a VIP customer: opening it (jsdom)', { skip }, () =
     assert.ok((saved.body as { commercialMetadata: { preferredContainerCount: number } }).commercialMetadata.preferredContainerCount > 1);
     await ui.unmount();
   });
+
+  it('a type that cannot take a drum says why, shows no number of containers and cannot be picked', async () => {
+    const tall: any = { ...inquiry({ portalLifecycle: 'OPEN' }) };
+    tall.lines = [{ ...tall.lines[0], drumSchedule: { cableTolerancePercent: 0, rows: [{ drumCode: 'D25', noOfDrums: 1, cuttingLengthM: 1000, drumTolerancePercent: 0 }] } }];
+    const dom = installDom(buyer, (call: FetchCall) => {
+      const path = call.url.split('?')[0];
+      if (path === '/api/inquiries/inq-1') return { body: { inquiry: tall } };
+      if (path === '/api/master/drums') return { body: { drums: [{ drumCode: 'D25', flange: 2500, barrel: 1200, innerWidth: 1000, outerWidth: 1200, emptyDrumNetWeightKg: 400 }] } };
+      return undefined;
+    });
+    restore = dom.restore;
+    const ui = await mount(<CommercialInquiryDetail inquiryId="inq-1" initialTab="container_study" onBack={() => undefined} portalMode="customer" />, '/');
+    await ui.waitFor(() => /does not pass the door/.test(ui.text()), 'the reason on the card');
+    const small = ui.button(/20' Standard Box/) as HTMLButtonElement;
+    assert.equal(small.disabled, true);
+    assert.doesNotMatch(small.textContent || '', /Containers Needed/);
+    assert.match(small.textContent || '', /2,500 mm/);
+    assert.equal((ui.button(/40' High Cube/) as HTMLButtonElement).disabled, false);
+    await ui.unmount();
+  });
 });

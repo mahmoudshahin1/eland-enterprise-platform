@@ -11,7 +11,7 @@ import {
   CertifiedStudySummary,
 } from '../../domain/energyaCertifiedContainerStudyEngine';
 import { VipContainerVisualizer } from './VipContainerVisualizer';
-import { physicalDrum, pickCheapestContainer } from '../../domain/containerPick';
+import { containerRefusal, physicalDrum, pickCheapestContainer } from '../../domain/containerPick';
 import { parseInquiryDrumSchedule } from '../../domain/inquiryDrumSchedule';
 import { inquiryFreightLabel, resolveInquiryCommercialTotals, resolveInquiryFreight, CONTAINER_WHEN_NONE_PICKED } from '../../domain/inquiryGrandTotal';
 import type { OfferFreightCoverage } from '../../domain/offerFreightCoverage';
@@ -255,6 +255,9 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
     return { spec, containersRequired, unitFreight, totalFreight, cwlePercent, cllePercent };
   };
 
+  // A type that cannot take one of the drums says why, shows no number of containers and cannot be picked.
+  const refusalOf = (type: ContainerType) => containerRefusal(type as '20STD' | '40STD' | '40HQ' | '40OT', drumInputs);
+  const activeRefusal = refusalOf(activeType);
   const currentDetails = getContainerDetails(activeType);
 
   /**
@@ -266,7 +269,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
     // The same pick Calculate makes; where no container price is set, the plan below only suggests one.
     const priced = pickCheapestContainer(drumInputs, destination);
     if (priced) return priced.type;
-    const scored = CONTAINER_KEYS.map((type) => {
+    const scored = CONTAINER_KEYS.filter((type) => !refusalOf(type)).map((type) => {
       const d = getContainerDetails(type);
       return { type, freight: d.totalFreight > 0 ? d.totalFreight : Number.POSITIVE_INFINITY, count: d.containersRequired, load: d.cwlePercent + d.cllePercent };
     });
@@ -276,7 +279,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   }, [studyByType, drumInputs, destination]);
 
   const handleSelect = (type: ContainerType) => {
-    if (!isEditable) return;
+    if (!isEditable || refusalOf(type)) return;
     setActiveType(type);
     onSelectContainerType(type, getContainerDetails(type).containersRequired);
   };
@@ -284,7 +287,7 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
   // The total counts another number of containers than these drums need: say it, the click on the card saves it.
   const pageCount = savedContainerCount ?? CONTAINER_WHEN_NONE_PICKED.count;
   const countDiffers =
-    isEditable && drumInputs.length > 0 && (!jwtToken || !materialKey || catalogLoaded) && activeType === pageType && pageCount !== currentDetails.containersRequired;
+    isEditable && !activeRefusal && drumInputs.length > 0 && (!jwtToken || !materialKey || catalogLoaded) && activeType === pageType && pageCount !== currentDetails.containersRequired;
 
   const money = (n: number) => n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // Every group's freight is already inside the cable prices: the estimate is shown for the plan only.
@@ -343,10 +346,10 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
               <button
                 type="button"
                 key={type}
-                disabled={!isEditable}
+                disabled={!isEditable || !!refusalOf(type)}
                 aria-pressed={isSelected}
                 onClick={() => handleSelect(type)}
-                className={`text-start rounded-panel border-2 p-3.5 transition-all space-y-3 relative ${isEditable ? 'cursor-pointer' : 'cursor-default'} ${
+                className={`text-start rounded-panel border-2 p-3.5 transition-all space-y-3 relative ${isEditable && !refusalOf(type) ? 'cursor-pointer' : 'cursor-default'} ${
                   isSelected
                     ? 'border-brand-500 bg-tint'
                     : 'border-slate-200 bg-white hover:border-blue-300 hover:bg-slate-50/80'
@@ -398,10 +401,16 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
                 </div>
 
                 <div className="rounded-field bg-slate-50 p-2 text-[12px] text-slate-600 flex justify-between items-center">
-                  <span>Containers Needed:</span>
-                  <span className="font-semibold tabular-nums text-slate-800">
-                    {containersRequired} &times; {type}
-                  </span>
+                  {refusalOf(type) ? (
+                    <span className="font-semibold text-error-600">{refusalOf(type)}</span>
+                  ) : (
+                    <>
+                      <span>Containers Needed:</span>
+                      <span className="font-semibold tabular-nums text-slate-800">
+                        {containersRequired} &times; {type}
+                      </span>
+                    </>
+                  )}
                 </div>
               </button>
             );
@@ -414,12 +423,13 @@ export const VipContainerStudyPlanner: React.FC<VipContainerStudyPlannerProps> =
         <p className="eq-h2">
           Shipping Plan: <span className="text-blue-700 tabular-nums">{currentDetails.spec.name}</span>
         </p>
+        {activeRefusal && <p className="text-[13px] font-semibold text-error-600">This container cannot take this load. {activeRefusal}</p>}
         {/* Name over figure, two to a row on a phone. */}
         <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-[13px] text-slate-600 sm:flex sm:flex-wrap [&_strong]:block">
           <span>
             Container Count:{' '}
             <strong className="text-slate-900 tabular-nums">
-              {currentDetails.containersRequired} {currentDetails.containersRequired === 1 ? 'Container' : 'Containers'}
+              {activeRefusal ? '—' : `${currentDetails.containersRequired} ${currentDetails.containersRequired === 1 ? 'Container' : 'Containers'}`}
             </strong>
           </span>
           <span>

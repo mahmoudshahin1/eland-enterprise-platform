@@ -1,4 +1,5 @@
 import { assertNotCostedPerDrum } from './multipliedCosting';
+import { assertContainerTakesLoad } from './containerChoiceOnCalculate';
 import { outOfDateCosting } from '../domain/costingOutOfDate';
 import { assertCableOpenToCustomer } from './customerCatalogScope';
 import { offerLineDrumCount, offerLineQuantity } from '../domain/orderLengthPlan';
@@ -1253,6 +1254,8 @@ export async function updateInquiry(
   let baseCommercialMetadata: Record<string, unknown> | undefined;
   if (input.commercialMetadata !== undefined) {
     const existingMeta = commercialMetadataRecord(inquiry.commercialMetadata);
+    const picked = commercialMetadataRecord(input.commercialMetadata).preferredContainerType;
+    if (picked !== undefined && picked !== existingMeta.preferredContainerType) await assertContainerTakesLoad(inquiry.id, picked);
     // The screen's copy of server-owned keys (lifecycle, calculation, acceptance…) may be stale: keep the stored ones.
     const incomingMeta = keepServerOwnedPortalMetadata(
       existingMeta,

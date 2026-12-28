@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { containerChoiceAfterCalculate, containersNeeded, pickCheapestContainer } from './containerPick';
+import { containerChoiceAfterCalculate, containerRefusal, containerRefusalForLines, containersNeeded, pickCheapestContainer } from './containerPick';
 
 const master = [
   { drumCode: 'SMALL', flange: 1200, outerWidth: 700, emptyDrumNetWeightKg: 100 },
@@ -72,5 +72,21 @@ describe('the container of a calculated request', () => {
       assert.equal(next.preferredContainerType, null);
       assert.match(next.containerNotice!, /weight of line 1 is not known/);
     }
+  });
+});
+
+describe('a type that cannot take one of the drums', () => {
+  it('says why, and needs no number of containers', () => {
+    assert.match(containerRefusal('20STD', drum(2400, 1))!, /2,400 mm.*door/);
+    assert.equal(containersNeeded('20STD', drum(2400, 1)), null);
+    assert.equal(containerRefusal('40HQ', drum(2400, 1)), null);
+    assert.match(containerRefusal('40HQ', drum(1200, 1, 27000))!, /27,000 kg/);
+    assert.match(containerRefusal('40OT', [{ drumCode: 'X', flangeMm: 1200, widthMm: 2400, grossWeightKg: 500, quantity: 1 }])!, /2,400 mm wide/);
+  });
+
+  it('is judged from the lines of a request, and not at all when a drum is not known', () => {
+    assert.match(containerRefusalForLines('20STD', [line('TALL', 1)], master, weights)!, /door/);
+    assert.equal(containerRefusalForLines('40HQ', [line('TALL', 1)], master, weights), null);
+    assert.equal(containerRefusalForLines('20STD', [line('UNKNOWN', 1)], master, weights), null);
   });
 });

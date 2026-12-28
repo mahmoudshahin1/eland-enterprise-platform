@@ -485,6 +485,7 @@ inquiriesRouter.patch('/:id', async (req, res) => {
     if (err.code === 'NOT_FOUND') return res.status(404).json({ error: err.message });
     if (err.code === 'INVALID_STATE') return res.status(409).json({ error: err.message, code: err.code });
     if (err.code === 'UNAUTHORIZED') return res.status(403).json({ error: err.message, code: err.code });
+    if (err.code === 'VALIDATION_FAILED') return res.status(422).json({ error: err.message, code: err.code });
     res.status(failureStatus(err)).json({ error: err.message, code: err.code });
   }
 });
