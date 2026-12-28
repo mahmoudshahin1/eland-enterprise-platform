@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ExternalLink } from 'lucide-react';
-import {
+import { ExternalLink, Inbox } from 'lucide-react';
+import { COSTING_BOX_HREF,
   COSTING_PAGE_TITLES,
   COSTING_TAB_EVENT,
   CostingTabNavigation,
@@ -121,9 +121,14 @@ export const CostingWorkspaceShell: React.FC<Props> = ({ token }) => {
             <span className="block text-[12px] text-muted">{costingBreadcrumb(page)}</span>
             <h1 className="eq-h1 mt-1 truncate">{section ? COSTING_PAGE_TITLES[section.tabs[0].page] : COSTING_PAGE_TITLES[page]}</h1>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="eq-btn2" onClick={() => navigate(COSTING_BOX_HREF)}>
+            <Inbox className="h-4 w-4" aria-hidden /> Costing box
+          </button>
           <button type="button" className="eq-btn2" onClick={() => navigate(auditPath())}>
             <ExternalLink className="h-4 w-4" aria-hidden /> Costing audit trail
           </button>
+          </div>
         </div>
         {section && (
           <div role="tablist" aria-label={`${COSTING_PAGE_TITLES[section.tabs[0].page]} sections`} className="eq-tabs flex flex-wrap -mb-px">

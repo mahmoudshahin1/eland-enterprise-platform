@@ -65,7 +65,7 @@ export const RawMaterialsPanel: React.FC<CostingPanelProps> = ({
   const [metalType, setMetalType] = useState('');
   const [pricingCategory, setPricingCategory] = useState('');
   const [active, setActive] = useState('');
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
@@ -106,7 +106,6 @@ export const RawMaterialsPanel: React.FC<CostingPanelProps> = ({
     setOpen(true);
   };
 
-  const primed = React.useRef(false);
   useEffect(() => {
     if (intent?.action === 'add') {
       openCreate();
@@ -114,13 +113,6 @@ export const RawMaterialsPanel: React.FC<CostingPanelProps> = ({
     }
   }, [intent, onIntentConsumed]);
 
-  useEffect(() => {
-    if (primed.current || intent?.action === 'add') return;
-    const first = data.rawMaterials[0];
-    if (!first) return;
-    primed.current = true;
-    openEdit(first);
-  }, [data.rawMaterials, intent?.action]);
 
   const save = async () => {
     if (!token || !draft.code) return;
@@ -279,7 +271,7 @@ export const RawMaterialsPanel: React.FC<CostingPanelProps> = ({
         <CostingSidePanel
           title="Add / Edit Raw Material"
           open={open}
-          onClose={() => setOpen(true)}
+          onClose={() => setOpen(false)}
           footer={
             <>
               <CostingBtn onClick={() => { setDraft(editingCode ? draft : EMPTY_DRAFT); }}>Cancel</CostingBtn>

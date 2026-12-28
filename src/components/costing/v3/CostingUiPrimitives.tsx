@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, MoreHorizontal, Search, X } from 'lucide-react';
+import { MoreHorizontal, Search, X } from 'lucide-react';
 import { Badge, Card, Drawer, type BadgeTone } from '../../ui';
 
 /* The costing panels' names for the shared pieces (docs/design/SHAPE_A.md). */
@@ -276,30 +276,13 @@ export function CostingPagination({
       <span>
         Showing {from} to {to} of {total} entries
       </span>
-      <div className="flex items-center gap-1">
-        <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)} className="eq-btn2 !px-2" aria-label="Previous page">
-          <ChevronLeft className="h-4 w-4" />
+      <div className="flex items-center gap-2">
+        <button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)} className="eq-btn2">
+          Previous page
         </button>
-        {Array.from({ length: pageCount }, (_, i) => i + 1)
-          .filter((n) => n === 1 || n === pageCount || Math.abs(n - page) <= 2)
-          .reduce<number[]>((acc, n, idx, arr) => {
-            if (idx > 0 && n - arr[idx - 1] > 1) acc.push(-n);
-            acc.push(n);
-            return acc;
-          }, [])
-          .map((n) =>
-            n < 0 ? (
-              <span key={`g${n}`} className="px-1">
-                …
-              </span>
-            ) : (
-              <button key={n} type="button" onClick={() => onPage(n)} aria-current={n === page ? 'page' : undefined} className={`${n === page ? 'eq-btn' : 'eq-btn2'} !px-3`}>
-                {n}
-              </button>
-            )
-          )}
-        <button type="button" disabled={page >= pageCount} onClick={() => onPage(page + 1)} className="eq-btn2 !px-2" aria-label="Next page">
-          <ChevronRight className="h-4 w-4" />
+        <span className="tabular-nums">Page {page} of {pageCount}</span>
+        <button type="button" disabled={page >= pageCount} onClick={() => onPage(page + 1)} className="eq-btn2">
+          Next page
         </button>
       </div>
     </div>

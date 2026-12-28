@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Eye, Info, Lock, Pencil, Plus } from 'lucide-react';
+import { Eye, Lock, Pencil, Plus } from 'lucide-react';
 import {
   CostingBadge,
   CostingBtn,
@@ -7,7 +7,6 @@ import {
   CostingDrawer,
   CostingEmptyState,
   CostingField,
-  CostingInfoPanel,
   CostingInput,
   CostingLabeled,
   CostingPageHeader,
@@ -280,30 +279,6 @@ export const MarketMetalPricingPanel: React.FC<CostingPanelProps> = ({
         })}
       </div>
 
-      <div className="mb-4">
-        <CostingInfoPanel icon={<Info className="h-4 w-4 text-blue-600" />} title="Market Metal Price Rule">
-          <ul className="list-disc pl-4 space-y-1">
-            <li>
-              These are <span className="font-semibold">system defaults</span> (USD/MT) for the LME/market metals
-              Copper and Aluminium. Basis is locked to {MARKET_METAL_PRICE_UOM} and currency is always USD.
-            </li>
-            <li>
-              On new inquiry creation, the ACTIVE default is copied onto the inquiry header and tagged{' '}
-              <span className="font-semibold">SYSTEM_DEFAULT</span>. If a user enters a different rate on the inquiry,
-              it is tagged <span className="font-semibold">INQUIRY_OVERRIDE</span> and costing uses the inquiry value.
-            </li>
-            <li>
-              Changing a default here <span className="font-semibold">never</span> re-prices existing inquiries or
-              historical costing runs — those keep their create-time snapshot.
-            </li>
-            <li>
-              Metal <span className="font-semibold">consumption quantities always come from the BOM</span>; only the
-              per-MT price is driven by these defaults / the inquiry header.
-            </li>
-          </ul>
-        </CostingInfoPanel>
-      </div>
-
       <CostingToolbar>
         <CostingLabeled label="Metal">
           <CostingSelect
@@ -399,6 +374,31 @@ export const MarketMetalPricingPanel: React.FC<CostingPanelProps> = ({
           </>
         )}
       </CostingCard>
+
+      <details className="eq-panel eq-panel-pad mt-4">
+        <summary className="cursor-pointer font-semibold text-ink">Market Metal Price Rule</summary>
+        <div className="mt-2 text-[13px] text-muted">
+          <ul className="list-disc pl-4 space-y-1">
+            <li>
+              These are <span className="font-semibold">system defaults</span> (USD/MT) for the LME/market metals
+              Copper and Aluminium. Basis is locked to {MARKET_METAL_PRICE_UOM} and currency is always USD.
+            </li>
+            <li>
+              On new inquiry creation, the ACTIVE default is copied onto the inquiry header and tagged{' '}
+              <span className="font-semibold">SYSTEM_DEFAULT</span>. If a user enters a different rate on the inquiry,
+              it is tagged <span className="font-semibold">INQUIRY_OVERRIDE</span> and costing uses the inquiry value.
+            </li>
+            <li>
+              Changing a default here <span className="font-semibold">never</span> re-prices existing inquiries or
+              historical costing runs — those keep their create-time snapshot.
+            </li>
+            <li>
+              Metal <span className="font-semibold">consumption quantities always come from the BOM</span>; only the
+              per-MT price is driven by these defaults / the inquiry header.
+            </li>
+          </ul>
+        </div>
+      </details>
 
       <CostingDrawer
         open={open}

@@ -76,7 +76,7 @@ export const BomPanel: React.FC<CostingPanelProps> = ({
   const [family, setFamily] = useState('');
   const [approval, setApproval] = useState('');
   const [active, setActive] = useState('');
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
 
@@ -127,7 +127,6 @@ export const BomPanel: React.FC<CostingPanelProps> = ({
     setOpen(true);
   };
 
-  const primed = React.useRef(false);
   useEffect(() => {
     if (intent?.action === 'add') {
       openCreate();
@@ -135,13 +134,6 @@ export const BomPanel: React.FC<CostingPanelProps> = ({
     }
   }, [intent, onIntentConsumed]);
 
-  useEffect(() => {
-    if (primed.current || intent?.action === 'add') return;
-    const first = data.boms[0];
-    if (!first) return;
-    primed.current = true;
-    openEdit(first);
-  }, [data.boms, intent?.action]);
 
   const saveLine = async () => {
     if (!token) return;
