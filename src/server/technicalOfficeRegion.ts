@@ -8,7 +8,7 @@ import type { Prisma, QuotationMarketRegion } from '@prisma/client';
 import type { RequestActor } from './auth';
 import { flowActorRoles } from '../domain/quotationFlow';
 import { getPrisma } from './db';
-import { VIP_INQUIRY_WHERE } from './vipInquiryWhere';
+import { VIP_INQUIRY_WHERE } from './fastTrackInquiryWhere';
 
 /** A Technical Office user with no wider role: the only one this limits. */
 export function isLimitedToTechnicalOffice(actor: RequestActor): boolean {

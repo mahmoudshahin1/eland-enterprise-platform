@@ -17,7 +17,7 @@ import { isSalesSectionHead, salesOwnerWhere } from './quotationFlowService';
 import { isUserHeadOfSales, salesTeamRegions } from './quotationSalesOwnerRepository';
 import { ownedCustomerIdsOf } from './salesWorkbenchRepository';
 import { technicalOfficeRecordWhere } from './technicalOfficeRegion';
-import { VIP_INQUIRY_WHERE } from './vipInquiryWhere';
+import { VIP_INQUIRY_WHERE } from './fastTrackInquiryWhere';
 
 export const OTHER_SALES_OWNER_MESSAGE = 'This quotation belongs to another Sales owner or region.';
 
