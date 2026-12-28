@@ -164,7 +164,7 @@ describe('Costing cost preview before Costing done', { skip: !hasDb && 'DATABASE
     await assert.rejects(getCostingPreview(inquiryId, people.costing), (e: unknown) => e instanceof QuotationFlowError && e.code === 'INVALID_STATE' && e.message === COST_PREVIEW_NOT_AT_COSTING);
   });
 
-  it('names every line that would stop Costing done, costs the others, and the total is marked incomplete', async () => {
+  it('names what stops Costing done and what is only missing, never makes up a cost, and marks the total incomplete', async () => {
     const m = masters!;
     const prisma = getPrisma()!;
     const { inquiryId } = await quotationWithCosting(
@@ -188,18 +188,25 @@ describe('Costing cost preview before Costing done', { skip: !hasDb && 'DATABASE
     const [ok, noBom, noDrums, noPrice, drumNoPrice] = preview.lines;
     assert.equal(ok.blocker, null);
     assert.ok(ok.lineTotal! > 0);
-    assert.equal(preview.total, ok.lineTotal, 'the total adds the lines that can be costed');
-    assert.match(noBom.blocker ?? '', /has no BOM/);
+    // Only the cable without drums stops Costing done. A missing BOM or price is an alarm (owner decision, 24 Dec) that Issue waits for.
     assert.match(noDrums.blocker ?? '', /saved no drums/);
     assert.equal(noDrums.metres, 0);
-    assert.match(noPrice.blocker ?? '', new RegExp(`no approved raw material price for .*RM-NOPRICE-${stamp.toUpperCase()}`));
-    assert.match(drumNoPrice.blocker ?? '', new RegExp(`drum ${m.drums.unpriced} has no price in the Drum Master`));
-    for (const line of [noBom, noDrums, noPrice, drumNoPrice]) {
+    for (const line of [noBom, noPrice, drumNoPrice]) assert.equal(line.blocker, null, `line ${line.lineNumber}`);
+    assert.ok(noBom.warnings.includes('The cable has no BOM.'), JSON.stringify(noBom.warnings));
+    for (const line of [noBom, noDrums]) {
       assert.equal(line.lineTotal, null, `line ${line.lineNumber} has no made-up cost`);
       assert.equal(line.parts, null);
     }
+    // What has no price counts as 0 and is named; everything else on the line is costed.
+    assert.ok(noPrice.warnings.some((w) => w.startsWith(`Missing price: RM-NOPRICE-${stamp.toUpperCase()}. Costed at 0`)), JSON.stringify(noPrice.warnings));
+    assert.ok(noPrice.lineTotal! > 0 && noPrice.lineTotal! < ok.lineTotal!, 'less than the same cable with every price');
+    assert.ok(drumNoPrice.warnings.includes(`No drum price for ${m.drums.unpriced}; packing was treated as 0.`), JSON.stringify(drumNoPrice.warnings));
+    assert.equal(drumNoPrice.parts?.drums, 0);
+    assert.equal(drumNoPrice.parts?.otherMaterials, ok.parts?.otherMaterials);
+    const sum = [ok, noPrice, drumNoPrice].reduce((n, l) => n + l.lineTotal!, 0);
+    assert.equal(preview.total, Math.round(sum * 100) / 100, 'the total adds the lines that have a cost');
 
-    // The same reasons refuse Costing done.
+    // The cable without drums refuses Costing done.
     const err = await runQuotationFlowAction(inquiryId, { action: 'costing_complete' }, people.costing).then(() => null, (e: unknown) => e);
     assert.ok(err instanceof QuotationFlowError);
     const flow = await prisma.quotationFlow.findUniqueOrThrow({ where: { inquiryId } });
