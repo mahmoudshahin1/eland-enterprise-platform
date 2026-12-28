@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Button } from '../ui/Button';
+import { Modal } from '../ui/Modal';
 import { Row, RowList, RowNumber } from '../ui/Row';
 import { flowErrorMessage, quotationFlowApi, type UrgentRequestRow } from '../../services/quotationFlowApiService';
 
@@ -45,6 +46,7 @@ export const UrgentRequestsPanel: React.FC<Props> = ({ token, onOpenQuotation, o
     }
   };
 
+  const rejected = (rows ?? []).find((row) => row.id === rejecting) ?? null;
   if (!rows && !error) return null;
   if (rows && rows.length === 0 && !error) return null;
   return (
@@ -67,24 +69,44 @@ export const UrgentRequestsPanel: React.FC<Props> = ({ token, onOpenQuotation, o
               <Button variant="secondary" disabled={busy} onClick={() => void decide(row, true)} data-testid="urgent-request-approve">
                 Approve Urgent
               </Button>
-              <Button variant="secondary" disabled={busy} aria-expanded={rejecting === row.id} onClick={() => setRejecting(rejecting === row.id ? null : row.id)} data-testid="urgent-request-reject">
+              <Button variant="secondary" disabled={busy} aria-haspopup="dialog" onClick={() => { setReason(''); setRejecting(row.id); }} data-testid="urgent-request-reject">
                 Reject Urgent
               </Button>
             </span>
-            {rejecting === row.id && (
-              <div className="flex w-full flex-wrap items-end gap-2">
-                <label className="eq-label min-w-[220px] flex-1">
-                  <span>Reason</span>
-                  <input className="eq-input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why is it rejected?" data-testid="urgent-request-reject-reason" />
-                </label>
-                <Button variant="accent" disabled={busy || !reason.trim()} onClick={() => void decide(row, false)} data-testid="urgent-request-reject-confirm">
-                  Reject
-                </Button>
-              </div>
-            )}
           </Row>
         ))}
       </RowList>
+      {/* The reason is asked in a window, as the final design draws it. */}
+      {rejected && (
+        <Modal
+          open
+          onClose={() => { if (!busy) setRejecting(null); }}
+          keepOnOutsidePress={Boolean(reason.trim())}
+          widthClassName="max-w-[500px]"
+          title={
+            <>
+              Reject Urgent
+              <span className="block text-[13px] font-normal text-muted">
+                {rejected.inquiryNumber} V{rejected.versionNo} · Requested by {rejected.requestedByName ?? 'Sales'}: {rejected.reason}
+              </span>
+            </>
+          }
+          footer={
+            <>
+              <button type="button" className="eq-btn2 !border-transparent !text-late" disabled={busy || !reason.trim()} onClick={() => void decide(rejected, false)} data-testid="urgent-request-reject-confirm">
+                Reject Urgent
+              </button>
+              <button type="button" className="eq-btn2" disabled={busy} onClick={() => setRejecting(null)}>Cancel</button>
+            </>
+          }
+        >
+          <label className="eq-label">
+            <span>Why is it rejected?</span>
+            <textarea className="eq-input h-auto w-full" rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="urgent-request-reject-reason" />
+          </label>
+          {error && <p className="text-error-600" role="alert">{error}</p>}
+        </Modal>
+      )}
     </section>
   );
 };

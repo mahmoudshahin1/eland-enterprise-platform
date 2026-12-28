@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Clock } from 'lucide-react';
+import { Modal } from '../ui/Modal';
 import { flowErrorMessage, quotationFlowApi, type UrgentRequestRow, type UrgentState } from '../../services/quotationFlowApiService';
 
 export const URGENT_STATUS_LABEL: Record<UrgentRequestRow['status'], string> = { PENDING: 'Waiting for approval', APPROVED: 'Approved', REJECTED: 'Rejected' };
@@ -121,10 +122,44 @@ export const UrgentPanel: React.FC<Props> = ({ token, inquiryId, onChanged, relo
         )}
       </div>
       {!r && state.cannotRequestReason && <p className="text-muted" data-testid="urgent-cannot">{state.cannotRequestReason}</p>}
-      {(mode === 'request' || mode === 'reject') && (
-        <div className="space-y-2" data-testid={mode === 'request' ? 'urgent-request-form' : 'urgent-reject-form'}>
+      {/* The reason is asked in a window, as the final design draws it. */}
+      <Modal
+        open={mode !== 'idle'}
+        onClose={() => { if (!busy) { setMode('idle'); setReason(''); } }}
+        keepOnOutsidePress={Boolean(reason.trim())}
+        widthClassName="max-w-[500px]"
+        title={
+          <>
+            {mode === 'reject' ? 'Reject Urgent' : 'Request Urgent'}
+            <span className="block text-[13px] font-normal text-muted">
+              {mode === 'reject' && r ? `Requested by ${r.requestedByName ?? 'Sales'}: ${r.reason}` : `Urgent: ${r ? URGENT_STATUS_LABEL[r.status] : 'Not requested'}`}
+            </span>
+          </>
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              className={mode === 'reject' ? 'eq-btn2 !border-transparent !text-late' : 'eq-btn'}
+              disabled={busy || !reason.trim()}
+              onClick={() =>
+                void run(() =>
+                  mode === 'request' ? quotationFlowApi.requestUrgent(token, inquiryId, reason.trim()) : quotationFlowApi.decideUrgent(token, inquiryId, r!.id, { approve: false, reason: reason.trim() })
+                )
+              }
+              data-testid="urgent-send"
+            >
+              {mode === 'reject' ? 'Reject Urgent' : 'Send request'}
+            </button>
+            <button type="button" className="eq-btn2" disabled={busy} onClick={() => { setMode('idle'); setReason(''); }}>
+              Cancel
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-2" data-testid={mode === 'reject' ? 'urgent-reject-form' : 'urgent-request-form'}>
           <label className="block text-[13px] font-semibold text-ink" htmlFor="urgent-reason">
-            {mode === 'request' ? 'Why is it urgent?' : 'Why is it rejected?'}
+            {mode === 'reject' ? 'Why is it rejected?' : 'Why is it urgent?'}
           </label>
           <textarea
             id="urgent-reason"
@@ -135,27 +170,10 @@ export const UrgentPanel: React.FC<Props> = ({ token, inquiryId, onChanged, relo
             onChange={(e) => setReason(e.target.value)}
             data-testid="urgent-reason"
           />
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="eq-btn"
-              disabled={busy || !reason.trim()}
-              onClick={() =>
-                void run(() =>
-                  mode === 'request' ? quotationFlowApi.requestUrgent(token, inquiryId, reason.trim()) : quotationFlowApi.decideUrgent(token, inquiryId, r!.id, { approve: false, reason: reason.trim() })
-                )
-              }
-              data-testid="urgent-send"
-            >
-              {mode === 'request' ? 'Send request' : 'Reject Urgent'}
-            </button>
-            <button type="button" className="eq-btn2" onClick={() => { setMode('idle'); setReason(''); }}>
-              Cancel
-            </button>
-          </div>
+          {error && <p className="text-error-600" role="alert" data-testid="urgent-error">{error}</p>}
         </div>
-      )}
-      {error && <p className="text-error-600" role="alert" data-testid="urgent-error">{error}</p>}
+      </Modal>
+      {error && mode === 'idle' && <p className="text-error-600" role="alert" data-testid="urgent-error">{error}</p>}
     </section>
   );
 };
