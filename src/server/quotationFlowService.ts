@@ -238,7 +238,8 @@ export async function listTechnicalOfficeEngineers(actor: RequestActor) {
   // A regional person picks among the people who can work their regions.
   const usable = rows.filter((r) => {
     const theirs = r.orgTeamMemberships.filter((m) => m.team.department.code === 'TECHNICAL_OFFICE' && m.team.marketRegion).map((m) => m.team.marketRegion!);
-    return !regions.length || !theirs.length || theirs.some((x) => regions.includes(x));
+    // A Section Head gets everybody, each marked inMyTeam or not.
+    return team !== undefined || !regions.length || !theirs.length || theirs.some((x) => regions.includes(x));
   });
   return usable.map((r) => {
     const own = r.orgTeamMemberships.find((m) => m.team.department.code === 'TECHNICAL_OFFICE')?.team;
@@ -650,7 +651,8 @@ export async function runQuotationFlowAction(inquiryId: string, request: FlowAct
   if ((action === 'assign' || action === 'delegate') && targetUserId && !(await isActiveTechnicalOfficeUser(targetUserId))) {
     throw new QuotationFlowError('That person is not an active Technical Office engineer.', 'VALIDATION_FAILED');
   }
-  if ((action === 'assign' || action === 'delegate') && targetUserId && version.marketRegion) {
+  // A Section Head has the stricter rule of the own team, with its own words (sectionHeadAssignRefusal below).
+  if ((action === 'assign' || action === 'delegate') && targetUserId && version.marketRegion && !sectionHead) {
     // The administrator, and someone of the whole office, may give work across regions; a regional person stays inside theirs.
     const mine = who.roles.admin ? [] : await technicalOfficeRegionsOf(who.id);
     const theirs = await technicalOfficeRegionsOf(targetUserId);
