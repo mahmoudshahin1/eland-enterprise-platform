@@ -844,3 +844,4 @@ src/server/accountRegions.db.test.ts
 src/domain/salesTerms.test.ts
 src/domain/offerSalesTerms.test.ts
 src/server/orderTotalOneFigure.db.test.ts
+src/server/customerOfferDocument.test.ts

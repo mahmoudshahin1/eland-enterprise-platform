@@ -450,6 +450,24 @@ export function projectInquiryListForActor<T extends InquiryRecord>(
   return inquiries.map((row) => projectInquiryForActor(row, actor));
 }
 
+/** What the issued offer document prints, named field by field: the stored snapshot also keeps internal notes. */
+const OFFER_DOCUMENT_FIELDS = [
+  'documentType', 'templateId', 'templateVersion', 'quotationNumber', 'versionNo', 'currency', 'validUntil', 'validityDays', 'validityLabel',
+  'incoterms', 'destination', 'paymentTerms', 'deliveryTerms', 'generatedAt', 'productsTotal', 'shipmentTotal', 'freightIncludedInPrices',
+  'grandTotal', 'productsTotalLabel', 'grandTotalLabel', 'shippingLabel', 'hideShipping', 'extraRows', 'priceAdjustment', 'terms', 'notes',
+  'company', 'from', 'greeting', 'footer', 'customer', 'lines', 'draft',
+];
+const OFFER_DOCUMENT_LINE_FIELDS = [
+  'lineNumber', 'itemDescription', 'moqKm', 'quantityUom', 'cuWeightKgPerKm', 'alWeightKgPerKm', 'unitSellingPrice', 'lineTotal', 'materialNumber',
+];
+
+function customerOfferDocument(snapshot: unknown): Row | null {
+  if (!isRow(snapshot) || !Array.isArray(snapshot.lines)) return null;
+  const out = pick(snapshot, OFFER_DOCUMENT_FIELDS);
+  out.lines = snapshot.lines.filter(isRow).map((line) => pick(line, OFFER_DOCUMENT_LINE_FIELDS));
+  return out;
+}
+
 /** The V2 offer page of a customer: its own shape, named field by field. */
 export function projectV2QuotationForCustomer(quotation: Record<string, unknown> | null, seesPriceBeforeIssue = false) {
   if (!quotation) return null;
@@ -462,6 +480,8 @@ export function projectV2QuotationForCustomer(quotation: Record<string, unknown>
     versionNo: quotation.versionNo,
     status: quotation.status,
     issuedAt: quotation.issuedAt,
+    // Once issued, the screen shows the same stored offer as the PDF, not one built again from the inquiry.
+    commercialOfferSnapshot: isOfferIssued(quotation) ? customerOfferDocument(quotation.commercialOfferSnapshot) : null,
     validUntil: quotation.validUntil,
     validityDays: quotation.validityDays,
     commercialPricingStatus: quotation.commercialPricingStatus,

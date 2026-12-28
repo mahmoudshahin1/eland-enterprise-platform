@@ -895,11 +895,11 @@ export function resolveCommercialOfferDisplayDocument(
     text(meta.customerReference) ||
     text(inquiry.inquiryNumber) ||
     null;
+  // "From" is our side: an owner field that holds the customer's own contact (they created the request) is not it.
   const ownerName =
-    text(quotation?.quotationOwner) ||
-    text(inquiry.quotationOwner) ||
-    text(inquiry.salesAgent) ||
-    null;
+    [quotation?.quotationOwner, inquiry.quotationOwner, inquiry.salesAgent]
+      .map((name) => text(name))
+      .find((name) => name && name !== text(inquiry.contactPerson)) || null;
 
   const built = buildIssuedCommercialOfferDocument({
     // A live draft has no quotation number: the number appears once Sales issues the offer.
