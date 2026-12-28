@@ -58,6 +58,8 @@ describe('VIP price worked out with missing data: the warning, on a real databas
   /** Approved pricing rules and EUR rates of the database, set aside while the test runs and put back after. */
   let setAsideRules: string[] = [];
   let setAsideRates: string[] = [];
+  /** Drums of the database with no price (the official Drum Master): priced while the test runs, or each quotation warns of them. */
+  let pricedDrums: string[] = [];
   let server: Server;
   let base = '';
   const actors: Record<string, RequestActor> = {};
@@ -73,6 +75,8 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     people.costing = await testPerson(stamp, 'cost', 'COSTING_USER');
     await joinSalesTeam(stamp, people.manager, 'LOCAL');
     masters = await seedCostableMasters(stamp);
+    pricedDrums = (await prisma.drumMaster.findMany({ where: { unitPrice: null, drumCode: { not: masters.drums.unpriced } }, select: { id: true } })).map((d) => d.id);
+    await prisma.drumMaster.updateMany({ where: { id: { in: pricedDrums } }, data: { unitPrice: 100, priceCurrency: 'USD' } });
 
     setAsideRules = (await prisma.commercialPricingRule.findMany({ where: { isCurrent: true, workflowStatus: 'APPROVED' }, select: { id: true } })).map((r) => r.id);
     await prisma.commercialPricingRule.updateMany({ where: { id: { in: setAsideRules } }, data: { isCurrent: false } });
@@ -145,6 +149,7 @@ describe('VIP price worked out with missing data: the warning, on a real databas
     await prisma.costingExchangeRate.deleteMany({ where: { code: { endsWith: up } } });
     await prisma.commercialPricingRule.updateMany({ where: { id: { in: setAsideRules } }, data: { isCurrent: true } });
     await prisma.costingExchangeRate.updateMany({ where: { id: { in: setAsideRates } }, data: { isCurrent: true } });
+    await prisma.drumMaster.updateMany({ where: { id: { in: pricedDrums } }, data: { unitPrice: null, priceCurrency: null } });
     await deleteSalesTeams(stamp);
     const users = await prisma.userAccount.findMany({ where: { email: { endsWith: `${stamp}@test.local`.toLowerCase() } }, select: { id: true } });
     await prisma.userNotification.deleteMany({ where: { userAccountId: { in: users.map((u) => u.id) } } });

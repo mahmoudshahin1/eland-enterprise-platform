@@ -265,7 +265,7 @@ describe('Sales Technical Office path', () => {
     assert.match(intake, /title="New quotation"/);
     assert.doesNotMatch(intake, /NEW REQUEST|Create request with/);
     assert.match(intake, /data-testid="intake-save-draft"[\s\S]{0,120}Save draft/);
-    assert.match(intake, /className="eq-btn"[\s\S]{0,200}submit\('technical_office'\)[\s\S]{0,400}Send to Technical Office/);
+    assert.match(intake, /className="eq-btn[^"]*"[\s\S]{0,200}submit\('technical_office'\)[\s\S]{0,400}Send to Technical Office/);
     assert.match(intake, /disabled=\{!ready \|\| !canSend \|\| !marketRegion/, 'Send to Technical Office needs the region');
     assert.match(intake, /Question for Costing \*/);
     const page = readFileSync('src/components/internal/SalesQuotations.tsx', 'utf8');

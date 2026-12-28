@@ -134,8 +134,10 @@ describe('Every department and every customer stays in its own part of the serve
     assert.notEqual((await getPrisma()!.commercialInquiry.findUniqueOrThrow({ where: { id: ids.mine } })).status, 'CANCELLED');
   });
 
-  it('a quotation nobody in Sales owns yet is open to all of Sales; other departments keep their own rules', async () => {
-    assert.equal((await ask('rep', 'GET', `/inquiries/${ids.unowned}`)).status, 200);
+  it('a quotation nobody in Sales owns yet is open to its own region of Sales; other departments keep their own rules', async () => {
+    // Owner change of 27 December (Sales is split by region): the unowned Europe quotation is not the Local rep's.
+    assert.equal((await ask('euroRep', 'GET', `/inquiries/${ids.unowned}`)).status, 200);
+    assert.equal((await ask('rep', 'GET', `/inquiries/${ids.unowned}`)).status, 403);
     assert.equal((await ask('engineer', 'GET', `/quotation-flow/quotations/${ids.mine}`)).status, 200);
     assert.equal((await ask('costing', 'GET', `/quotation-flow/quotations/${ids.mine}`)).status, 200);
   });
