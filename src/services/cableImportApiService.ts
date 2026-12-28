@@ -46,6 +46,24 @@ export interface QuotationCableWaiting {
   cannotDecide: string | null;
 }
 
+/** The cables of one Master Data import that wait: nobody uses or prices them before the decision. */
+export interface ImportedCablesBatch {
+  batchId: string;
+  fileName: string;
+  importedBy: string;
+  importedAt: string;
+  cables: Array<{ materialNumber: string; description: string; diameterMm: number | null; weightKgKm: number | null; bomLines: number }>;
+  /** Sent back with the approval: cables changed since are not approved unseen. */
+  fingerprint: string;
+  canDecide: boolean;
+  cannotDecide: string | null;
+}
+
+export interface ImportedCableBom {
+  materialNumber: string;
+  lines: Array<{ rawMaterialCode: string; description: string | null; consumption: number; uom: string; stage: string }>;
+}
+
 /** A cable or a file that was left out, with the reasons. */
 export interface NotTakenCable {
   fileName: string;
@@ -94,7 +112,10 @@ export interface CableBomEdit {
 const tdsUrl = (batchId: string, tdsId?: string) => `${BASE}/imports/${encodeURIComponent(batchId)}/tds${tdsId ? `/${encodeURIComponent(tdsId)}` : ''}`;
 
 export const cableImportApi = {
-  list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean; quotationCables?: QuotationCableWaiting[] }>(`${BASE}/imports`, { token }),
+  list: (token: string) => httpClient.get<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean; quotationCables?: QuotationCableWaiting[]; importedCables?: ImportedCablesBatch[] }>(`${BASE}/imports`, { token }),
+  importedBom: (token: string, materialNumber: string) => httpClient.get<ImportedCableBom>(`${BASE}/imported-cables/${encodeURIComponent(materialNumber)}/bom`, { token }),
+  decideImported: (token: string, batchId: string, input: { decision: 'APPROVE' | 'REJECT'; reason?: string; materialNumbers?: string[]; fingerprint: string }) =>
+    httpClient.post<{ cables: string[] }>(`${BASE}/imported-cables/${encodeURIComponent(batchId)}/decision`, input, { token }),
   /** The BOM files of C2, many at once, or the filled template. */
   uploadFiles: (token: string, files: Array<{ fileName: string; contentBase64: string }>, acceptWeightOf?: string[]) => httpClient.post<UploadedCableFiles>(`${BASE}/imports/files`, { files, ...(acceptWeightOf ? { acceptWeightOf } : {}) }, { token }),
   /** An import for TDS PDFs of cables already in the Cable Master; the PDFs are then added to it. */

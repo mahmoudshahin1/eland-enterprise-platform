@@ -145,7 +145,7 @@ export const MasterDataImport: React.FC = () => {
         mirrorBatchToLocalStorage: true,
       });
       setLastBatch(result.batch);
-      setPgNote('Imported into the database.');
+      setPgNote(importType === 'cables' ? 'Imported into the database. New cables wait for the Technical Office manager or Section Head (Technical Office, Cable import) before anybody can use or price them.' : 'Imported into the database.');
     } catch (err: any) {
       setErrorMessage(err.message || 'The import failed.');
     } finally {

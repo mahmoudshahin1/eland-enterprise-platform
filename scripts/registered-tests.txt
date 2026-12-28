@@ -848,3 +848,4 @@ src/server/customerOfferDocument.test.ts
 src/components/customer/customerOrdersModel.test.ts
 src/server/regionalMail.db.test.ts
 src/server/technicalOfficeFilterRegion.db.test.ts
+src/server/cableLibrary/importedCablesWaiting.db.test.ts

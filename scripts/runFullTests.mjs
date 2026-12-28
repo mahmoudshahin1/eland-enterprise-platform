@@ -11,8 +11,9 @@
 //   2. prisma db seed                      (parameter masters and VOLTAGE/FAMILY rules)
 //   3. scripts/importAllMasters.ts         (the official Cable List, Cable BOM, Raw Materials, Drums)
 //   4. scripts/seedAllTestAccounts.ts      (every test account; needs TEST_ACCOUNTS_PASSWORD)
-//   5. scripts/runRegisteredTests.mjs      (the registered suite, as `npm test`)
-// TEST_FULL_SKIP_PREPARE=1 skips steps 1-4 on a database already prepared.
+//   5. scripts/approveImportedCablesForTests.ts   (imported cables wait for the Technical Office manager; approved as the test one)
+//   6. scripts/runRegisteredTests.mjs      (the registered suite, as `npm test`)
+// TEST_FULL_SKIP_PREPARE=1 skips steps 1-5 on a database already prepared.
 // Safety: refuses when NODE_ENV=production, when DATABASE_URL_UNPOOLED names another database or host than
 // DATABASE_URL (every step gets DATABASE_URL_UNPOOLED, defaulting to DATABASE_URL, so .env cannot fill it), and unless the database name ends in _test, _dev or _e2e (eland_test,
 // energya_dev, eland_e2e) or TEST_FULL_CONFIRM_DB equals the database name. Warns when the host is not localhost.
@@ -80,6 +81,7 @@ if (process.env.TEST_FULL_SKIP_PREPARE !== '1') {
   run('official master workbooks', [tsxCli, 'scripts/importAllMasters.ts']);
   // The database passed the check above (test name or TEST_FULL_CONFIRM_DB), so the seed may write to it.
   run('test accounts', [tsxCli, 'scripts/seedAllTestAccounts.ts'], { SEED_TEST_ACCOUNTS: '1' });
+  run('approve the imported cables', [tsxCli, 'scripts/approveImportedCablesForTests.ts']);
 }
 
 if (dbName !== 'energya_dev') console.log('[test:full] Note: the Import Center tests (group 4) run only on a database named energya_dev.');

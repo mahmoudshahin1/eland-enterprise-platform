@@ -1,5 +1,5 @@
 /** The words the cable import screen uses for states and fields. */
-import type { CableImportBatchView, CableImportDecisionResult, QuotationCableWaiting } from '../../../services/cableImportApiService';
+import type { CableImportBatchView, CableImportDecisionResult, ImportedCablesBatch, QuotationCableWaiting } from '../../../services/cableImportApiService';
 
 export const STATUS_LABEL: Record<string, string> = {
   PENDING_APPROVAL: 'Waiting for approval',
@@ -49,9 +49,10 @@ export function decidedSentence(decision: 'APPROVE' | 'REJECT', r: CableImportDe
 }
 
 /** What waits in the queue, each cable once: what the reader decides, or everything for who decides none. */
-export function queueWords(batches: CableImportBatchView[], built: QuotationCableWaiting[]): string {
+export function queueWords(batches: CableImportBatchView[], built: QuotationCableWaiting[], imported: ImportedCablesBatch[] = []): string {
   const numbers = (mine: boolean) => new Set([
     ...batches.filter((b) => !mine || b.canDecide).flatMap((b) => b.rows.filter((r) => r.status === 'PENDING_APPROVAL').map((r) => r.materialNumber.toUpperCase())),
+    ...imported.filter((b) => !mine || b.canDecide).flatMap((b) => b.cables.map((c) => c.materialNumber.toUpperCase())),
     ...built.filter((c) => !mine || c.canDecide).map((c) => c.materialNumber.toUpperCase()),
   ]).size;
   const mine = numbers(true);

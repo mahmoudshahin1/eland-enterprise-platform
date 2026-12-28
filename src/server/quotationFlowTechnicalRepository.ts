@@ -76,6 +76,7 @@ import { stageLineTds, unstageLineTds } from './cableLibrary/lineTdsToImport';
 import { lineMasterStates, quotationWaitsForMaster } from './cableLibrary/quotationCableUse';
 import { cableMasterRightsOf, type CableMasterRights } from './cableLibrary/cableMasterRights';
 import { buildersOf } from './cableLibrary/quotationCablesWaiting';
+import { cableNotCostedReason, cableWaitsAfterImport } from '../domain/cableMasterApproval';
 import { QUOTABLE_CABLE_APPROVAL_STATUSES, isQuotableCableApproval, readLineNewCable } from '../domain/cableLibrary/lineNewCable';
 import { pendingCableFor } from './bomAccess';
 import { quotationBoundLines, type QuotationOfCable } from './cableLibrary/quotationNewCableBinding';
@@ -792,7 +793,7 @@ export async function addTechnicalOfficeLineTo(
     const unapproved = known && !isQuotableCableApproval(known.approvalStatus) ? known : null;
     if (unapproved) {
       throw new QuotationFlowError(
-        `Cable ${materialNumber} is ${unapproved.approvalStatus === 'REJECTED' ? 'rejected' : 'not approved yet'} in the Cable Master, so it cannot be added to a quotation.`,
+        cableWaitsAfterImport(unapproved.approvalStatus) ? cableNotCostedReason(materialNumber, unapproved.approvalStatus)! : `Cable ${materialNumber} is ${unapproved.approvalStatus === 'REJECTED' ? 'rejected' : 'not approved yet'} in the Cable Master, so it cannot be added to a quotation.`,
         'VALIDATION_FAILED'
       );
     }

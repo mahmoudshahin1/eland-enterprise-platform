@@ -312,6 +312,9 @@ Run these in this order, after the migrations (section 5), in the shell where `D
    ```bash
    npm run import:masters
    ```
+   Since 28 December 2026 the new cables of this import **wait for approval**: nobody uses or prices them until a Technical Office manager or
+   Section Head approves the file on Technical Office, Cable import. `npm run test:full` approves them itself as the test manager
+   (`scripts/approveImportedCablesForTests.ts`, test databases only).
 
    It prints one line per step (`label`, `valid`, `errors`, `skipped`, `duplicates`) and a `READINESS` block. On a
    fresh database expect: `RAW_MATERIAL` valid **74**, `CABLE` valid **432**, `BOM` valid **4822** with **164**

@@ -45,6 +45,7 @@ import {
 import type { AuthoritativeDrumPlan } from '../domain/drumOptimizationService';
 import { effectiveLineTolerance, technicalLineEngineering } from '../domain/technicalOfficeLine';
 import { linesUsingPendingCable } from './cableLibrary/quotationCableUse';
+import { cableNotCostedReason } from '../domain/cableMasterApproval';
 import { isQuotableCableApproval, lineNewCablePending } from '../domain/cableLibrary/lineNewCable';
 import { isLineAwaitingTechnicalOffice } from '../domain/customCableWorkflow';
 import { metalHeaderPatchFromPublished } from '../domain/cableMetalPriceResolution';
@@ -326,7 +327,7 @@ async function prepareLine(
   const cable = await prisma.cableMaster.findUnique({ where: { materialNumber } });
   if (!cable) return { refusal: `cable ${materialNumber} is not in the Cable Master` };
   if (!isQuotableCableApproval(cable.approvalStatus) && !pendingHere.has(line.id)) {
-    return { refusal: `cable ${materialNumber} is not approved (${cable.approvalStatus})` };
+    return { refusal: cableNotCostedReason(materialNumber, cable.approvalStatus) ?? `cable ${materialNumber} is not approved (${cable.approvalStatus})` };
   }
   const evidence = await loadImportedCableCalculationEvidence(materialNumber);
   // Owner decision (24 Dec): a cable with no BOM, or with BOM conflicts nobody decided, is marked and Costing done goes on.

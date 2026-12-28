@@ -227,3 +227,9 @@ git push origin release/1.0.0-rc5
 ```
 
 Then open a pull request from `release/1.0.0-rc5` into `new-eland-branch`.
+
+## Imported cables wait for the Technical Office
+
+On a first start with an empty Cable Master the official cables are imported, and they wait. A Technical Office manager or Section Head opens
+Technical Office, Cable import, and approves the file once; before that nobody can use or price these cables, the VIP customer included.
+Cables that were in the database before stay approved.

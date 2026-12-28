@@ -36,6 +36,7 @@ import { scheduleRematchAfterImport } from './cableProposalService';
 import { applyImportRowToExistingCable } from './cableImportApply';
 import { batchLiveState, bomSignature, comparedCablesOf, currentBomLinesOf, masterNumbersOf, rawMaterialsOf, stagedBomOf, stagedValuesOf } from './cableImportLive';
 import { activeCableApprovers, tellCableApprovers } from './cableApprovers';
+import { importedCablesWaiting, type ImportedCablesBatch } from './importedCablesWaiting';
 import { cableMasterRightsOf } from './cableMasterRights';
 import { cablesWaitingOnQuotations, type QuotationCableWaiting } from './quotationCablesWaiting';
 import { addNewMaterials, createImportedCables } from './cableImportNewCables';
@@ -275,7 +276,7 @@ export async function stageCableImport({ fileName, fileHash, workbook, newMateri
 /** The stored notes of a batch as sentences. A batch still waiting from before notes were kept says so. */
 const readNotesOf = (value: Prisma.JsonValue | null, pending: number): string[] => (Array.isArray(value) ? value.map(String) : pending ? [OLD_READING_NOTE] : []);
 
-export async function listCableImports(actor: RequestActor): Promise<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; /** This person may add cables to the Cable Master, their own upload included. */ canAddToMaster: boolean; /** Cables built on a quotation, which goes on meanwhile. */ quotationCables: QuotationCableWaiting[] }> {
+export async function listCableImports(actor: RequestActor): Promise<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; /** This person may add cables to the Cable Master, their own upload included. */ canAddToMaster: boolean; /** Cables built on a quotation, which goes on meanwhile. */ quotationCables: QuotationCableWaiting[]; /** Cables of a Master Data import: nobody uses or prices them before the decision. */ importedCables: ImportedCablesBatch[] }> {
   assertSignedIn(actor);
   if (!canSeeCableImports(rolesOf(actor))) throw issue('UNAUTHORIZED', 'Only the Technical Office uses the cable import.');
   const prisma = db();
@@ -338,7 +339,7 @@ export async function listCableImports(actor: RequestActor): Promise<{ batches: 
       canChangeTds: pendingRows > 0 && (b.uploadedByUserId === actor.id || canUploadCableImport(rolesOf(actor))),
     };
   });
-  return { quotationCables: await cablesWaitingOnQuotations(prisma, rights), canAddToMaster: rights.own.allowed, batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === 'APPROVED_NOT_APPLIED') };
+  return { importedCables: await importedCablesWaiting(prisma, actor, rights), quotationCables: await cablesWaitingOnQuotations(prisma, rights), canAddToMaster: rights.own.allowed, batches: views, notAppliedChanges: views.flatMap((v) => v.rows).filter((r) => r.status === 'APPROVED_NOT_APPLIED') };
 }
 
 /**

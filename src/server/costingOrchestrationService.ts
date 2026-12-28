@@ -1,3 +1,4 @@
+import { cableNotCostedReason } from '../domain/cableMasterApproval';
 import { Prisma } from '@prisma/client';
 import { CostingScrapScopeType } from '@prisma/client';
 import { getPrisma } from './db';
@@ -889,6 +890,20 @@ export async function computeInquiryLineCosting(
     inquiryLineId: options.inquiryLineId,
     previewOnly: request.previewOnly,
   };
+
+  // A cable that waits for the Technical Office after an import, or that it rejected, is not costed on any path, saved or previewed.
+  const costed = await prisma.cableMaster.findUnique({ where: { materialNumber: request.materialNumber.trim() }, select: { approvalStatus: true } });
+  const notCosted = cableNotCostedReason(request.materialNumber.trim(), costed?.approvalStatus);
+  if (notCosted) {
+    return {
+      kind: 'result',
+      result: {
+        ...notReadyResult(previewRequest, validateCostingRequestInputs(request), [notCosted], 'CABLE_NOT_APPROVED'),
+        persisted: false,
+        containerStudyResultId: csPin?.containerStudyResultId ?? null,
+      },
+    };
+  }
 
   const overrides: CostingPreviewOverrides = {};
   if (options.persist && !request.previewOnly) {

@@ -160,6 +160,13 @@ describe('Increment 4 PostgreSQL readiness (fixture data only)', () => {
   });
 
   it('Test A: fixture approved cable is EXISTING_CABLE', async () => {
+    // The import leaves it waiting (owner decision, 28 Dec 2026); importedCablesWaiting.db.test.ts approves one the way a manager does.
+    const prisma = getPrisma()!;
+    const imported = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: I4_FIXTURE_EXISTING_MATERIAL } });
+    if (imported.approvalStatus !== 'APPROVED') {
+      assert.equal(imported.approvalStatus, 'PENDING_IMPORT_APPROVAL');
+      await prisma.cableMaster.update({ where: { id: imported.id }, data: { approvalStatus: 'APPROVED' } });
+    }
     const decision = await evaluatePersistedCable({
       ...I4_FIXTURE_AUTHORITY,
       customerCode: 'N2XH',

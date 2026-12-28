@@ -7,7 +7,8 @@ import {
   mappingStatusFromAttributes,
   suggestEngineeringFromDescription,
 } from '../services/engineeringMapping';
-import { classifyBomConflict, listBomConflictRegister } from './governanceRepository';
+import { classifyBomConflict, listBomConflictRegister, seedBomConflictRegister } from './governanceRepository';
+import { deleteTestCables } from '../testSupport/deleteTestCables';
 import { checkDatabase, disconnectPrisma, getPrisma } from './db';
 import { evaluatePersistedCable } from './masterDataRepository';
 import { commitRawMaterials, memoryImportStores } from '../services/importPipelineService';
@@ -45,14 +46,20 @@ describe('Increment 5 engineering mapping (no silent approval)', () => {
   });
 });
 
+/** A copy of an official cable, as an import leaves it. */
+const WAITING_CABLE = 'I5-WAITING-CABLE';
+
 describe('Increment 5 PostgreSQL governance', () => {
   before(async () => {
     const health = await checkDatabase();
     assert.equal(health.ok, true, health.error);
     const prisma = getPrisma();
     if (prisma) {
+      await deleteTestCables(prisma, { in: [WAITING_CABLE] });
       await prisma.bomDuplicateObservation.deleteMany({ where: { conflictId: { startsWith: 'BOM-CONF-TEST' } } });
       await prisma.bomDuplicateObservation.deleteMany({ where: { conflictId: { startsWith: 'BOM-CONF-I10' } } });
+      // The import counts the 81 conflicts; their official numbers come from this register step.
+      await seedBomConflictRegister();
     }
   });
 
@@ -61,6 +68,7 @@ describe('Increment 5 PostgreSQL governance', () => {
     if (prisma) {
       await prisma.bomDuplicateObservation.deleteMany({ where: { conflictId: { startsWith: 'BOM-CONF-TEST' } } });
       await prisma.bomDuplicateObservation.deleteMany({ where: { conflictId: { startsWith: 'BOM-CONF-I10' } } });
+      await deleteTestCables(prisma, { in: [WAITING_CABLE] });
     }
     await disconnectPrisma();
   });
@@ -106,9 +114,17 @@ describe('Increment 5 PostgreSQL governance', () => {
     assert.equal(await prisma!.bomDuplicateObservation.count({ where: { conflictId: { startsWith: 'BOM-CONF-' } } }), 81);
   });
 
-  it('does not match structured configurator fields against unmapped official cables', async () => {
+  it('does not match a cable of the official file before the Technical Office manager or Section Head approves it', async () => {
+    // Owner decision, 28 Dec 2026: the import approves nothing (importedCablesWaiting.db.test.ts holds the whole rule).
+    const prisma = getPrisma()!;
+    const official = await prisma.cableMaster.findUniqueOrThrow({ where: { materialNumber: '10009487' } });
+    const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = official;
+    await prisma.cableMaster.create({ data: { ...copy, materialNumber: WAITING_CABLE, approvalStatus: 'PENDING_IMPORT_APPROVAL' } });
+    const only = await evaluatePersistedCable({ materialNumber: WAITING_CABLE });
+    assert.equal(only.code, 'CONFIGURATION_REQUIRED');
+    assert.match(only.message, /waits for the approval of the Technical Office manager or Section Head/);
     const decision = await evaluatePersistedCable({
-      materialNumber: '10009487',
+      materialNumber: WAITING_CABLE,
       family: 'LV',
       voltage: '600/1000V',
       conductor: 'Copper',
@@ -117,6 +133,8 @@ describe('Increment 5 PostgreSQL governance', () => {
       insulation: 'XLPE',
     });
     assert.equal(decision.code, 'CONFIGURATION_REQUIRED');
+    // The official cable that was approved is found by its number.
+    assert.equal((await evaluatePersistedCable({ materialNumber: '10009487' })).code, 'EXISTING_CABLE');
   });
 
   it('keeps blank RM prices as PRICE_NOT_CONFIGURED and never stores zero', async () => {

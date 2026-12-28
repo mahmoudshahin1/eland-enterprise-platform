@@ -1,6 +1,7 @@
+import { CABLE_WAITS_AFTER_IMPORT, cableNotCostedReason, cableWaitsAfterImport } from '../domain/cableMasterApproval';
 import { Prisma } from '@prisma/client';
 import crypto from 'node:crypto';
-import { cableVisibilityWhere } from '../domain/cableVisibility';
+import { catalogVisibilityWhere } from '../domain/cableVisibility';
 import { writeImportedBomLines } from './bomImportLines';
 import { appendAudit } from '../platform/audit/auditLogService';
 import {
@@ -137,7 +138,7 @@ export function cableSearchWhere(query: CableSearchQuery): Prisma.CableMasterWhe
     value && value.trim() ? { contains: value.trim(), mode: 'insensitive' as const } : undefined;
 
   const and: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
-  const visibility = cableVisibilityWhere(query.customerMasterIds);
+  const visibility = catalogVisibilityWhere(query.customerMasterIds);
   if (visibility) and.push(visibility as Prisma.CableMasterWhereInput);
   if (query.assignedOnlyCustomerIds?.length) {
     and.push({ customerAssignments: { some: { customerId: { in: query.assignedOnlyCustomerIds }, available: true, approved: true } } });
@@ -202,7 +203,7 @@ export async function advancedSearchCables(
   } = await import('../domain/v2AdvancedCableSearch');
   const mode = query.matchMode;
   const and: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
-  const advancedVisibility = cableVisibilityWhere(options.customerMasterIds);
+  const advancedVisibility = catalogVisibilityWhere(options.customerMasterIds);
   if (advancedVisibility) and.push(advancedVisibility as Prisma.CableMasterWhereInput);
   if (options.assignedOnlyCustomerIds?.length) {
     and.push({ customerAssignments: { some: { customerId: { in: options.assignedOnlyCustomerIds }, available: true, approved: true } } });
@@ -340,7 +341,7 @@ async function constructionFieldWhere(
 
 export async function listCableSearchFacets(options: { customerMasterIds?: string[] | null; assignedOnlyCustomerIds?: string[] | null; excludeTestCables?: boolean } = {}) {
   const prisma = requirePrisma();
-  const visibility = cableVisibilityWhere(options.customerMasterIds);
+  const visibility = catalogVisibilityWhere(options.customerMasterIds);
   const baseWhere: Prisma.CableMasterWhereInput[] = [{ status: 'ACTIVE' }];
   if (visibility) baseWhere.push(visibility as Prisma.CableMasterWhereInput);
   if (options.assignedOnlyCustomerIds?.length) {
@@ -461,7 +462,7 @@ export function customerCatalogWhere(query: CustomerCableProductQuery): Prisma.C
     excludeTestCablesWhere(),
     // Same visibility rule as the configurator: GLOBAL plus the customer's own CUSTOMER_ONLY cables.
     // Without a customer scope (internal users) the shared catalog stays GLOBAL-only.
-    (cableVisibilityWhere(query.customerMasterIds) ?? { visibilityScope: 'GLOBAL' }) as Prisma.CableMasterWhereInput,
+    (catalogVisibilityWhere(query.customerMasterIds) ?? { visibilityScope: 'GLOBAL' }) as Prisma.CableMasterWhereInput,
   ];
   if (query.assignedOnlyCustomerIds?.length) {
     and.push({
@@ -608,7 +609,7 @@ export async function listCustomerCableProductFacets(query: CustomerCableProduct
   );
 
   const noTest = excludeTestCablesWhere();
-  const visibility = cableVisibilityWhere(query.customerMasterIds);
+  const visibility = catalogVisibilityWhere(query.customerMasterIds);
   const scopedBase: Prisma.CableMasterWhereInput[] = [noTest];
   if (visibility) scopedBase.push(visibility as Prisma.CableMasterWhereInput);
   const [totalActive, mappedLv, mappedMv, mappedControl, mappedInstrument, mappedSpecial, mappedPower] =
@@ -658,7 +659,7 @@ export async function exportCustomerCableProducts(query: CustomerCableProductQue
 
 export async function listCables(options?: { vip?: boolean; includeTestCables?: boolean; customerMasterIds?: string[] | null }) {
   const prisma = requirePrisma();
-  const listVisibility = cableVisibilityWhere(options?.customerMasterIds);
+  const listVisibility = catalogVisibilityWhere(options?.customerMasterIds);
   const baseWhere: Prisma.CableMasterWhereInput = options?.includeTestCables
     ? { status: 'ACTIVE' }
     : { AND: [{ status: 'ACTIVE' }, excludeTestCablesWhere()] };
@@ -679,7 +680,7 @@ export async function evaluatePersistedCable(
   options: { customerMasterIds?: string[] | null } = {}
 ) {
   const prisma = requirePrisma();
-  const evaluateVisibility = cableVisibilityWhere(options.customerMasterIds);
+  const evaluateVisibility = catalogVisibilityWhere(options.customerMasterIds);
   const [cables, parameters, compatibility, approvedMappings] = await Promise.all([
     prisma.cableMaster.findMany({
       where: evaluateVisibility
@@ -690,12 +691,21 @@ export async function evaluatePersistedCable(
     prisma.parameterCompatibility.findMany(),
     prisma.cableEngineeringMapping.findMany({ where: { status: 'APPROVED', isCurrent: true } }),
   ]);
+  const asked = String(config.materialNumber ?? '').trim().toLowerCase();
+  const waiting = asked ? cables.find((c) => cableWaitsAfterImport(c.approvalStatus) && c.materialNumber.toLowerCase() === asked) : undefined;
+  if (waiting) {
+    const why = cableNotCostedReason(waiting.materialNumber, waiting.approvalStatus)!;
+    return {
+      code: 'CONFIGURATION_REQUIRED' as const, message: why, technicalOfficeEligible: false, quotationAllowed: false, matches: [], matchAttributesUsed: ['materialNumber'],
+      failedRules: [{ field: 'materialNumber', message: why }],
+    };
+  }
   const approvedMap = new Map(approvedMappings.map((m) => [m.materialNumber.toLowerCase(), m]));
   // Values filled from the description are for display and search only: they never make an unmapped cable count as mapped.
   const derivedRecords = await readCableDerivedRecords(prisma);
   const { evaluateCableAuthority } = await import('../domain/cableAuthority');
   return evaluateCableAuthority(config, {
-    cables: cables.map((source) => {
+    cables: cables.filter((c) => !cableWaitsAfterImport(c.approvalStatus)).map((source) => {
       const approved = approvedMap.get(source.materialNumber.toLowerCase());
       const row = approved ? source : withoutDerivedCableValues(source, derivedRecords.get(source.materialNumber));
       return {
@@ -856,7 +866,7 @@ export async function transitionTechnicalOfficeRequest(input: {
 
 export async function getCable(materialNumber: string, options: { customerMasterIds?: string[] | null } = {}) {
   const prisma = requirePrisma();
-  const visibility = cableVisibilityWhere(options.customerMasterIds);
+  const visibility = catalogVisibilityWhere(options.customerMasterIds);
   const row = visibility
     ? await prisma.cableMaster.findFirst({
         where: { AND: [{ materialNumber }, visibility as Prisma.CableMasterWhereInput] },
@@ -1533,6 +1543,7 @@ export async function persistImportTransaction(args: {
 
   // Remote Postgres (Render) needs long interactive tx windows; BOM upserts ~4.8k rows.
   const txTimeoutMs = args.kind === 'boms' ? 900_000 : 180_000;
+  let newCables = 0;
   await prisma.$transaction(async (tx) => {
     const committedBatch = await tx.importBatch.create({
       data: importBatchData(args.batch, 'COMMITTED'),
@@ -1550,8 +1561,10 @@ export async function persistImportTransaction(args: {
         const given = new Set(DERIVED_FIELDS.filter((k) => !isBlankCableValue(write[k])));
         if (!existing) {
           const { values, record } = rederiveCableConstruction(write, null, given);
-          written = await tx.cableMaster.create({ data: { ...write, ...values } });
+          // Owner decision, 28 Dec: whatever the file, a new cable waits for the Technical Office manager or a Section Head.
+          written = await tx.cableMaster.create({ data: { ...write, ...values, approvalStatus: CABLE_WAITS_AFTER_IMPORT, createdBy: args.actor.name || args.actor.id || null } });
           await writeCableDerivedRecord(tx, written.materialNumber, record, null);
+          newCables += 1;
         } else {
           // A sheet value wins, then what is already stored, then what the description states.
           const kept = {
@@ -1831,6 +1844,11 @@ export async function persistImportTransaction(args: {
     newValue: { kind: args.kind, successCount: args.batch.successCount },
     message: `Import ${args.batch.batchNumber} committed`,
   });
+
+  if (newCables > 0) {
+    const { tellImportedCablesWait } = await import('./cableLibrary/importedCablesWaiting');
+    await tellImportedCablesWait(args.actor, { batchId: args.batch.batchNumber, fileName: args.batch.sourceFile, cables: newCables });
+  }
 }
 
 export async function persistImportBatchOnly(batch: ImportBatchRecord, status: 'PREVIEWED' | 'COMMITTED' | 'REJECTED') {

@@ -3,6 +3,7 @@
  * (custom cables created by the Technical Office) are visible only to the owning customer.
  * Internal users are never restricted (pass `null`).
  */
+import { CABLE_WAITS_AFTER_IMPORT } from './cableMasterApproval';
 
 export const CABLE_VISIBILITY_GLOBAL = 'GLOBAL';
 export const CABLE_VISIBILITY_CUSTOMER_ONLY = 'CUSTOMER_ONLY';
@@ -29,4 +30,10 @@ export function cableVisibilityWhere(customerMasterIds: readonly string[] | null
       ...(ids.length > 0 ? [{ visibilityScope: CABLE_VISIBILITY_CUSTOMER_ONLY, ownerCustomerId: { in: ids } }] : []),
     ],
   };
+}
+
+/** What a customer's own catalog and searches show: the visible cables, without those that wait for the Technical Office after an import. */
+export function catalogVisibilityWhere(customerMasterIds: readonly string[] | null | undefined): Record<string, unknown> | null {
+  const visible = cableVisibilityWhere(customerMasterIds);
+  return visible && { ...visible, approvalStatus: { not: CABLE_WAITS_AFTER_IMPORT } };
 }

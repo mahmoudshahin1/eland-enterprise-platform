@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CableBomEdit } from '../../../services/cableImportApiService';
 import { useAuth } from '../../../context/AuthContext';
 import { HttpError } from '../../../api/httpClient';
-import { cableImportApi, type CableImportBatchView, type CableImportRowView, type NotTakenCable, type QuotationCableWaiting } from '../../../services/cableImportApiService';
+import { cableImportApi, type CableImportBatchView, type CableImportRowView, type ImportedCablesBatch, type NotTakenCable, type QuotationCableWaiting } from '../../../services/cableImportApiService';
 import { flowErrorMessage } from '../../../services/quotationFlowApiService';
 import { cableLibraryApi } from '../../../services/cableLibraryApiService';
 import { fileToBase64 } from '../../../services/rfqIntakeApiService';
@@ -10,6 +10,7 @@ import { CableImportBatch } from './CableImportBatch';
 import { CableImportChangeList } from './CableImportChangeList';
 import type { TdsActions } from './CableImportRowTds';
 import { CablesFromQuotations, type BuiltCableActions } from './CablesFromQuotations';
+import { ImportedCablesWaiting, type ImportedCableActions } from './ImportedCablesWaiting';
 import { CableImportUpload, type CableImportFiles } from './CableImportUpload';
 import { decidedSentence, queueWords, stagedSentence } from './cableImportLabels';
 import { useTdsUploads } from './useTdsUploads';
@@ -26,7 +27,7 @@ const addsWithoutLooking = (r: CableImportRowView) => r.status === 'PENDING_APPR
 export const TechnicalOfficeCableImport: React.FC = () => {
   const { jwtToken } = useAuth();
   const token = jwtToken ?? '';
-  const [queue, setQueue] = useState<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean; quotationCables?: QuotationCableWaiting[] } | null>(null);
+  const [queue, setQueue] = useState<{ batches: CableImportBatchView[]; notAppliedChanges: CableImportRowView[]; canAddToMaster?: boolean; quotationCables?: QuotationCableWaiting[]; importedCables?: ImportedCablesBatch[] } | null>(null);
   const [notTaken, setNotTaken] = useState<NotTakenCable[]>([]);
   /** The files of the last upload, to take from them the cables a person accepts. */
   const lastFiles = useRef<{ workbooks: File[]; pdfs: File[] }>({ workbooks: [], pdfs: [] });
@@ -142,6 +143,21 @@ export const TechnicalOfficeCableImport: React.FC = () => {
     onReturn: (c, reason) => decideBuilt(() => cableLibraryApi.returnNewCable(token, c.inquiryId, c.lineId, { ...seenOf(c), reason }), `Cable ${c.materialNumber} was returned to its engineer. The quotation goes on.`),
   };
 
+  const imported = queue?.importedCables ?? [];
+  const importedActions: ImportedCableActions = {
+    readBom: (m) => cableImportApi.importedBom(token, m),
+    onDecide: (b, decision, reason, materialNumbers) =>
+      run(async () => {
+        // Read again whatever the answer: a refusal usually means the list changed.
+        try {
+          const r = await cableImportApi.decideImported(token, b.batchId, { decision, ...(reason ? { reason } : {}), ...(materialNumbers.length ? { materialNumbers } : {}), fingerprint: b.fingerprint });
+          setNotice(`${r.cables.length} imported cable${r.cables.length === 1 ? '' : 's'} ${decision === 'APPROVE' ? 'approved: ready for quotations and pricing' : 'rejected'}.`);
+        } finally {
+          await load();
+        }
+      }, 'The decision was not saved.'),
+  };
+
   const acceptWeight = () => {
     const taken = notTaken.filter((n) => n.canAccept);
     const names = new Set(taken.flatMap((n) => n.fileName.split(', ')));
@@ -166,10 +182,11 @@ export const TechnicalOfficeCableImport: React.FC = () => {
       <div className="space-y-3">
         <div>
           <h3 className="font-bold text-ink">Approval queue</h3>
-          {queue && <p className="text-[12px] text-slate-600" data-testid="cable-queue-count">{queueWords(queue.batches, built)}</p>}
+          {queue && <p className="text-[12px] text-slate-600" data-testid="cable-queue-count">{queueWords(queue.batches, built, imported)}</p>}
         </div>
+        {imported.length > 0 && <ImportedCablesWaiting batches={imported} busy={busy || uploads.running} actions={importedActions} />}
         {built.length > 0 && <CablesFromQuotations cables={built} busy={busy || uploads.running} actions={builtActions} />}
-        {queue && queue.batches.length === 0 && built.length === 0 && <p className="text-[12px] text-slate-600">No import has been uploaded yet.</p>}
+        {queue && queue.batches.length === 0 && built.length === 0 && imported.length === 0 && <p className="text-[12px] text-slate-600">No import has been uploaded yet.</p>}
         {queue?.batches.map((b) => <CableImportBatch key={b.id} token={token} b={b} busy={busy || uploads.running} queueLoad={queueLoad} onDecide={decide} tdsActions={tdsActions} uploads={uploads} />)}
       </div>
 

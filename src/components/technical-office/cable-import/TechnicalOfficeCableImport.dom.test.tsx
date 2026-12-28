@@ -62,6 +62,7 @@ describe('the cable import screen in the browser', { skip }, () => {
       const refusal = call.url.includes('/decision') ? (answers.decisionError as (() => string | null) | undefined)?.() : null;
       if (refusal) return { status: 409, body: { error: refusal, code: 'CONFLICT' } };
       if (call.method === 'POST' && /\/new-cable\/(approve|return)$/.test(call.url)) return { body: { lines: [] } };
+      if (call.method === 'POST' && call.url.includes('/imported-cables/')) return { body: { batchId: 'IMP-1', decision: 'APPROVE', cables: ['80000001'] } };
       if (call.method === 'POST' && call.url.includes('/decision')) return { body: { batchId: 'b1', status: 'APPROVED', approved: 2, rejected: 0, createdCables: ['NEW-1'], notApplied: [], versioned: [{ materialNumber: 'NEW-2', versionNo: 2, changedFields: ['sheath'] }], ...(answers.decision as object) } };
       return undefined;
     });
@@ -226,6 +227,32 @@ describe('the cable import screen in the browser', { skip }, () => {
     assert.equal(ui!.byTestId('built-cable-cannot-decide').textContent, why);
     assert.equal(ui!.byTestId('cable-import-cannot-decide').textContent, why);
     assert.match(ui!.byTestId('cable-queue-count').textContent ?? '', /^3 cables wait$/);
+  });
+
+  const importedFile = (over: Record<string, unknown> = {}) => ({
+    batchId: 'IMP-1', fileName: 'Energya Cable Master Data.xlsx', importedBy: 'Admin', importedAt: '2026-12-28T08:00:00Z', fingerprint: 'seen-1', canDecide: true, cannotDecide: null,
+    cables: [{ materialNumber: '80000001', description: 'NYY 4x70', diameterMm: 36, weightKgKm: 3400, bomLines: 2 }, { materialNumber: '80000002', description: 'NYY 4x95', diameterMm: 40, weightKgKm: 4400, bomLines: 0 }], ...over,
+  });
+
+  it('cables of a Master Data import wait in the queue: the file is approved at once, or the picked cable', async () => {
+    await open(manager, { batches: [], importedCables: [importedFile()] } as never);
+    assert.match(ui!.byTestId('cable-queue-count').textContent ?? '', /2 cables wait for your decision/);
+    const card = () => ui!.byTestId('imported-cables');
+    assert.match(card().textContent ?? '', /Waiting for the Technical Office manager or Section Head.*2 new cables\. Nobody can use or price them before the approval\. 1 without a BOM\./);
+    const sentTo = () => dom!.calls.filter((c) => c.url.endsWith('/imported-cables/IMP-1/decision')).map((c) => c.body);
+    await ui!.click(card().querySelector('[data-testid="cable-import-approve"]')!);
+    assert.deepEqual(sentTo(), [{ decision: 'APPROVE', fingerprint: 'seen-1' }]);
+    await ui!.click(card().querySelector('input[aria-label="Pick 80000001"]')!);
+    assert.match(card().querySelector('[data-testid="cable-import-approve"]')!.textContent ?? '', /Approve the 1 picked/);
+    await ui!.click(card().querySelector('[data-testid="cable-import-approve"]')!);
+    assert.deepEqual(sentTo()[1], { decision: 'APPROVE', materialNumbers: ['80000001'], fingerprint: 'seen-1' });
+  });
+
+  it('an engineer sees the imported cables waiting, with who decides, and no button', async () => {
+    await open(engineer, { batches: [], importedCables: [importedFile({ canDecide: false, cannotDecide: 'Only a Technical Office manager or Section Head approves.' })] } as never);
+    assert.equal(ui!.all('[data-testid="cable-import-approve"]').length + ui!.all('[data-testid="cable-import-reject"]').length + ui!.all('input[type="checkbox"]').length, 0);
+    assert.match(ui!.byTestId('imported-cables-cannot-decide').textContent ?? '', /Only a Technical Office manager or Section Head approves/);
+    assert.match(ui!.byTestId('cable-queue-count').textContent ?? '', /^2 cables wait$/);
   });
 
   it('an engineer sees the queue and the states but has no Approve and no Reject', async () => {

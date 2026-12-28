@@ -1,3 +1,4 @@
+import { CABLE_IMPORT_REFUSED, cableWaitsAfterImport } from '../domain/cableMasterApproval';
 import { randomUUID } from 'node:crypto';
 import { bomLinesCostingReads } from './bomVersionRepository';
 import { bomVersionForEdit } from './cableVersions/nextBomVersionForEdit';
@@ -92,6 +93,8 @@ export async function stampOfficialImportedMasterValidation(input: {
   actor: { id?: string; name?: string; email?: string };
   sourceFile?: string | null;
   batchNumber?: string | null;
+  /** The approval of cables that waited after an import; without it they are left waiting. */
+  approving?: boolean;
 }): Promise<{ stamped: number; skipped: number }> {
   const prisma = requirePrisma();
   const officialSource = isOfficialEnergyaCableMasterSource(input.sourceFile);
@@ -111,7 +114,13 @@ export async function stampOfficialImportedMasterValidation(input: {
       skipped += 1;
       continue;
     }
-    if (!officialSource && cable.approvalStatus !== 'IMPORTED' && cable.approvalStatus !== CABLE_MASTER_APPROVAL_VALIDATED) {
+    // Not approved by the import itself: the Technical Office manager or a Section Head does it (importedCablesWaiting.ts).
+    if (!officialSource && !input.approving && cable.approvalStatus !== 'IMPORTED' && cable.approvalStatus !== CABLE_MASTER_APPROVAL_VALIDATED) {
+      skipped += 1;
+      continue;
+    }
+
+    if (!input.approving && (cableWaitsAfterImport(cable.approvalStatus) || cable.approvalStatus === CABLE_IMPORT_REFUSED)) {
       skipped += 1;
       continue;
     }

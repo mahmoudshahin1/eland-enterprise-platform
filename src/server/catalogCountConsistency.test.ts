@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { excludeTestCablesWhere } from '../domain/catalogTestCableExclusion';
-import { cableVisibilityWhere } from '../domain/cableVisibility';
+import { catalogVisibilityWhere } from '../domain/cableVisibility';
 import { cableSearchWhere, customerCatalogWhere } from './masterDataRepository';
 
 const has = (where: { AND?: unknown }, fragment: unknown) =>
@@ -16,7 +16,7 @@ describe('Products and configurator share one catalog definition', () => {
   });
 
   it('both apply the same customer visibility (GLOBAL + own CUSTOMER_ONLY)', () => {
-    const visibility = cableVisibilityWhere(ids);
+    const visibility = catalogVisibilityWhere(ids);
     assert.ok(has(customerCatalogWhere({ customerMasterIds: ids }), visibility));
     assert.ok(has(cableSearchWhere({ excludeTestCables: true, customerMasterIds: ids }), visibility));
   });

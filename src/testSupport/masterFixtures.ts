@@ -6,7 +6,7 @@ import { I4_FIXTURE_CABLE_ROW as ROW, I4_FIXTURE_EXISTING_MATERIAL } from '../fi
 export async function ensureI4FixtureCable(prisma: PrismaClient): Promise<void> {
   await prisma.cableMaster.upsert({
     where: { materialNumber: I4_FIXTURE_EXISTING_MATERIAL },
-    update: {},
+    update: { approvalStatus: 'APPROVED' },
     create: {
       materialNumber: I4_FIXTURE_EXISTING_MATERIAL,
       itemCode: ROW['Item Code'],

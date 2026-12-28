@@ -9,6 +9,7 @@ import type { RequestActor } from '../auth';
 import { CABLE_ATTRIBUTE_KEYS } from '../../domain/cableWorkbook';
 import { QUOTATION_CABLE_BATCH_PREFIX, parseQuotationCableBatch, pendingCableOnLine, type LineNewCable } from '../../domain/cableLibrary/lineNewCable';
 import { cableMasterRightsOf, type CableMasterRights } from './cableMasterRights';
+import { importedCablesToDecide } from './importedCablesWaiting';
 
 export interface QuotationCableWaiting {
   materialNumber: string;
@@ -90,6 +91,7 @@ export async function countCablesToDecide(actor: RequestActor): Promise<number> 
   const [rows, built] = await Promise.all([prisma.cableImportRow.findMany({ where: { status: 'PENDING_APPROVAL' }, select: { materialNumber: true, batch: { select: { uploadedByUserId: true } } } }), waitingLines(prisma)]);
   const builders = await buildersOf(prisma, built.map((w) => w.record));
   return new Set([
+    ...(await importedCablesToDecide(prisma, actor, rights)),
     ...rows.filter((r) => counts(r.batch.uploadedByUserId)).map((r) => r.materialNumber.toUpperCase()),
     ...built.filter((w) => counts(builders.get(w.cable.materialNumber) ?? null)).map((w) => w.cable.materialNumber.toUpperCase()),
   ]).size;

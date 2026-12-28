@@ -14,12 +14,15 @@
  *   POST /imports/:id/tds/:tdsId/match   { rowId }: a person says which cable it belongs to
  *   DELETE /imports/:id/tds/:tdsId  the file is removed from the import (never hard-deleted)
  *   GET  /imports/:id/tds/:tdsId/file    the PDF, Technical Office only
+ *   GET  /imported-cables/:materialNumber/bom   the BOM of a cable of a Master Data import that waits (the queue lists these cables)
+ *   POST /imported-cables/:batchId/decision     { decision, reason?, materialNumbers?, fingerprint }: a whole file, or the picked cables
  */
 import { Router, type Request, type Response } from 'express';
 import { resolveRequestActor, type RequestActor } from '../auth';
 import { sendHttpError } from '../httpErrorMapper';
 import { issue } from '../../platform/errors/domainError';
 import { assertCanDownloadTemplate, decideCableImport, importTemplateWorkbook, listCableImports, reviewCableImport, uploadCableImport } from './cableImportService';
+import { decideImportedCables, importedCableBom } from './importedCablesWaiting';
 import { openTdsImport, uploadCableFiles } from './cableImportFiles';
 import { addImportTds, matchImportTds, readImportTds, removeImportTds } from './cableImportTdsService';
 
@@ -39,6 +42,22 @@ cableImportRouter.get('/import-template.xlsx', async (req, res) => {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', 'attachment; filename="cable-import-template.xlsx"');
     res.send(importTemplateWorkbook());
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.get('/imported-cables/:materialNumber/bom', async (req, res) => {
+  try {
+    res.json(await importedCableBom(req.params.materialNumber, await actorOf(req)));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+cableImportRouter.post('/imported-cables/:batchId/decision', async (req, res) => {
+  try {
+    res.json(await decideImportedCables(req.params.batchId, req.body || {}, await actorOf(req)));
   } catch (err) {
     fail(res, err);
   }
