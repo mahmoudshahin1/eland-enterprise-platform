@@ -5,7 +5,8 @@ import { CustomerStats } from './CustomerStats';
 
 export type CustomerHomeKpiValues = {
   totalInquiries: number;
-  quotations: number;
+  /** Issued offers not answered yet (the list behind the "offer is ready" card); null when it cannot be read. */
+  quotations: number | null;
   openOrders: number;
   deliveredOrders: number;
 };
@@ -18,7 +19,7 @@ type CustomerHomeKpisProps = {
 
 /** The four key figures of the customer home; each one opens its list. */
 export function CustomerHomeKpis({ values, loading, onNavigateTab }: CustomerHomeKpisProps) {
-  const figure = (value: number) => (loading ? '—' : value);
+  const figure = (value: number | null) => (loading || value === null ? '—' : value);
   return (
     <CustomerStats
       label="Key figures"

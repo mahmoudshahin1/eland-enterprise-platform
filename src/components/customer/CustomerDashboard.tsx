@@ -11,6 +11,7 @@ import { createCustomerInquiry } from '../../services/customerInquiryCreation';
 import { CustomerHomeHero } from './CustomerHomeHero';
 import { CustomerHomeOfferCard } from './CustomerHomeOfferCard';
 import { CustomerHomeKpis } from './CustomerHomeKpis';
+import { offersWaitingForCustomer } from './customerWaitingOffers';
 import { CustomerHomeInquiryTrend } from './CustomerHomeInquiryTrend';
 import { CustomerHomeRecentInquiries } from './CustomerHomeRecentInquiries';
 import { CustomerHomeQuickActions } from './CustomerHomeQuickActions';
@@ -34,10 +35,10 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
   const { currentUser, jwtToken } = useAuth();
   const [inquiries, setInquiries] = useState<V2InquiryDto[]>([]);
   const [inquiryTotal, setInquiryTotal] = useState(0);
-  const [quotedTotal, setQuotedTotal] = useState(0);
   const [openOrders, setOpenOrders] = useState(0);
   const [deliveredOrders, setDeliveredOrders] = useState(0);
   const [submittedOffers, setSubmittedOffers] = useState<CommercialQuotationListDto[]>([]);
+  const [offersRead, setOffersRead] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,7 +67,6 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
     if (!jwtToken) {
       setLoading(false);
       setInquiryTotal(0);
-      setQuotedTotal(0);
       setInquiries([]);
       setSubmittedOffers([]);
       setOpenOrders(0);
@@ -77,16 +77,15 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
     setLoading(true);
     Promise.all([
       fetchV2Inquiries(jwtToken, { pageSize: 50 }),
-      fetchV2Inquiries(jwtToken, { pageSize: 1, status: 'QUOTED' }),
       listCustomerSalesOrders(jwtToken).catch(() => []),
       // The Quotations tab's list. The home still opens when it cannot be read.
-      fetchCommercialQuotations(jwtToken, { isCurrent: true, bucket: 'SUBMITTED' }).catch(() => ({ quotations: [] })),
+      fetchCommercialQuotations(jwtToken, { isCurrent: true, bucket: 'SUBMITTED' }).catch(() => null),
     ])
-      .then(([inquiryRes, quotedRes, salesOrders, offers]) => {
-        setSubmittedOffers(offers.quotations || []);
+      .then(([inquiryRes, salesOrders, offers]) => {
+        setSubmittedOffers(offers ? offers.quotations || [] : []);
+        setOffersRead(Boolean(offers));
         setInquiries(inquiryRes.inquiries);
         setInquiryTotal(inquiryRes.total);
-        setQuotedTotal(quotedRes.total);
         setOpenOrders(salesOrders.filter((row) => OPEN_ORDER_STATUSES.has(String(row.status || '').toUpperCase())).length);
         setDeliveredOrders(
           salesOrders.filter((row) => DELIVERED_ORDER_STATUSES.has(String(row.status || '').toUpperCase())).length
@@ -114,7 +113,7 @@ export const CustomerDashboard: React.FC<CustomerDashboardProps> = ({ onNavigate
 
       <CustomerHomeKpis
         loading={loading}
-        values={{ totalInquiries: inquiryTotal, quotations: quotedTotal, openOrders, deliveredOrders }}
+        values={{ totalInquiries: inquiryTotal, quotations: offersRead ? offersWaitingForCustomer(submittedOffers, new Date()).length : null, openOrders, deliveredOrders }}
         onNavigateTab={onNavigateTab}
       />
 
