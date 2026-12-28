@@ -3603,31 +3603,34 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         {shows('quotation') && (
           <div className="p-4 sm:p-5 space-y-4 text-[13px]">
             <QuotationRevisionDiffPanel inquiryId={inquiry.id} refreshKey={inquiry.quotations?.length ?? 0} />
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="eq-h2">Generated Quotations</h3>
-                <p className="text-muted text-[12px] mt-0.5">
-                  Official quotation snapshots linked to this commercial inquiry.
-                </p>
+            {/* A Sales quotation's offer card is its own heading (final design). */}
+            {!isSalesQuotationRecord(inquiry.commercialMetadata) && (
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="eq-h2">Generated Quotations</h3>
+                  <p className="text-muted text-[12px] mt-0.5">
+                    Official quotation snapshots linked to this commercial inquiry.
+                  </p>
+                </div>
+                {isEditable &&
+                  showHeaderGenerateQuotation({
+                    canQuote,
+                    isVipInquiry,
+                    isV2Inquiry,
+                    olderVersion: staffOlderVersion,
+                    isSalesQuotation: isSalesQuotationRecord(inquiry.commercialMetadata),
+                    offers: inquiry.quotations,
+                  }) && (
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateQuotation()}
+                    className="eq-btn"
+                  >
+                    Generate Quotation
+                  </button>
+                )}
               </div>
-              {isEditable &&
-                showHeaderGenerateQuotation({
-                  canQuote,
-                  isVipInquiry,
-                  isV2Inquiry,
-                  olderVersion: staffOlderVersion,
-                  isSalesQuotation: isSalesQuotationRecord(inquiry.commercialMetadata),
-                  offers: inquiry.quotations,
-                }) && (
-                <button
-                  type="button"
-                  onClick={() => void handleGenerateQuotation()}
-                  className="eq-btn"
-                >
-                  Generate Quotation
-                </button>
-              )}
-            </div>
+            )}
 
             {/* VIP Official Commercial Offer Document & Technical TDS */}
             {marketPriceNotice ? <p className="text-[13px] text-slate-600">{marketPriceNotice}</p> : null}
