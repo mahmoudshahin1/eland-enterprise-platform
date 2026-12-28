@@ -2944,7 +2944,9 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
         {/* Item 9.4 / 10.7: the shared Tabs bar (sliding underline), the same for customer and staff. */}
         {!salesPage && (
         <Tabs
-          className="px-4 scroll-smooth"
+          // Beside the offer's price card the tabs take a second line, as in the final design, instead of being cut off;
+          // the sliding line cannot follow a second row, so the active tab draws its own underline there.
+          className={`px-4 scroll-smooth ${sideCardsBeside ? 'flex-wrap [&_.eq-tab-indicator]:!hidden [&_[role=tab][aria-selected=true]]:!border-brand-500' : ''}`}
           label={`${noun} sections`}
           activeId={isCustomer ? presentationTabFromWorkspace(tab) : tab}
           onChange={(id) => {

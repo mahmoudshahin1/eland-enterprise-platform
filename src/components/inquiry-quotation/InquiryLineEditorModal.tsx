@@ -16,6 +16,7 @@ import { CommercialInquiryDto, CommercialInquiryLineDto, resolveInquiryLineTotal
 import { validateCuttingLength } from '../../domain/drumPlanService';
 import { optimizeDrumPlanApi } from '../../services/drumOptimizationApiService';
 import { CableConfiguratorV2 } from '../cable-configurator/v2/components/CableConfiguratorV2';
+import { CableFace } from '../ui/art3d/CableFace';
 
 export type InquiryLineEditorStep = 'cable' | 'technical' | 'length' | 'cutting' | 'drum' | 'commercial';
 
@@ -229,9 +230,12 @@ export const InquiryLineEditorModal: React.FC<InquiryLineEditorModalProps> = ({
               <p className="text-slate-600">
                 Select or confirm the governed cable material for this inquiry line.
               </p>
-              <div className="rounded-panel border border-slate-200 bg-slate-50/60 p-3 space-y-1">
-                <p className="tabular-nums font-semibold text-slate-800">{line.materialNumber || '—'}</p>
-                <p className="text-slate-700">{line.cableDescription}</p>
+              <div className="flex items-center gap-3 rounded-panel border border-slate-200 bg-slate-50/60 p-3">
+                <CableFace description={line.cableDescription} size={72} />
+                <div className="min-w-0 space-y-1">
+                  <p className="tabular-nums font-semibold text-slate-800">{line.materialNumber || '—'}</p>
+                  <p className="text-slate-700">{line.cableDescription}</p>
+                </div>
               </div>
               {isEditable && (
                 <div className="flex flex-wrap gap-2">

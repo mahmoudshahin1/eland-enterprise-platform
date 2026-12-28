@@ -4,7 +4,9 @@ import { useAuth } from '../../context/AuthContext';
 import { CableConfiguratorV2 } from '../cable-configurator/v2/components/CableConfiguratorV2';
 import { CableRecordV2 } from '../cable-configurator/v2/types';
 import type { TechnicalOfficeRequestDto } from '../../api/cableConfiguratorApi';
+import { Plus } from 'lucide-react';
 import { AdvancedCableSearchPanel } from './AdvancedCableSearchPanel';
+import { CableFace } from '../ui/art3d/CableFace';
 import { TdsViewerModal } from '../tds/TdsViewer';
 import type { V2CableSearchHit } from '../../domain/v2AdvancedCableSearch';
 import {
@@ -296,7 +298,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                 <button type="button" className="eq-btn2 sm:hidden" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)} data-testid="cable-search-filters">
                   Filters
                 </button>
-                <button type="button" className="eq-btn3" onClick={openParameterBuilder}>
+                <button type="button" className="eq-btn2" onClick={openParameterBuilder}>
                   Build via Parameters
                 </button>
                 <button type="button" className="eq-btn2" onClick={() => setShowAdvancedSearch(true)}>
@@ -370,7 +372,12 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                         {c.materialNumber}
                       </button>
                     </td>
-                    <td className="min-w-[16rem] max-sm:w-full">{c.description}</td>
+                    <td className="min-w-[16rem] max-sm:w-full">
+                      <span className="flex items-center gap-2.5">
+                        <CableFace description={c.description} size={28} />
+                        <span className="min-w-0">{c.description}</span>
+                      </span>
+                    </td>
                     <td className="whitespace-nowrap max-sm:!hidden">{c.voltage || '—'}</td>
                     <td className="whitespace-nowrap max-sm:!hidden">{c.display.conductor || '—'}</td>
                     <td className="whitespace-nowrap max-sm:!hidden">{formatCatalogSize(c.display.conductorSize)}</td>
@@ -455,7 +462,7 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
 
       {viewing && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-3" role="dialog" aria-modal="true" aria-label={`Cable ${viewing.materialNumber}`}>
-          <div className="w-full max-w-xl border border-line bg-white">
+          <div className="flex max-h-[94vh] w-full max-w-2xl flex-col border border-line bg-white">
             <header className="flex items-start justify-between gap-2 border-b border-line px-5 py-3">
               <div>
                 <strong className="text-[16px] text-brand-500">{viewing.materialNumber}</strong>
@@ -465,35 +472,37 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                 ×
               </button>
             </header>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 px-5 py-3 text-[13px]">
-              {(
-                [
-                  ['Item code', viewing.itemCode],
-                  ['Customer code', viewing.customerCode],
-                  ['Family', viewing.family],
-                  ['Voltage', viewing.voltage],
-                  ['Conductor', viewing.display.conductor],
-                  ['Size', formatCatalogSize(viewing.display.conductorSize)],
-                  ['Cores', formatCatalogCores(viewing.display.cores)],
-                  ['Insulation', viewing.display.insulation],
-                  ['Screen', viewing.display.screen],
-                  ['Armour', viewing.display.armour],
-                  ['Sheath', viewing.display.sheath],
-                  ['Standard', viewing.display.standard],
-                  ['Outer diameter', viewing.diameterMm != null ? `${viewing.diameterMm} mm` : null],
-                  ['Weight', viewing.weightKgKm != null ? `${viewing.weightKgKm} kg/km` : null],
-                ] as Array<[string, string | null | undefined]>
-              ).map(([k, v]) => (
-                <React.Fragment key={k}>
-                  <dt className="text-muted">{k}</dt>
-                  <dd>{v || '—'}</dd>
-                </React.Fragment>
-              ))}
-            </dl>
+            <div className="grid gap-4 overflow-y-auto px-5 py-3 sm:grid-cols-2">
+              <div className="flex items-center justify-center p-4">
+                <CableFace description={viewing.description} size={200} />
+              </div>
+              <dl className="space-y-1.5 text-[13px]">
+                {(
+                  [
+                    ['Item code', viewing.itemCode],
+                    ['Customer code', viewing.customerCode],
+                    ['Family', viewing.family],
+                    ['Voltage', viewing.voltage],
+                    ['Conductor', viewing.display.conductor],
+                    ['Size', formatCatalogSize(viewing.display.conductorSize)],
+                    ['Cores', formatCatalogCores(viewing.display.cores)],
+                    ['Insulation', viewing.display.insulation],
+                    ['Screen', viewing.display.screen],
+                    ['Armour', viewing.display.armour],
+                    ['Sheath', viewing.display.sheath],
+                    ['Standard', viewing.display.standard],
+                    ['Outer diameter', viewing.diameterMm != null ? `${viewing.diameterMm} mm` : null],
+                    ['Weight', viewing.weightKgKm != null ? `${viewing.weightKgKm} kg/km` : null],
+                  ] as Array<[string, string | null | undefined]>
+                ).map(([k, v]) => (
+                  <div key={k} className="flex items-baseline justify-between gap-4">
+                    <dt className="text-muted">{k}</dt>
+                    <dd className="min-w-0 break-words text-end font-semibold text-ink">{v || '—'}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
             <footer className="flex justify-end gap-2 border-t border-line px-5 py-3">
-              <button type="button" className="eq-btn2" onClick={() => setTdsOpenFor(viewing.materialNumber)}>
-                TDS
-              </button>
               <button
                 type="button"
                 className="eq-btn"
@@ -503,7 +512,13 @@ export const CableSearchSelectModal: React.FC<CableSearchSelectModalProps> = ({
                   addProduct(v);
                 }}
               >
-                Add to {targetNoun}
+                <Plus className="h-4 w-4" aria-hidden /> Add to {targetNoun}
+              </button>
+              <button type="button" className="eq-btn2" onClick={() => setTdsOpenFor(viewing.materialNumber)}>
+                TDS
+              </button>
+              <button type="button" className="eq-btn2" onClick={() => setViewing(null)}>
+                Close
               </button>
             </footer>
           </div>
