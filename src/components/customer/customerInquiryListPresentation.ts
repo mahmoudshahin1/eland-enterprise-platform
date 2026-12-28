@@ -293,7 +293,8 @@ export function buildCustomerInquiryListRow(inquiry: CommercialInquiryDto): Cust
     application: customerApplicationLabel(inquiry),
     quantityLabel: formatCustomerQuantityMeters(inquiryTotalQuantityMeters(inquiry)),
     status: inquiry.status,
-    statusLabel: inquiryKpiBucketLabel(bucket),
+    // The Submitted card also holds a calculated draft: the row says what its page says, "Calculated" until it is sent.
+    statusLabel: bucket === 'SUBMITTED' ? customerFacingInquiryStatusLabel(inquiry.status, inquiry.commercialMetadata) : inquiryKpiBucketLabel(bucket),
     // Where the request is (Technical review, Costing, ...) when the server sent it; a cancellation note first.
     statusDetail: portalCanceledSubtitle(inquiry.commercialMetadata) ?? customerRequestStageListLabel(inquiry.customerStage),
     statusTone: inquiryBucketTone(bucket),
@@ -334,7 +335,8 @@ export function sanitizeCustomerQuotationListItem(
     now
   );
   const currency = quotation.currency || 'USD';
-  const selling = quotation.sellingPrice != null ? Number(quotation.sellingPrice) + (quotationExtrasTotal(Number(quotation.sellingPrice), quotation.inquiry?.commercialMetadata, currency) ?? 0) : NaN;
+  // offerTotal: the issued offer's own total, when the server has one (VIP: with its sea freight).
+  const selling = quotation.offerTotal != null ? Number(quotation.offerTotal) : quotation.sellingPrice != null ? Number(quotation.sellingPrice) + (quotationExtrasTotal(Number(quotation.sellingPrice), quotation.inquiry?.commercialMetadata, currency) ?? 0) : NaN;
   return {
     id: quotation.id,
     inquiryId: quotation.inquiryId,

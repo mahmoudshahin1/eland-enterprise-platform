@@ -3762,7 +3762,8 @@ export const CommercialInquiryDetail: React.FC<CommercialInquiryDetailProps> = (
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={costingLoading || (inquiry.lines || []).length === 0}
+                      // A sent, approved or cancelled version is not calculated again.
+                      disabled={costingLoading || (inquiry.lines || []).length === 0 || !portalInquiryEditable(inquiry)}
                       onClick={() => void runCalculateInquiry()}
                       className="eq-btn"
                     >

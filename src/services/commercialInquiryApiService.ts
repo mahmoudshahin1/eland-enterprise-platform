@@ -192,6 +192,8 @@ export async function fetchMarketMetalQuotesForDate(token: string, date?: string
 /** Customer-scoped commercial quotation list from GET /api/quotations. */
 export interface CommercialQuotationListDto {
   id: string;
+  /** The current offer's total, sent when it charges more than the cables (VIP sea freight). */
+  offerTotal?: string;
   quotationNumber: string;
   inquiryId: string;
   customerId?: string;

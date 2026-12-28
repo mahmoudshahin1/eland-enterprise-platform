@@ -24,6 +24,7 @@ import { deleteInquiryLineAttachment, upsertInquiryLineAttachment } from './atta
 import { resolveV2QuotationNumberForInquiryVersion } from './v2QuotationRepository';
 import { V2_QUOTATION_WORKFLOW_CHANNEL } from '../domain/v2QuotationService';
 import { copyInquiryToNewVersion } from './inquiryPortalLifecycleRepository';
+import { preparePortalCalculateTarget } from './inquiryPortalLifecycleRepository';
 import { INQUIRY_LOCKED_LINE, inquiryWriteLockedReason } from '../domain/inquiryVersioning';
 import { mapErrorToHttp } from './httpErrorMapper';
 import type { RequestActor } from './auth';
@@ -211,6 +212,8 @@ describe('Inquiry versioning on PostgreSQL', { skip: !hasDb && 'DATABASE_URL not
       updateInquiryLine(v1.id, v1.lines[0].id, { requestedLengthMeters: 5 } as any, staff),
       (err: any) => err.message === INQUIRY_LOCKED_LINE
     );
+    // Nor is it calculated again, whatever the screen shows.
+    await assert.rejects(preparePortalCalculateTarget(v1.id, staff), (err: any) => err.message === INQUIRY_LOCKED_LINE);
     const v2 = await createInquiryRevision(v1.id, staff);
     assert.equal(v2.versionNo, 2);
     assert.equal(v2.status, 'DRAFT');

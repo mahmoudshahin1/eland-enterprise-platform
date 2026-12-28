@@ -25,7 +25,7 @@ import {
   revisionDeadlineAtFrom,
   withPortalLifecycle,
 } from '../domain/inquiryPortalLifecycle';
-import { INQUIRY_LOCKED_LINE, decideCopyToNewVersion, type CopyToNewVersionMode } from '../domain/inquiryVersioning';
+import { INQUIRY_LOCKED_LINE, decideCopyToNewVersion, inquiryWriteLockedReason, type CopyToNewVersionMode } from '../domain/inquiryVersioning';
 import { FLOW_LOCK_META_KEY, copyOnPathRefusedReason, isSentOnTechnicalOfficePath, readFlowLockMeta } from '../domain/quotationFlow';
 import {
   buildInquiryVersionSnapshot,
@@ -175,6 +175,9 @@ export async function preparePortalCalculateTarget(inquiryId: string, actor: Req
   if (lifecycle === 'ACCEPTED') {
     throwCode(INQUIRY_LOCKED_LINE, 'INVALID_STATE');
   }
+  // An approved, earlier or cancelled version takes no new calculation, by any road.
+  const locked = inquiryWriteLockedReason(current);
+  if (locked) throwCode(locked, 'INVALID_STATE');
   if (isInquirySentOrSubmitted(current) && String(current.status || '').toUpperCase() === 'DRAFT') {
     throwCode(
       `V${current.versionNo || 1} was approved and sent to Sales. Copy it to a new version to change anything.`,
