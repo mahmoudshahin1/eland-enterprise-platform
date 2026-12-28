@@ -143,7 +143,7 @@ export const CustomerQuotationView: React.FC<CustomerQuotationViewProps> = ({
             {/* Item 10.3: the version reads from the shared label, not text built here. */}
             <p className="tabular-nums font-semibold inline-flex flex-wrap items-center gap-2">
               {customerOfferNumberLabel(view)}
-              <QuotationVersionLabel quotation={view} />
+              <QuotationVersionLabel className="!font-sans" quotation={view} />
             </p>
           </div>
           <div>

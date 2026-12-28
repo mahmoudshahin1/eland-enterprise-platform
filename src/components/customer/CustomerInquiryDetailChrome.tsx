@@ -102,7 +102,7 @@ export function CustomerInquiryDetailHero({
         title={identity.title}
         description={
           <span className="flex flex-wrap items-center gap-2">
-            <VersionLabel version={inquiry} />
+            <VersionLabel className="!font-sans" version={inquiry} />
             <Badge tone={customerFacingInquiryStatusTone(inquiry.status, inquiry.commercialMetadata)}>{customerFacingInquiryStatusLabel(inquiry.status, inquiry.commercialMetadata)}</Badge>
             {identity.secondaryRef && <span className="min-w-0 break-words text-[14px]">{identity.secondaryRef}</span>}
           </span>

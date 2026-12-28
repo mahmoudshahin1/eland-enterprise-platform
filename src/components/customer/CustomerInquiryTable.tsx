@@ -95,7 +95,7 @@ export function CustomerInquiryTable({ list }: { list: CustomerInquiryListState 
                       onClick={() => openInquiry(row.id)}
                     >
                       {row.inquiryNumber}{' '}
-                      <VersionLabel version={row.versionRow} className="ms-1" />
+                      <VersionLabel version={row.versionRow} className="ms-1 !font-sans" />
                     </button>
                     </span>
                   </Td>

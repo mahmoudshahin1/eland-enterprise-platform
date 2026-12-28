@@ -41,7 +41,7 @@ export function CustomerInquiryCards({ list }: { list: CustomerInquiryListState 
                 <button type="button" className="eq-row-no text-[15px] hover:underline" onClick={() => openInquiry(row.id)}>
                   {row.inquiryNumber}
                 </button>
-                <VersionLabel version={row.versionRow} />
+                <VersionLabel className="!font-sans" version={row.versionRow} />
               </div>
               <InquiryStatusBadge label={row.statusLabel} tone={row.statusTone} detail={row.statusDetail} />
             </div>

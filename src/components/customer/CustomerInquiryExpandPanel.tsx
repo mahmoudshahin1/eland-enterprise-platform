@@ -43,7 +43,7 @@ export function InquiryExpandPanel({
         title={
           <span className="flex flex-wrap items-center gap-2">
             {displayInquiryNumber(inquiry)}
-            <VersionLabel version={inquiry} />
+            <VersionLabel className="!font-sans" version={inquiry} />
             <InquiryStatusBadge
               label={inquiryKpiBucketLabel(panelBucket)}
               tone={inquiryBucketTone(panelBucket)}

@@ -33,7 +33,7 @@ export function CustomerQuotationCards({ list }: { list: CustomerInquiryListStat
               >
                 {row.quotationNumber}
               </button>
-              <VersionLabel version={row.versionRow} />
+              <VersionLabel className="!font-sans" version={row.versionRow} />
             </div>
             <Badge tone={row.statusTone}>{row.statusLabel}</Badge>
           </div>
@@ -125,7 +125,7 @@ export function CustomerQuotationTable({ list }: { list: CustomerInquiryListStat
                 >
                   {row.quotationNumber}
                 </button>
-                <VersionLabel version={row.versionRow} className="ms-1.5" />
+                <VersionLabel version={row.versionRow} className="ms-1.5 !font-sans" />
               </Td>
               <Td>
                 <button
