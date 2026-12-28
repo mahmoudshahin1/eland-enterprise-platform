@@ -56,7 +56,7 @@ export const UserProfilePage: React.FC = () => {
     <div className="space-y-[18px]">
       <CustomerPageHero
         breadcrumbs={isCustomer ? [{ label: 'Home', to: CUSTOMER_HOME_PATH }, { label: 'Profile' }] : undefined}
-        title={isCustomer ? 'Profile' : currentUser.fullName}
+        title="Profile"
         titleAccessory={chips}
         subtitle="View your account details and update your password."
       />

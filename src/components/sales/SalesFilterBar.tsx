@@ -84,7 +84,7 @@ export const SalesFilterBar: React.FC<Props> = ({
           onClick={() => onPill(id)}
           aria-pressed={pill === id}
           className={`min-h-[34px] rounded-field px-3.5 text-[13px] font-semibold tabular-nums transition-colors ${
-            pill === id ? 'bg-brand-500 text-white' : 'bg-brand-50 text-ink hover:bg-tint'
+            pill === id ? 'bg-tint text-brand-500' : 'bg-brand-50 text-ink hover:bg-tint'
           }`}
         >
           {label}
