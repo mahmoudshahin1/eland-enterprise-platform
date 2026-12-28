@@ -106,7 +106,11 @@ describe('Sales quotation pricing approval', { skip: !hasDb && 'DATABASE_URL not
     // The LOCAL Sales manager heard; the Europe manager did not (the quotation is LOCAL), nor did the pricer.
     const prisma = getPrisma()!;
     const bells = await prisma.userNotification.findMany({ where: { eventCode: 'SALES_PRICING_APPROVAL_WAITING', entityId: inquiryId } });
-    assert.deepEqual(bells.map((b) => b.userAccountId), [people.managerLocal.id]);
+    const told = bells.map((b) => b.userAccountId);
+    assert.deepEqual(told.filter((id) => Object.values(people).some((p) => p.id === id)), [people.managerLocal.id]);
+    // The database may hold other managers (the test accounts): whoever else heard manages a LOCAL Sales team.
+    const localManagers = await prisma.orgTeamMember.findMany({ where: { userId: { in: told }, position: 'MANAGER', team: { marketRegion: 'LOCAL' } }, select: { userId: true } });
+    assert.deepEqual([...new Set(localManagers.map((l) => l.userId))].sort(), [...told].sort());
     assert.match(bells[0].title, /Pricing waits for your approval/);
     assert.equal(bells[0].link, `/internal/quotations?inquiry=${inquiryId}`);
 

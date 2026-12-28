@@ -22,6 +22,10 @@ import { createTdsRouter } from './tds/tdsRoutes';
 import { prismaTdsServiceDeps } from './tds/tdsServiceDeps';
 import type { TdsCableRow, TdsServiceDeps } from './tds/tdsService';
 
+// The people of this suite exist in no database: without one, the scope comes from their claims (db.ts reads these on first use).
+delete process.env.DATABASE_URL;
+delete process.env.DATABASE_URL_UNPOOLED;
+
 /**
  * P4: the second guard. A customer actor gets exactly one company or a FORBIDDEN error (HTTP 403); an empty scope is
  * never turned into an unfiltered query. Staff keep their behaviour. Runs without a database (DATABASE_URL unset).
