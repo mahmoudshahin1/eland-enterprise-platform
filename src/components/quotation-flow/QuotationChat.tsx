@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
+import { Modal } from '../ui/Modal';
 import {
   flowErrorMessage,
   quotationFlowApi,
@@ -177,32 +178,50 @@ export const TechQuoteChat: React.FC<{
             </button>
           )}
         </div>
+        {/* The reason is asked in a window, as the final design draws it. */}
         {chat?.canRequestReturn && requesting && (
-          <div className="space-y-2 rounded-field border border-line bg-brand-surface p-3" data-testid="chat-request-return-form">
-            <p className="text-[13px] text-muted">
-              Ask {owner} to return the quotation. Nothing changes until {owner} accepts: it runs its own return step.
-            </p>
-            <textarea
-              rows={2}
-              maxLength={2000}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Why should it come back? (required)"
-              aria-label="Reason for the return request"
-              className="eq-input w-full"
-            />
-            <div className="flex gap-2">
-              <button type="button" className="eq-btn" disabled={busy || !reason.trim()} onClick={() => void sendRequest()} data-testid="chat-request-return-send">
-                Send request
-              </button>
-              <button type="button" className="eq-btn2" onClick={() => setRequesting(false)}>
-                Cancel
-              </button>
+          <Modal
+            open
+            onClose={() => { if (!busy) setRequesting(false); }}
+            keepOnOutsidePress={Boolean(reason.trim())}
+            widthClassName="max-w-[500px]"
+            title={
+              <>
+                Request return
+                <span className="block text-[13px] font-normal text-muted">
+                  Ask {owner} to return the quotation. Nothing changes until {owner} accepts: it runs its own return step.
+                </span>
+              </>
+            }
+            footer={
+              <>
+                <button type="button" className="eq-btn" disabled={busy || !reason.trim()} onClick={() => void sendRequest()} data-testid="chat-request-return-send">
+                  Send request
+                </button>
+                <button type="button" className="eq-btn2" disabled={busy} onClick={() => setRequesting(false)}>
+                  Cancel
+                </button>
+              </>
+            }
+          >
+            <div data-testid="chat-request-return-form">
+              <label className="eq-label">
+                <span>Reason for the return request (required)</span>
+                <textarea
+                  rows={3}
+                  maxLength={2000}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  aria-label="Reason for the return request"
+                  className="eq-input h-auto w-full"
+                />
+              </label>
+              {error && <p className="text-error-600" role="alert">{error}</p>}
             </div>
-          </div>
+          </Modal>
         )}
       </div>
-      {error && (
+      {error && !requesting && (
         <p className="rounded-field border border-red-200 bg-error-50 px-3.5 py-2.5 text-[14px] text-error-600" role="alert">
           {error}
         </p>
